@@ -196,7 +196,7 @@ fn menu_navigation_does_not_leak_entities_or_assets() {
                 app.update();
             }
 
-            let counts = AssetCounts::read(&mut app);
+            let counts = settled_counts(&mut app);
             if cycle == 1 {
                 baseline = Some(counts);
             } else if cycle > 1
@@ -235,6 +235,28 @@ impl AssetCounts {
             pcm_sfx: w.resource::<Assets<PcmSfxAudio>>().len(),
         }
     }
+}
+
+/// Runs frames until the counts stay unchanged for `STABLE` of wall time, then returns them.
+/// Texture loads (BC3 / `screen_to_alpha` encodes) and asset drops finish on background threads;
+/// on a slow CI runner they can land after a fixed number of frames, so comparing counts read
+/// mid-load reports a leak that is not one. A real leak still differs once everything settled.
+fn settled_counts(app: &mut App) -> AssetCounts {
+    const STABLE: std::time::Duration = std::time::Duration::from_millis(300);
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
+    let start = std::time::Instant::now();
+    let mut last = AssetCounts::read(app);
+    let mut since = std::time::Instant::now();
+    while since.elapsed() < STABLE && start.elapsed() < LIMIT {
+        app.update();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let now = AssetCounts::read(app);
+        if now != last {
+            last = now;
+            since = std::time::Instant::now();
+        }
+    }
+    last
 }
 
 /// Runs frames until `done` holds, giving the asset loader threads time between frames.
@@ -315,7 +337,7 @@ fn play_menu_play_cycles_do_not_leak_entities_or_assets() {
             );
             settle(&mut app, 30);
 
-            let counts = AssetCounts::read(&mut app);
+            let counts = settled_counts(&mut app);
             assert_eq!(
                 counts.synced_songs, 0,
                 "cycle {cycle}: song mix kept in menu"

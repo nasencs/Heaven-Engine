@@ -116,6 +116,10 @@ History before this file exists only in `git log`.
   scenarios are `#[ignore]`d.
 
 ### Fixed
+- Tests: the `play_plugin` leak tests read entity/asset counts only once they stop changing
+  (300 ms without a change, at most 15 s). On slow CI runners textures were still loading
+  when a fixed number of frames had passed, so the baseline and later cycles saw different
+  image counts (e.g. 2 vs 13) without any leak.
 - Tests: a failure inside `play_plugin`'s shared audio test thread now shows its assertion
   message in the failing test's output (`resume_unwind` printed nothing, so CI showed only
   `FAILED`).
