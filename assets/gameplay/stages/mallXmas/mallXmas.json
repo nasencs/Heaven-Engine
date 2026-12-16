@@ -1,0 +1,293 @@
+{
+  "stage": [
+    {
+      "characters": {
+        "spectator": {
+          "layer": 100,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            808.5,
+            854
+          ],
+          "camera_Offset": [
+            0,
+            0
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "opponent": {
+          "layer": 200,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            42,
+            882
+          ],
+          "camera_Offset": [
+            150,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "player": {
+          "layer": 300,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            1177.5,
+            871
+          ],
+          "camera_Offset": [
+            -300,
+            -200
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        }
+      }
+    },
+    {
+      "name": "bgWalls",
+      "layer": 10,
+      "scale": [
+        0.8,
+        0.8
+      ],
+      "file": "mallXmas/walls",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -630,
+        -492
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.2,
+        0.2
+      ]
+    },
+    {
+      "name": "upperBoppers",
+      "layer": 20,
+      "scale": [
+        0.85,
+        0.85
+      ],
+      "file": "mallXmas/boppers-upper",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -396,
+        -98
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.28,
+        0.28
+      ],
+      "danceEvery": 1,
+      "startingAnimation": "idle",
+      "animations": [
+        {
+          "name": "idle",
+          "prefix": "Upper Crowd Bob",
+          "frameRate": 24,
+          "flipX": false,
+          "flipY": false
+        }
+      ]
+    },
+    {
+      "name": "bgEscalator",
+      "layer": 30,
+      "scale": [
+        0.9,
+        0.9
+      ],
+      "file": "mallXmas/escalator",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -1100,
+        -540
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.3,
+        0.3
+      ]
+    },
+    {
+      "name": "christmasTree",
+      "layer": 40,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "mallXmas/tree",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        370,
+        -250
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.4,
+        0.4
+      ]
+    },
+    {
+      "name": "bottomBoppers",
+      "layer": 50,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "mallXmas/boppers-bottom",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -300,
+        120
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.9,
+        0.9
+      ],
+      "danceEvery": 1,
+      "startingAnimation": "idle",
+      "animations": [
+        {
+          "name": "idle",
+          "prefix": "Bottom Level Boppers",
+          "frameRate": 24,
+          "flipX": false,
+          "flipY": false
+        }
+      ]
+    },
+    {
+      "name": "fgSnow",
+      "layer": 60,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "mallXmas/snow-foreground",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -1150,
+        680
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "snowUnder",
+      "layer": 59,
+      "scale": [
+        5400,
+        3000
+      ],
+      "file": "#F3F4F5",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -1200,
+        800
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "santa",
+      "layer": 210,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "mallXmas/santa",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -840,
+        150
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ],
+      "danceEvery": 1,
+      "startingAnimation": "idle",
+      "animations": [
+        {
+          "name": "idle",
+          "prefix": "santa idle in fear",
+          "frameRate": 24,
+          "flipX": false,
+          "flipY": false
+        }
+      ]
+    }
+  ],
+  "name": "Christmas Mall (Nice)",
+  "cameraZoom": 0.8,
+  "coordMode": "topLeft"
+}

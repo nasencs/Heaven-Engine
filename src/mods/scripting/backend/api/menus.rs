@@ -1,0 +1,159 @@
+//! Menu-screen API: which screen is open, the Story Mode selection, and the look of the
+//! main menu and Story Mode (watermarks, backgrounds, difficulty images).
+//!
+//! Setters only take effect on menu screens; in PlayState the commands are ignored.
+
+use crate::mods::ModRegistry;
+use crate::scripting::api::ScriptCommand;
+use crate::scripting::value::ScriptValue;
+
+use super::bindings::{ScriptApiEntry, arg_f32, arg_str};
+use super::context::ScriptContext;
+
+/// Default main menu background scale (1.2x, as in V-Slice's `MainMenuState`).
+const DEFAULT_MENU_BG_SCALE: f32 = 1.2;
+
+/// Validates a script-supplied image path (relative, inside the mod/asset tree) and adds
+/// `.png` when it has no extension. An empty path stays empty (= restore the default).
+fn image_path(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    // `{diff}` is a placeholder, not a path component; validate with it substituted.
+    ModRegistry::normalize_rel_path(&trimmed.replace("{diff}", "diff"))
+        .map_err(|_| format!("invalid image path '{raw}'"))?;
+    let normalized = trimmed.replace('\\', "/");
+    let file_name = normalized.rsplit('/').next().unwrap_or_default();
+    if file_name.contains('.') {
+        Ok(normalized)
+    } else {
+        Ok(format!("{normalized}.png"))
+    }
+}
+
+fn watermark_side(raw: &str) -> Result<bool, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "left" | "l" | "0" => Ok(false),
+        "right" | "r" | "1" => Ok(true),
+        other => Err(format!(
+            "unknown watermark side '{other}' (expected left or right)"
+        )),
+    }
+}
+
+fn api_menu_state(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValue, String> {
+    Ok(ScriptValue::String(ctx.snapshot.menu_state.clone()))
+}
+
+fn api_story_level(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValue, String> {
+    Ok(ScriptValue::String(ctx.snapshot.story_level.clone()))
+}
+
+fn api_story_diff(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValue, String> {
+    Ok(ScriptValue::String(ctx.snapshot.story_difficulty.clone()))
+}
+
+fn api_set_story_diff_image(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let (level, difficulty, path) = if args.len() >= 3 {
+        (
+            arg_str(args, 0)?.trim().to_string(),
+            arg_str(args, 1)?.trim().to_string(),
+            arg_str(args, 2)?,
+        )
+    } else {
+        (
+            ctx.snapshot.story_level.clone(),
+            ctx.snapshot.story_difficulty.clone(),
+            arg_str(args, 0)?,
+        )
+    };
+    let wildcard = |s: String| if s.is_empty() { "*".to_string() } else { s };
+    ctx.commands.push(ScriptCommand::SetStoryDiffImage {
+        level: wildcard(level),
+        difficulty: wildcard(difficulty),
+        path: image_path(path)?,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_watermark_text(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let right = if args.is_empty() {
+        false
+    } else {
+        watermark_side(arg_str(args, 0)?)?
+    };
+    Ok(ScriptValue::String(
+        ctx.snapshot.watermark_text[usize::from(right)].clone(),
+    ))
+}
+
+fn api_set_watermark_text(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let (right, text) = if args.len() >= 2 {
+        (watermark_side(arg_str(args, 0)?)?, arg_str(args, 1)?)
+    } else {
+        (false, arg_str(args, 0)?)
+    };
+    ctx.snapshot.watermark_text[usize::from(right)] = text.to_string();
+    ctx.commands.push(ScriptCommand::SetWatermarkText {
+        right,
+        text: text.to_string(),
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn push_menu_bg(ctx: &mut ScriptContext, args: &[ScriptValue], flash: bool) -> Result<(), String> {
+    let path = image_path(arg_str(args, 0)?)?;
+    let scale = if args.len() >= 2 {
+        arg_f32(args, 1)?
+    } else {
+        DEFAULT_MENU_BG_SCALE
+    };
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err(format!(
+            "menu background scale must be positive, got {scale}"
+        ));
+    }
+    ctx.commands
+        .push(ScriptCommand::SetMenuBg { flash, path, scale });
+    Ok(())
+}
+
+fn api_set_menu_bg(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    push_menu_bg(ctx, args, false)?;
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_menu_flash_bg(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    push_menu_bg(ctx, args, true)?;
+    Ok(ScriptValue::Null)
+}
+
+pub fn api_entries() -> Vec<ScriptApiEntry> {
+    vec![
+        ScriptApiEntry::new(&["menu_state"], &[0], api_menu_state),
+        ScriptApiEntry::new(&["story_level"], &[0], api_story_level),
+        ScriptApiEntry::new(&["story_diff"], &[0], api_story_diff),
+        ScriptApiEntry::new(&["set_story_diff_image"], &[1, 3], api_set_story_diff_image),
+        ScriptApiEntry::new(&["watermark_text"], &[0, 1], api_watermark_text),
+        ScriptApiEntry::new(&["set_watermark_text"], &[1, 2], api_set_watermark_text),
+        ScriptApiEntry::new(&["set_menu_bg"], &[1, 2], api_set_menu_bg),
+        ScriptApiEntry::new(
+            &["set_menu_flash_bg", "set_menu_magenta"],
+            &[1, 2],
+            api_set_menu_flash_bg,
+        ),
+    ]
+}

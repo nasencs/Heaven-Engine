@@ -1,0 +1,248 @@
+{
+  "songName": "Blammed",
+  "base": {
+    "stage": "phillyTrain",
+    "scrollSpeed": 1,
+    "lanes": 4,
+    "characters": {
+      "players": [
+        "bf"
+      ],
+      "opponents": [
+        "pico"
+      ],
+      "spectator": [
+        "gf"
+      ]
+    },
+    "credits": [
+      "Artist: Kawai Sprite",
+      "Charter: ninjamuffin99 + MtH"
+    ],
+    "skins": {
+      "hud": "funkin",
+      "ui": "funkin"
+    },
+    "audio": {
+      "bpm": 165,
+      "needsVoices": true,
+      "multiVocal": true,
+      "instrumental": {
+        "inst": {
+          "file": "Inst.ogg",
+          "offset": 0,
+          "vol": 1
+        }
+      },
+      "vocals": {
+        "player": {
+          "file": "Voices-bf.ogg",
+          "offset": 0,
+          "vol": 1
+        },
+        "opponent": {
+          "file": "Voices-pico.ogg",
+          "offset": 0,
+          "vol": 1
+        }
+      }
+    }
+  },
+  "difficulties": {
+    "easy": {
+      "scrollSpeed": 1.7
+    },
+    "normal": {
+      "scrollSpeed": 1.9
+    },
+    "hard": {
+      "scrollSpeed": 2.3
+    },
+    "erect": {
+      "scrollSpeed": 2.5,
+      "stage": "phillyTrainErect",
+      "audio": {
+        "bpm": 170,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-bf-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-pico-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "nightmare": {
+      "scrollSpeed": 2.6,
+      "stage": "phillyTrainErect",
+      "audio": {
+        "bpm": 170,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-bf-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-pico-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "pico-easy": {
+      "scrollSpeed": 2.4,
+      "stage": "phillyTrainErect",
+      "characters": {
+        "players": [
+          "pico-playable"
+        ],
+        "opponents": [
+          "pico"
+        ],
+        "spectator": [
+          "nene"
+        ]
+      },
+      "credits": [
+        "Artist: Metaroom (feat. Saruky)",
+        "Charter: fabs + Spazkid"
+      ],
+      "audio": {
+        "bpm": 165,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-pico-playable-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-pico-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "pico-normal": {
+      "scrollSpeed": 2.5,
+      "stage": "phillyTrainErect",
+      "characters": {
+        "players": [
+          "pico-playable"
+        ],
+        "opponents": [
+          "pico"
+        ],
+        "spectator": [
+          "nene"
+        ]
+      },
+      "credits": [
+        "Artist: Metaroom (feat. Saruky)",
+        "Charter: fabs + Spazkid"
+      ],
+      "audio": {
+        "bpm": 165,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-pico-playable-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-pico-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "pico-hard": {
+      "scrollSpeed": 2.6,
+      "stage": "phillyTrainErect",
+      "characters": {
+        "players": [
+          "pico-playable"
+        ],
+        "opponents": [
+          "pico"
+        ],
+        "spectator": [
+          "nene"
+        ]
+      },
+      "credits": [
+        "Artist: Metaroom (feat. Saruky)",
+        "Charter: fabs + Spazkid"
+      ],
+      "audio": {
+        "bpm": 165,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-pico-playable-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-pico-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    }
+  },
+  "scripts": true
+}

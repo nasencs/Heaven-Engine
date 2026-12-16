@@ -1,0 +1,196 @@
+{
+  "stage": [
+    {
+      "characters": {
+        "spectator": {
+          "layer": 100,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            800.5,
+            775
+          ],
+          "camera_Offset": [
+            0,
+            0
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "opponent": {
+          "layer": 200,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            230.5,
+            996
+          ],
+          "camera_Offset": [
+            250,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "player": {
+          "layer": 200,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            1340.5,
+            885
+          ],
+          "camera_Offset": [
+            -220,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        }
+      }
+    },
+    {
+      "name": "bg",
+      "layer": 10,
+      "scale": [
+        1.15,
+        1.15
+      ],
+      "file": "tankmanBattlefieldErect/bg",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -985,
+        -805
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "sniper",
+      "layer": 20,
+      "scale": [
+        1.15,
+        1.15
+      ],
+      "file": "tankmanBattlefieldErect/sniper",
+      "animation": "animateatlas",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -240,
+        -165
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ],
+      "danceEvery": 2,
+      "startingAnimation": "idle",
+      "animations": [
+        {
+          "name": "idle",
+          "prefix": "Idle",
+          "looped": false
+        },
+        {
+          "name": "sip",
+          "prefix": "Sip",
+          "looped": false
+        }
+      ],
+      "atlasSettings": {
+        "applyStageMatrix": true,
+        "postStageMatrixApply": true
+      }
+    },
+    {
+      "name": "guy",
+      "layer": 20,
+      "scale": [
+        1.15,
+        1.15
+      ],
+      "file": "tankmanBattlefieldErect/guy",
+      "animation": "animateatlas",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -50,
+        -150
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ],
+      "danceEvery": 2,
+      "startingAnimation": "idle",
+      "animations": [
+        {
+          "name": "idle",
+          "prefix": "rando",
+          "animType": "symbol"
+        }
+      ],
+      "atlasSettings": {
+        "applyStageMatrix": true,
+        "postStageMatrixApply": true
+      }
+    },
+    {
+      "name": "tankBricks",
+      "layer": 101,
+      "scale": [
+        1.15,
+        1.15
+      ],
+      "file": "tankmanBattlefieldErect/bricks-ground",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        445,
+        774
+      ],
+      "flip": [
+        true,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    }
+  ],
+  "name": "Tankman Battlefield [Erect]",
+  "cameraZoom": 0.7,
+  "coordMode": "topLeft",
+  "scripts": true
+}

@@ -1,0 +1,248 @@
+{
+  "songName": "Senpai",
+  "base": {
+    "stage": "school",
+    "scrollSpeed": 1,
+    "lanes": 4,
+    "characters": {
+      "players": [
+        "bf-pixel"
+      ],
+      "opponents": [
+        "senpai"
+      ],
+      "spectator": [
+        "gf-pixel"
+      ]
+    },
+    "credits": [
+      "Artist: Kawai Sprite",
+      "Charter: ninjamuffin99 + MtH"
+    ],
+    "skins": {
+      "hud": "pixel",
+      "ui": "pixel"
+    },
+    "audio": {
+      "bpm": 144,
+      "needsVoices": true,
+      "multiVocal": true,
+      "instrumental": {
+        "inst": {
+          "file": "Inst.ogg",
+          "offset": 0,
+          "vol": 1
+        }
+      },
+      "vocals": {
+        "player": {
+          "file": "Voices-bf.ogg",
+          "offset": 0,
+          "vol": 1
+        },
+        "opponent": {
+          "file": "Voices-senpai.ogg",
+          "offset": 0,
+          "vol": 1
+        }
+      }
+    }
+  },
+  "difficulties": {
+    "easy": {
+      "scrollSpeed": 1.5
+    },
+    "normal": {
+      "scrollSpeed": 1.6
+    },
+    "hard": {
+      "scrollSpeed": 1.6
+    },
+    "erect": {
+      "scrollSpeed": 2.2,
+      "stage": "schoolErect",
+      "audio": {
+        "bpm": 158,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-bf-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-senpai-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "nightmare": {
+      "scrollSpeed": 2.8,
+      "stage": "schoolErect",
+      "audio": {
+        "bpm": 158,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-bf-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-senpai-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "pico-easy": {
+      "scrollSpeed": 2.1,
+      "stage": "schoolErect",
+      "characters": {
+        "players": [
+          "pico-pixel"
+        ],
+        "opponents": [
+          "senpai"
+        ],
+        "spectator": [
+          "nene-pixel"
+        ]
+      },
+      "credits": [
+        "Artist: Tee Lopes (Feat. Saruky)",
+        "Charter: fabs + Spazkid"
+      ],
+      "audio": {
+        "bpm": 144,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-pico-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-senpai-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "pico-normal": {
+      "scrollSpeed": 2.2,
+      "stage": "schoolErect",
+      "characters": {
+        "players": [
+          "pico-pixel"
+        ],
+        "opponents": [
+          "senpai"
+        ],
+        "spectator": [
+          "nene-pixel"
+        ]
+      },
+      "credits": [
+        "Artist: Tee Lopes (Feat. Saruky)",
+        "Charter: fabs + Spazkid"
+      ],
+      "audio": {
+        "bpm": 144,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-pico-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-senpai-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "pico-hard": {
+      "scrollSpeed": 2.4,
+      "stage": "schoolErect",
+      "characters": {
+        "players": [
+          "pico-pixel"
+        ],
+        "opponents": [
+          "senpai"
+        ],
+        "spectator": [
+          "nene-pixel"
+        ]
+      },
+      "credits": [
+        "Artist: Tee Lopes (Feat. Saruky)",
+        "Charter: fabs + Spazkid"
+      ],
+      "audio": {
+        "bpm": 144,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-pico-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-senpai-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    }
+  },
+  "scripts": true
+}

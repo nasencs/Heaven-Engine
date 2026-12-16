@@ -1,0 +1,248 @@
+{
+  "songName": "Cocoa",
+  "base": {
+    "stage": "mallXmas",
+    "scrollSpeed": 1,
+    "lanes": 4,
+    "characters": {
+      "players": [
+        "bf-christmas"
+      ],
+      "opponents": [
+        "parents-christmas"
+      ],
+      "spectator": [
+        "gf-christmas"
+      ]
+    },
+    "credits": [
+      "Artist: Kawai Sprite",
+      "Charter: ninjamuffin99 + MtH"
+    ],
+    "skins": {
+      "hud": "funkin",
+      "ui": "funkin"
+    },
+    "audio": {
+      "bpm": 100,
+      "needsVoices": true,
+      "multiVocal": true,
+      "instrumental": {
+        "inst": {
+          "file": "Inst.ogg",
+          "offset": 0,
+          "vol": 1
+        }
+      },
+      "vocals": {
+        "player": {
+          "file": "Voices-bf.ogg",
+          "offset": 0,
+          "vol": 1
+        },
+        "opponent": {
+          "file": "Voices-parents-christmas.ogg",
+          "offset": 0,
+          "vol": 1
+        }
+      }
+    }
+  },
+  "difficulties": {
+    "easy": {
+      "scrollSpeed": 1.5
+    },
+    "normal": {
+      "scrollSpeed": 1.5
+    },
+    "hard": {
+      "scrollSpeed": 1.5
+    },
+    "erect": {
+      "scrollSpeed": 2.5,
+      "stage": "mallXmasErect",
+      "audio": {
+        "bpm": 174,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-bf-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-parents-christmas-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "nightmare": {
+      "scrollSpeed": 2.7,
+      "stage": "mallXmasErect",
+      "audio": {
+        "bpm": 174,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-bf-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-parents-christmas-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "pico-easy": {
+      "scrollSpeed": 2.3,
+      "stage": "mallXmasErect",
+      "characters": {
+        "players": [
+          "pico-christmas"
+        ],
+        "opponents": [
+          "parents-christmas"
+        ],
+        "spectator": [
+          "nene-christmas"
+        ]
+      },
+      "credits": [
+        "Artist: six impala (feat. Saruky)",
+        "Charter: fabs + Spazkid"
+      ],
+      "audio": {
+        "bpm": 100,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-pico-christmas-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-parents-christmas-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "pico-normal": {
+      "scrollSpeed": 2.6,
+      "stage": "mallXmasErect",
+      "characters": {
+        "players": [
+          "pico-christmas"
+        ],
+        "opponents": [
+          "parents-christmas"
+        ],
+        "spectator": [
+          "nene-christmas"
+        ]
+      },
+      "credits": [
+        "Artist: six impala (feat. Saruky)",
+        "Charter: fabs + Spazkid"
+      ],
+      "audio": {
+        "bpm": 100,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-pico-christmas-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-parents-christmas-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "pico-hard": {
+      "scrollSpeed": 2.7,
+      "stage": "mallXmasErect",
+      "characters": {
+        "players": [
+          "pico-christmas"
+        ],
+        "opponents": [
+          "parents-christmas"
+        ],
+        "spectator": [
+          "nene-christmas"
+        ]
+      },
+      "credits": [
+        "Artist: six impala (feat. Saruky)",
+        "Charter: fabs + Spazkid"
+      ],
+      "audio": {
+        "bpm": 100,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-pico-christmas-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-parents-christmas-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    }
+  },
+  "scripts": true
+}

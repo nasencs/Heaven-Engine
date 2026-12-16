@@ -1,0 +1,106 @@
+{
+  "stage": [
+    {
+      "characters": {
+        "spectator": {
+          "layer": 100,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            751.5,
+            787
+          ],
+          "camera_Offset": [
+            0,
+            0
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "opponent": {
+          "layer": 200,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            382,
+            865
+          ],
+          "camera_Offset": [
+            150,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "player": {
+          "layer": 200,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            989.5,
+            885
+          ],
+          "camera_Offset": [
+            -100,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        }
+      }
+    },
+    {
+      "name": "halloweenBG",
+      "layer": -100,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "spookyMansion/halloween-bg",
+      "animation": "animateatlas",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -395,
+        -505
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ],
+      "startingAnimation": "idle",
+      "animations": [
+        {
+          "name": "idle",
+          "prefix": "static",
+          "looped": false
+        },
+        {
+          "name": "lightning",
+          "prefix": "thunder",
+          "looped": false
+        }
+      ]
+    }
+  ],
+  "name": "Spooky Mansion",
+  "cameraZoom": 1.0,
+  "coordMode": "topLeft",
+  "scripts": true
+}

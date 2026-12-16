@@ -1,0 +1,764 @@
+{
+  "stage": [
+    {
+      "characters": {
+        "spectator": {
+          "layer": 100,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            787,
+            779
+          ],
+          "camera_Offset": [
+            0,
+            0
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "opponent": {
+          "layer": 200,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            329.5,
+            913
+          ],
+          "camera_Offset": [
+            150,
+            0
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "player": {
+          "layer": 300,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            1217.5,
+            592
+          ],
+          "camera_Offset": [
+            -300,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        }
+      }
+    },
+    {
+      "name": "limoSunset",
+      "layer": 10,
+      "scale": [
+        0.9,
+        0.9
+      ],
+      "file": "limoRideErect/limo-sunset",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -180,
+        -80
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.1,
+        0.1
+      ]
+    },
+    {
+      "name": "shootingStar",
+      "layer": 20,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "limoRideErect/shooting-star",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        200,
+        0
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.12,
+        0.12
+      ],
+      "startingAnimation": "shooting star",
+      "animations": [
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "prefix": "shooting star",
+          "name": "shooting star",
+          "looped": false,
+          "flipX": false
+        }
+      ]
+    },
+    {
+      "name": "bgLimo",
+      "layer": 20,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "limoRideErect/bg-limo",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -200,
+        480
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.4,
+        0.4
+      ],
+      "startingAnimation": "drive",
+      "animations": [
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "prefix": "background limo blue",
+          "name": "drive",
+          "looped": true,
+          "flipX": false
+        }
+      ]
+    },
+    {
+      "name": "limo",
+      "layer": 150,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "limoRideErect/limo-drive",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -120,
+        520
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ],
+      "startingAnimation": "drive",
+      "animations": [
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "prefix": "Limo stage",
+          "name": "drive",
+          "looped": true,
+          "flipX": false
+        }
+      ]
+    },
+    {
+      "name": "fastCar",
+      "layer": 500,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "../limoRide/fast-car",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -12600,
+        160
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "limoDancer1",
+      "layer": 30,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "../limoRide/henchmen",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        100,
+        100
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.4,
+        0.4
+      ],
+      "danceEvery": 1,
+      "startingAnimation": "danceLeft",
+      "animations": [
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "frameIndices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14
+          ],
+          "prefix": "hench dancing",
+          "name": "danceLeft",
+          "flipX": false
+        },
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "frameIndices": [
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29
+          ],
+          "prefix": "hench dancing",
+          "name": "danceRight",
+          "flipX": false
+        },
+        {
+          "offsets": [
+            -350,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "prefix": "hench hit 1",
+          "name": "hit1",
+          "flipX": false
+        },
+        {
+          "offsets": [
+            -250,
+            -100
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "prefix": "hench hit 2",
+          "name": "hit2",
+          "flipX": false
+        }
+      ]
+    },
+    {
+      "name": "limoDancer2",
+      "layer": 30,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "../limoRide/henchmen",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        400,
+        100
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.4,
+        0.4
+      ],
+      "danceEvery": 1,
+      "startingAnimation": "danceLeft",
+      "animations": [
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "frameIndices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14
+          ],
+          "prefix": "hench dancing",
+          "name": "danceLeft",
+          "flipX": false
+        },
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "frameIndices": [
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29
+          ],
+          "prefix": "hench dancing",
+          "name": "danceRight",
+          "flipX": false
+        },
+        {
+          "offsets": [
+            -350,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "prefix": "hench hit 1",
+          "name": "hit1",
+          "flipX": false
+        },
+        {
+          "offsets": [
+            -250,
+            -100
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "prefix": "hench hit 2",
+          "name": "hit2",
+          "flipX": false
+        }
+      ]
+    },
+    {
+      "name": "limoDancer3",
+      "layer": 30,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "../limoRide/henchmen",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        700,
+        100
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.4,
+        0.4
+      ],
+      "danceEvery": 1,
+      "startingAnimation": "danceLeft",
+      "animations": [
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "frameIndices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14
+          ],
+          "prefix": "hench dancing",
+          "name": "danceLeft",
+          "flipX": false
+        },
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "frameIndices": [
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29
+          ],
+          "prefix": "hench dancing",
+          "name": "danceRight",
+          "flipX": false
+        },
+        {
+          "offsets": [
+            -350,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "prefix": "hench hit 1",
+          "name": "hit1",
+          "flipX": false
+        },
+        {
+          "offsets": [
+            -250,
+            -100
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "prefix": "hench hit 2",
+          "name": "hit2",
+          "flipX": false
+        }
+      ]
+    },
+    {
+      "name": "limoDancer4",
+      "layer": 30,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "../limoRide/henchmen",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        1000,
+        100
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.4,
+        0.4
+      ],
+      "danceEvery": 1,
+      "startingAnimation": "danceLeft",
+      "animations": [
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "frameIndices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14
+          ],
+          "prefix": "hench dancing",
+          "name": "danceLeft",
+          "flipX": false
+        },
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "frameIndices": [
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29
+          ],
+          "prefix": "hench dancing",
+          "name": "danceRight",
+          "flipX": false
+        },
+        {
+          "offsets": [
+            -350,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "prefix": "hench hit 1",
+          "name": "hit1",
+          "flipX": false
+        },
+        {
+          "offsets": [
+            -250,
+            -100
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "prefix": "hench hit 2",
+          "name": "hit2",
+          "flipX": false
+        }
+      ]
+    },
+    {
+      "name": "limoDancer5",
+      "layer": 30,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "../limoRide/henchmen",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        1300,
+        100
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.4,
+        0.4
+      ],
+      "danceEvery": 1,
+      "startingAnimation": "danceLeft",
+      "animations": [
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "frameIndices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14
+          ],
+          "prefix": "hench dancing",
+          "name": "danceLeft",
+          "flipX": false
+        },
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "frameIndices": [
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29
+          ],
+          "prefix": "hench dancing",
+          "name": "danceRight",
+          "flipX": false
+        },
+        {
+          "offsets": [
+            -350,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "prefix": "hench hit 1",
+          "name": "hit1",
+          "flipX": false
+        },
+        {
+          "offsets": [
+            -250,
+            -100
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "prefix": "hench hit 2",
+          "name": "hit2",
+          "flipX": false
+        }
+      ]
+    }
+  ],
+  "name": "Limo Ride [Erect]",
+  "cameraZoom": 0.9,
+  "coordMode": "topLeft",
+  "scripts": true
+}

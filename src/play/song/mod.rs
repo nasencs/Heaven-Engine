@@ -1,0 +1,375 @@
+mod metadata;
+mod scripts;
+
+#[cfg(test)]
+use std::collections::HashMap;
+use std::fmt;
+use std::fs;
+use std::path::PathBuf;
+
+use bevy::prelude::Resource;
+use heaven_app::resolve_assets_dir;
+use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, Visitor};
+
+use crate::mods::ModRegistry;
+use crate::play::hud::subtitles::{
+    SubtitleConfig, SubtitleConfigPatch, SubtitleCue, parse_subtitles_auto,
+};
+use crate::utils::constants::{DEFAULT_DIFFICULTY, DEFAULT_VARIATION};
+
+use super::notes::SongNoteData;
+use super::types::SongChart;
+use metadata::{RawChartNote, SongMetaFile, merge_metadata};
+
+pub use scripts::append_song_sidecar_scripts;
+
+#[derive(Resource, Debug, Clone)]
+pub struct SongSelection {
+    pub song_id: String,
+    pub difficulty: String,
+    pub variation: String,
+}
+
+impl Default for SongSelection {
+    fn default() -> Self {
+        Self {
+            song_id: "blammed".to_string(),
+            difficulty: DEFAULT_DIFFICULTY.to_string(),
+            variation: DEFAULT_VARIATION.to_string(),
+        }
+    }
+}
+
+pub fn song_root_dir(song_id: &str) -> PathBuf {
+    resolve_assets_dir()
+        .join("gameplay")
+        .join("songs")
+        .join(song_id)
+}
+
+pub fn song_asset_path(song_id: &str, file: &str) -> String {
+    format!("gameplay/songs/{song_id}/song/{file}")
+}
+
+pub fn song_asset_path_in(mods: &ModRegistry, song_id: &str, file: &str) -> String {
+    for rel in [
+        format!("gameplay/songs/{song_id}/song/{file}"),
+        format!("songs/{song_id}/song/{file}"),
+        format!("songs/{song_id}/{file}"),
+    ] {
+        if let Some(asset_path) = mods.resolve_asset_server_path(&rel) {
+            return asset_path;
+        }
+    }
+    song_asset_path(song_id, file)
+}
+
+pub fn list_song_difficulties_in(
+    mods: &ModRegistry,
+    song_id: &str,
+    current_difficulty: &str,
+) -> Vec<String> {
+    const STANDARD_ORDER: &[&str] = &[
+        "easy",
+        "normal",
+        "hard",
+        "erect",
+        "nightmare",
+        "pico-easy",
+        "pico-normal",
+        "pico-hard",
+    ];
+    let meta_path = mods
+        .resolve_file(&format!("gameplay/songs/{song_id}/chart/meta.json"))
+        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/chart/meta.json")))
+        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/meta.json")))
+        .unwrap_or_else(|| song_root_dir(song_id).join("chart").join("meta.json"));
+
+    let Ok(meta_raw) = fs::read_to_string(&meta_path) else {
+        return vec![current_difficulty.to_string()];
+    };
+    let Ok(meta) = serde_json::from_str::<SongMetaFile>(&meta_raw) else {
+        return vec![current_difficulty.to_string()];
+    };
+
+    let want_pico = current_difficulty.to_ascii_lowercase().starts_with("pico-");
+    let mut keys: Vec<String> = meta
+        .difficulties
+        .keys()
+        .filter(|k| {
+            let lower = k.to_ascii_lowercase();
+            if want_pico {
+                lower.starts_with("pico-")
+            } else {
+                !lower.starts_with("pico-")
+            }
+        })
+        .cloned()
+        .collect();
+
+    if keys.is_empty() {
+        keys = meta.difficulties.keys().cloned().collect();
+    }
+    if keys.is_empty() {
+        keys.push(current_difficulty.to_string());
+    }
+
+    keys.sort_by(|a, b| {
+        let al = a.to_ascii_lowercase();
+        let bl = b.to_ascii_lowercase();
+        let ai = STANDARD_ORDER.iter().position(|&d| d == al);
+        let bi = STANDARD_ORDER.iter().position(|&d| d == bl);
+        match (ai, bi) {
+            (Some(ia), Some(ib)) => ia.cmp(&ib),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => al.cmp(&bl),
+        }
+    });
+    keys
+}
+
+pub fn load_song_chart_in(
+    mods: &ModRegistry,
+    song_id: &str,
+    difficulty: &str,
+    variation: &str,
+) -> Result<SongChart, String> {
+    let meta_path = mods
+        .resolve_file(&format!("gameplay/songs/{song_id}/chart/meta.json"))
+        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/chart/meta.json")))
+        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/meta.json")))
+        .unwrap_or_else(|| song_root_dir(song_id).join("chart").join("meta.json"));
+    let notes_path = mods
+        .resolve_file(&format!("gameplay/songs/{song_id}/chart/notes.json"))
+        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/chart/notes.json")))
+        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/notes.json")))
+        .unwrap_or_else(|| song_root_dir(song_id).join("chart").join("notes.json"));
+    let events_path = mods
+        .resolve_file(&format!("gameplay/songs/{song_id}/chart/events.json"))
+        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/chart/events.json")))
+        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/events.json")))
+        .unwrap_or_else(|| song_root_dir(song_id).join("chart").join("events.json"));
+
+    let meta_raw = fs::read_to_string(&meta_path)
+        .map_err(|e| format!("failed to read {}: {e}", meta_path.display()))?;
+    let meta: SongMetaFile = serde_json::from_str(&meta_raw)
+        .map_err(|e| format!("failed to parse {}: {e}", meta_path.display()))?;
+
+    let notes_raw = fs::read_to_string(&notes_path)
+        .map_err(|e| format!("failed to read {}: {e}", notes_path.display()))?;
+
+    let diff_key = difficulty.to_ascii_lowercase();
+    let notes = chart_notes_from_json(&notes_raw, &diff_key)
+        .map_err(|e| format!("failed to parse {}: {e}", notes_path.display()))?
+        .ok_or_else(|| {
+            format!(
+                "difficulty '{diff_key}' not found in {}",
+                notes_path.display()
+            )
+        })?;
+
+    let overlay = meta
+        .difficulties
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(&diff_key))
+        .map(|(_, v)| v);
+
+    let mut chart = merge_metadata(song_id, &diff_key, variation, &meta, overlay);
+    chart.events = crate::play::camera::events::load_song_events(&events_path, &diff_key);
+    chart.player_notes = notes.player_notes;
+    chart.opponent_notes = notes.opponent_notes;
+    chart.length_ms = notes.length_ms;
+
+    Ok(chart)
+}
+
+/// Notes of one difficulty, split per strumline and sorted by time.
+#[derive(Debug)]
+pub(crate) struct ChartNotes {
+    pub(crate) player_notes: Vec<SongNoteData>,
+    pub(crate) opponent_notes: Vec<SongNoteData>,
+    /// Last note end (at least 10 s) plus 2 s, in milliseconds.
+    pub(crate) length_ms: f64,
+}
+
+/// Parses the notes of `diff_key` (lowercase) from a `notes.json` document, a map of
+/// difficulty name to note list. Only the selected difficulty is deserialized; the other
+/// lists are skipped after a syntax check. An exact key match wins over a case-insensitive
+/// one; returns `Ok(None)` when no key matches.
+pub(crate) fn chart_notes_from_json(
+    raw: &str,
+    diff_key: &str,
+) -> Result<Option<ChartNotes>, serde_json::Error> {
+    let mut de = serde_json::Deserializer::from_str(raw);
+    let selected = DifficultyNotesSeed { diff_key }.deserialize(&mut de)?;
+    de.end()?;
+    Ok(selected.map(|notes| build_chart_notes(&notes)))
+}
+
+/// Reference implementation kept for the equivalence test: deserializes every difficulty.
+#[cfg(test)]
+pub(crate) fn chart_notes_from_json_all_difficulties(
+    raw: &str,
+    diff_key: &str,
+) -> Result<Option<ChartNotes>, serde_json::Error> {
+    let all_charts: HashMap<String, Vec<RawChartNote>> = serde_json::from_str(raw)?;
+    Ok(all_charts
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(diff_key))
+        .map(|(_, v)| build_chart_notes(v)))
+}
+
+struct DifficultyNotesSeed<'a> {
+    diff_key: &'a str,
+}
+
+impl<'de> DeserializeSeed<'de> for DifficultyNotesSeed<'_> {
+    type Value = Option<Vec<RawChartNote>>;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        deserializer.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for DifficultyNotesSeed<'_> {
+    type Value = Option<Vec<RawChartNote>>;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("a map of difficulty names to note lists")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut exact = None;
+        let mut folded = None;
+        while let Some(key) = map.next_key::<String>()? {
+            if key == self.diff_key {
+                // Duplicate keys: the last one wins, as with a `HashMap`.
+                exact = Some(map.next_value::<Vec<RawChartNote>>()?);
+            } else if folded.is_none() && key.eq_ignore_ascii_case(self.diff_key) {
+                folded = Some(map.next_value::<Vec<RawChartNote>>()?);
+            } else {
+                map.next_value::<IgnoredAny>()?;
+            }
+        }
+        Ok(exact.or(folded))
+    }
+}
+
+fn build_chart_notes(raw_notes: &[RawChartNote]) -> ChartNotes {
+    let mut player_notes = Vec::new();
+    let mut opponent_notes = Vec::new();
+    let mut max_end_ms: f64 = 10_000.0;
+    for (idx, note) in raw_notes.iter().enumerate() {
+        let end_ms = note.t + note.l.max(0.0);
+        if end_ms > max_end_ms {
+            max_end_ms = end_ms;
+        }
+        let is_player = note.p.eq_ignore_ascii_case("pl");
+        let is_opponent = note.p.eq_ignore_ascii_case("op");
+        let parsed = SongNoteData {
+            id: idx,
+            time_ms: note.t,
+            direction: note.d,
+            sustain_length_ms: note.l.max(0.0),
+            kind: note.k.clone(),
+            low_priority: false,
+            scoreable: is_player,
+        };
+        if is_player {
+            player_notes.push(parsed);
+        } else if is_opponent {
+            opponent_notes.push(parsed);
+        }
+    }
+    player_notes.sort_by(|a, b| a.time_ms.total_cmp(&b.time_ms));
+    opponent_notes.sort_by(|a, b| a.time_ms.total_cmp(&b.time_ms));
+    ChartNotes {
+        player_notes,
+        opponent_notes,
+        length_ms: max_end_ms + 2000.0,
+    }
+}
+
+fn effective_subtitle_variation(chart: &SongChart) -> Option<String> {
+    let var = chart.variation.trim();
+    if !var.is_empty() && !var.eq_ignore_ascii_case(DEFAULT_VARIATION) {
+        return Some(var.to_ascii_lowercase());
+    }
+    let diff = chart.difficulty.trim().to_ascii_lowercase();
+    if diff == "pico" || diff.starts_with("pico-") {
+        return Some("pico".to_string());
+    }
+    if diff == "erect" || diff == "nightmare" {
+        return Some("erect".to_string());
+    }
+    None
+}
+
+/// Loaded song lyrics track + optional per-song config sidecar (`subtitles.json`).
+pub struct LoadedSongLyrics {
+    pub cues: Vec<SubtitleCue>,
+    pub config_patch: Option<SubtitleConfigPatch>,
+}
+
+/// Loads `song-lyrics[-{variation}].lrc` or `.srt` (plus optional `subtitles.json` sidecar)
+/// for a song when present in base assets or active mods.
+pub fn load_song_lyrics_for_chart_with_config(
+    mods: &ModRegistry,
+    chart: &SongChart,
+    base_config: &SubtitleConfig,
+) -> Option<LoadedSongLyrics> {
+    let song_id = chart.song_id.trim();
+    if song_id.is_empty() {
+        return None;
+    }
+    let var = effective_subtitle_variation(chart);
+    let stem = match &var {
+        Some(v) => format!("song-lyrics-{v}"),
+        None => "song-lyrics".to_string(),
+    };
+
+    // Optional per-song JSON config override (e.g. subtitles.json or song-lyrics[-var].json)
+    let mut effective_cfg = base_config.clone();
+    let mut config_patch: Option<SubtitleConfigPatch> = None;
+    for cfg_rel in [
+        format!("gameplay/songs/{song_id}/subtitles/subtitles.json"),
+        format!("songs/{song_id}/subtitles/subtitles.json"),
+        format!("gameplay/songs/{song_id}/subtitles/{stem}.json"),
+        format!("songs/{song_id}/subtitles/{stem}.json"),
+    ] {
+        if let Ok(raw_cfg) = mods.read_to_string_merged(&cfg_rel)
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw_cfg)
+        {
+            let patch = SubtitleConfigPatch::from_json_value(&val);
+            effective_cfg.apply_patch(&patch);
+            config_patch = Some(patch);
+        }
+    }
+
+    for ext in ["lrc", "srt"] {
+        let file_name = format!("{stem}.{ext}");
+        for rel in [
+            format!("gameplay/songs/{song_id}/subtitles/{file_name}"),
+            format!("songs/{song_id}/subtitles/{file_name}"),
+        ] {
+            if let Ok(raw) = mods.read_to_string_merged(&rel) {
+                let cues = parse_subtitles_auto(&raw, Some(&rel), &effective_cfg);
+                if !cues.is_empty() {
+                    return Some(LoadedSongLyrics { cues, config_patch });
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Loads `song-lyrics[-{variation}].lrc` or `.srt` using default subtitle configuration.
+#[cfg(test)]
+pub fn load_song_lyrics_for_chart(
+    mods: &ModRegistry,
+    chart: &SongChart,
+) -> Option<Vec<SubtitleCue>> {
+    load_song_lyrics_for_chart_with_config(mods, chart, &SubtitleConfig::default())
+        .map(|loaded| loaded.cues)
+}

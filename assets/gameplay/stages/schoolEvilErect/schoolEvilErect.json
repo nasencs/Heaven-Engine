@@ -1,0 +1,193 @@
+{
+  "stage": [
+    {
+      "characters": {
+        "spectator": {
+          "layer": 100,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            724,
+            823
+          ],
+          "camera_Offset": [
+            40,
+            40
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "opponent": {
+          "layer": 200,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            0,
+            648
+          ],
+          "camera_Offset": [
+            440,
+            270
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "player": {
+          "layer": 300,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            1168,
+            900
+          ],
+          "camera_Offset": [
+            -200,
+            -94
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        }
+      }
+    },
+    {
+      "name": "solid",
+      "layer": 0,
+      "scale": [
+        2400,
+        2000
+      ],
+      "file": "#000000",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -500,
+        -1000
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "school",
+      "layer": 20,
+      "scale": [
+        6,
+        6
+      ],
+      "file": "schoolEvilErect/evil-school-erect",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -816,
+        -38
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.75,
+        0.75
+      ],
+      "isPixel": true
+    },
+    {
+      "name": "backspike",
+      "layer": 25,
+      "scale": [
+        6,
+        6
+      ],
+      "file": "schoolEvilErect/evil-school-erect-back-spike",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        1416,
+        464
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.85,
+        0.85
+      ],
+      "isPixel": true
+    },
+    {
+      "name": "backspikes",
+      "layer": 15,
+      "scale": [
+        6,
+        6
+      ],
+      "file": "schoolEvilErect/evil-school-erect-back-spikes",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -842,
+        -180
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.5,
+        0.5
+      ],
+      "isPixel": true
+    },
+    {
+      "name": "evilstreet",
+      "layer": 30,
+      "scale": [
+        6,
+        6
+      ],
+      "file": "schoolEvilErect/evil-school-erect-street",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -662,
+        6
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ],
+      "isPixel": true
+    }
+  ],
+  "name": "School (Hate) [Erect]",
+  "cameraZoom": 1,
+  "coordMode": "topLeft",
+  "scripts": true
+}

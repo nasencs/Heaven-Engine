@@ -1,0 +1,915 @@
+use crate::audio::{HeavenAudioPlugin, PcmSfxAudio, PcmSfxCache, SongAudioPlayer, SyncedSongAudio};
+use crate::cli::LaunchFlags;
+use crate::core::audio::backend::prelude::*;
+use crate::input::{Controls, CursorState, PreciseInputManager};
+use crate::mods::{ModRegistry, ModStore};
+use crate::play::camera::hud::sync_hud_camera;
+use crate::play::characters::{
+    CharacterActor, CharacterRole, CharacterSyncState, apply_composite_affine_transforms,
+    sync_characters,
+};
+use crate::play::hot_reload::{HotReloadState, hot_reload_assets_system};
+use crate::play::hud::countdown::sync_countdown;
+use crate::play::hud::healthbar::sync_health_bar;
+use crate::play::hud::popups::sync_popups;
+use crate::play::hud::subtitles::sync_subtitles;
+use crate::play::notes::NoteStyle;
+use crate::play::notes::effects::sync_note_effects;
+use crate::play::notes::render::sync_arrow_visuals;
+use crate::play::pausesunscene::PauseSubScenePlugin;
+use crate::play::playlist::PlayStatePlaylist;
+use crate::play::preload::PlayPreloadTracker;
+use crate::play::scene::PlayState;
+use crate::play::song::{SongSelection, load_song_chart_in};
+use crate::play::stage::{StagePropVisual, StageSyncState, sync_script_texts, sync_stage_props};
+use crate::play::types::{PlayStateParams, SongChart};
+use crate::scripting::{ScriptCommand, ScriptHost};
+use crate::ui::script_errors::{
+    ScriptErrorOverlay, spawn_script_error_overlay, update_script_error_overlay,
+};
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+
+use crate::audio::mixer::MixTrackControl;
+use crate::core::render::animations::AnimationsPlugin;
+use crate::play::hud::subtitles::render::{
+    HudSubtitleGlyph, HudSubtitleLineSlot, SubtitleVisualPool,
+};
+use crate::play::plugin::*;
+use crate::play::shaders::rain_post::RainCameraEffect;
+use crate::play::shaders::stage_blend_post::{
+    StageBlendPostImages, StageBlendPostUniform, StagePostOverlayKind, StagePostOverlayProp,
+};
+use crate::play::shaders::systems::{
+    ManagedSpriteShader, PendingShaderCommands, ShaderScriptCommand, ShaderTargetKind,
+    StageShaderRuntime,
+};
+use crate::ui::main_menu::MainMenuSubScreen;
+use crate::ui::{
+    ActiveScene, AppScene, LoadingScreenPlugin, MainMenuPlugin, MenuGameplayOptions,
+    MenuSharedPlugin, SoundTrayPlugin, TitlePlugin,
+};
+use crate::utils::alphabet::AlphabetPlugin;
+use bevy::sprite::Text2dShadow;
+use bevy::time::TimeUpdateStrategy;
+
+/// Runs a portable Bevy test on a single persistent OS thread.
+///
+/// On Windows the audio output initialises COM on the thread that opens it (miniaudio's WASAPI
+/// context does, as cpal 0.17 did before it). Rust's test harness spawns a fresh OS thread per
+/// test, and a COM apartment torn down with one test thread broke the next test's audio calls
+/// (`0xc0000005` / `STATUS_ACCESS_VIOLATION` with cpal). Running every test that builds
+/// `crate::core::audio::backend::AudioPlugin` with a device on one long-lived thread keeps that
+/// apartment alive. Where no hardware is present, miniaudio falls back to its null device, so
+/// sounds still play through (and `PlaybackMode::Despawn` entities still finish).
+fn run_on_audio_thread(body: impl FnOnce() + Send + 'static) {
+    type Job = (
+        Box<dyn FnOnce() + Send>,
+        std::sync::mpsc::Sender<std::thread::Result<()>>,
+    );
+    static TX: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<Job>>> =
+        std::sync::OnceLock::new();
+
+    let tx = TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<Job>();
+        std::thread::Builder::new()
+            .name("play-plugin-audio-tests".to_string())
+            .spawn(move || {
+                while let Ok((job, reply)) = rx.recv() {
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                    let _ = reply.send(result);
+                }
+            })
+            .expect("spawn play_plugin audio test thread");
+        std::sync::Mutex::new(tx)
+    });
+
+    let (reply_tx, reply_rx) = std::sync::mpsc::channel();
+    tx.lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .send((Box::new(body), reply_tx))
+        .expect("send job to play_plugin audio test thread");
+
+    match reply_rx
+        .recv()
+        .expect("receive result from play_plugin audio test thread")
+    {
+        Ok(()) => {}
+        Err(payload) => std::panic::resume_unwind(payload),
+    }
+}
+
+fn build_portable_test_app(initial_scene: ActiveScene) -> (App, Entity) {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        bevy::input::InputPlugin,
+        bevy::window::WindowPlugin::default(),
+        bevy::image::ImagePlugin::default(),
+        crate::core::audio::backend::AudioPlugin::default(),
+        bevy::text::TextPlugin,
+    ))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(16),
+    ))
+    .init_asset::<TextureAtlasLayout>()
+    .init_asset::<crate::play::shaders::material::FunkinSpriteMaterial>()
+    .insert_resource(crate::core::preferences::UserPreferences::in_memory())
+    .insert_resource(heaven_app::DebugDisplayConfig::default())
+    .insert_resource(AppScene {
+        current: initial_scene,
+        started_from_cli: false,
+        pending_launch: None,
+        exit_to_menu_requested: false,
+        return_screen: crate::ui::menu_shared::MenuReturnScreen::Root,
+        play_hud_spawned: false,
+        options: MenuGameplayOptions::default(),
+    })
+    .add_plugins((
+        AnimationsPlugin,
+        AlphabetPlugin,
+        LoadingScreenPlugin,
+        SoundTrayPlugin,
+        MenuSharedPlugin,
+        TitlePlugin,
+        MainMenuPlugin,
+        PlayPlugin::with_flags_and_preferences(
+            LaunchFlags {
+                no_shaders: true,
+                ..default()
+            },
+            crate::core::preferences::UserPreferences::in_memory(),
+        ),
+    ));
+    let cam = app
+        .world_mut()
+        .spawn((Camera2d, Msaa::Off, IsDefaultUiCamera))
+        .id();
+    (app, cam)
+}
+
+#[test]
+fn menu_navigation_does_not_leak_entities_or_assets() {
+    run_on_audio_thread(|| {
+        let (mut app, _) = build_portable_test_app(ActiveScene::Title);
+        for _ in 0..80 {
+            app.update();
+        }
+
+        let mut baseline: Option<AssetCounts> = None;
+        for cycle in 0..10 {
+            app.world_mut().resource_mut::<AppScene>().current = ActiveScene::MainMenu;
+            for _ in 0..4 {
+                app.update();
+            }
+            for sub in [
+                MainMenuSubScreen::StorySelect,
+                MainMenuSubScreen::FreeplaySelect,
+                MainMenuSubScreen::Options,
+                MainMenuSubScreen::Credits,
+                MainMenuSubScreen::Root,
+            ] {
+                {
+                    let mut menu = app
+                        .world_mut()
+                        .resource_mut::<crate::ui::main_menu::MainMenuState>();
+                    menu.sub_screen = sub;
+                    menu.overlay_dirty = true;
+                }
+                for _ in 0..2 {
+                    app.update();
+                }
+            }
+            app.world_mut().resource_mut::<AppScene>().current = ActiveScene::Title;
+            for _ in 0..4 {
+                app.update();
+            }
+
+            let counts = AssetCounts::read(&mut app);
+            if cycle == 1 {
+                baseline = Some(counts);
+            } else if cycle > 1
+                && let Some(base) = baseline
+            {
+                assert_eq!(counts, base, "entity/asset leak on menu cycle {cycle}");
+            }
+        }
+    });
+}
+
+/// Live entities and the asset collections a scene change must release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AssetCounts {
+    entities: usize,
+    images: usize,
+    layouts: usize,
+    audio_sources: usize,
+    synced_songs: usize,
+    pcm_sfx: usize,
+}
+
+impl AssetCounts {
+    fn read(app: &mut App) -> Self {
+        let entities = {
+            let w = app.world_mut();
+            w.query::<Entity>().iter(w).count()
+        };
+        let w = app.world();
+        Self {
+            entities,
+            images: w.resource::<Assets<Image>>().len(),
+            layouts: w.resource::<Assets<TextureAtlasLayout>>().len(),
+            audio_sources: w.resource::<Assets<AudioSource>>().len(),
+            synced_songs: w.resource::<Assets<SyncedSongAudio>>().len(),
+            pcm_sfx: w.resource::<Assets<PcmSfxAudio>>().len(),
+        }
+    }
+}
+
+/// Runs frames until `done` holds, giving the asset loader threads time between frames.
+fn update_until(app: &mut App, max_frames: usize, done: impl Fn(&App) -> bool) -> bool {
+    for _ in 0..max_frames {
+        app.update();
+        if done(app) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    false
+}
+
+/// Runs `frames` frames, sleeping briefly so pending asset loads and drops settle.
+fn settle(app: &mut App, frames: usize) {
+    for _ in 0..frames {
+        app.update();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn play_menu_play_cycles_do_not_leak_entities_or_assets() {
+    run_on_audio_thread(|| {
+        let (mut app, _) = build_portable_test_app(ActiveScene::MainMenu);
+        settle(&mut app, 20);
+
+        let mut baseline: Option<AssetCounts> = None;
+        for cycle in 0..4 {
+            // Menu -> play through the same path as confirming a freeplay entry.
+            {
+                let world = app.world_mut();
+                world.resource_scope(|world, mut scene: Mut<AppScene>| {
+                    let mut shared =
+                        world.resource_mut::<crate::ui::menu_shared::MenuSharedState>();
+                    let resp = crate::play::editor_bridge::handle_menu_request(
+                        None,
+                        crate::play::editor_bridge::protocol::EditorRequest::MenuLaunch {
+                            song_id: "bopeebo".to_string(),
+                            difficulty: Some("hard".to_string()),
+                            variation: None,
+                        },
+                        &mut scene,
+                        None,
+                        Some(&mut shared),
+                    );
+                    assert!(resp.ok, "cycle {cycle}: {:?}", resp.error);
+                });
+            }
+            assert!(
+                update_until(&mut app, 200, |app| {
+                    app.world().resource::<AppScene>().current == ActiveScene::Play
+                }),
+                "cycle {cycle}: menu did not switch to the play scene"
+            );
+            // The portable app has no renderer or UI layout, so the load stays behind the loading
+            // screen; the cycle still covers the launch, the partial load and the exit cleanup.
+            settle(&mut app, 120);
+            assert_eq!(
+                app.world().resource::<PlayState>().chart.song_id,
+                "bopeebo",
+                "cycle {cycle}: launched song"
+            );
+
+            // Play -> menu through the regular exit path.
+            let resp = crate::play::editor_bridge::request_exit_to_menu(
+                None,
+                &mut app.world_mut().resource_mut::<AppScene>(),
+                None,
+            );
+            assert!(resp.ok);
+            assert!(
+                update_until(&mut app, 50, |app| {
+                    app.world().resource::<AppScene>().current == ActiveScene::MainMenu
+                }),
+                "cycle {cycle}: did not return to the main menu"
+            );
+            settle(&mut app, 30);
+
+            let counts = AssetCounts::read(&mut app);
+            assert_eq!(
+                counts.synced_songs, 0,
+                "cycle {cycle}: song mix kept in menu"
+            );
+            match baseline {
+                None => baseline = Some(counts),
+                Some(base) => assert_eq!(counts, base, "entity/asset leak on play cycle {cycle}"),
+            }
+        }
+    });
+}
+
+#[test]
+fn exit_to_menu_cleans_shaders_cutscenes_audio_and_subtitles() {
+    run_on_audio_thread(|| {
+        let (mut app, cam) = build_portable_test_app(ActiveScene::Play);
+        app.update();
+
+        // Populate shader attachments + dirty runtime + queued ClearShader that would previously
+        // be skipped when FunkinShadersPlugin stops running on MainMenu.
+        let shader_prop = app
+            .world_mut()
+            .spawn((
+                ManagedSpriteShader {
+                    handle: Handle::default(),
+                    target: ShaderTargetKind::DynamicProp,
+                    char_id: String::new(),
+                    prop_name: "testProp".to_string(),
+                    aux_path: None,
+                },
+                StagePostOverlayProp {
+                    kind: StagePostOverlayKind::Overlay,
+                },
+            ))
+            .id();
+        app.world_mut().entity_mut(cam).insert((
+            RainCameraEffect::default(),
+            StageBlendPostUniform::default(),
+            StageBlendPostImages::default(),
+        ));
+        {
+            let mut rt = app.world_mut().resource_mut::<StageShaderRuntime>();
+            rt.stage_id = "sserafim-lua".to_string();
+            rt.song_id = "spaghetti".to_string();
+            rt.attached = true;
+            rt.next_rt_layer = 24;
+        }
+        app.world_mut()
+            .resource_mut::<PendingShaderCommands>()
+            .0
+            .push(ShaderScriptCommand::ClearShader {
+                target: "__reload__".to_string(),
+            });
+
+        // Populate DialogueRuntime and VideoCutsceneState entities/handles.
+        let dlg_ent = app.world_mut().spawn_empty().id();
+        let vid_ent = app.world_mut().spawn_empty().id();
+        {
+            let mut dlg = app
+                .world_mut()
+                .resource_mut::<crate::play::cutscene::DialogueRuntime>();
+            dlg.active = true;
+            dlg.conversation_id = "test_conv".to_string();
+            dlg.full_line = "hello".to_string();
+            dlg.backdrop_entity = Some(dlg_ent);
+            dlg.click_sound = Some(Handle::default());
+        }
+        {
+            let mut vid = app
+                .world_mut()
+                .resource_mut::<crate::play::cutscene::VideoCutsceneState>();
+            vid.active = true;
+            vid.path = "videos/test.mp4".to_string();
+            vid.frame_entity = Some(vid_ent);
+            vid.texture_handle = Some(Handle::default());
+        }
+
+        // Expand SubtitleVisualPool past the initial pool size (96) with active text.
+        crate::play::hud::subtitles::spawn_subtitle_visuals(
+            &mut app.world_mut().commands(),
+            Handle::default(),
+        );
+        app.update();
+        let extra_glyphs: Vec<Entity> = (96..115)
+            .map(|glyph_idx| {
+                app.world_mut()
+                    .spawn((
+                        Text2d::new("x"),
+                        TextColor(Color::WHITE),
+                        Text2dShadow::default(),
+                        HudSubtitleGlyph { glyph_idx },
+                    ))
+                    .id()
+            })
+            .collect();
+        {
+            let mut pool = app.world_mut().resource_mut::<SubtitleVisualPool>();
+            pool.glyph_entities.extend(extra_glyphs);
+            pool.needs_exit_reset = true;
+        }
+        {
+            let w = app.world_mut();
+            let mut q = w.query_filtered::<&mut Text2d, With<HudSubtitleLineSlot>>();
+            if let Some(mut line) = q.iter_mut(w).next() {
+                line.0 = "stale lyric".to_string();
+            }
+        }
+
+        // Populate SyncedSongAudio and sync state.
+        let synced_handle = app
+            .world_mut()
+            .resource_mut::<Assets<SyncedSongAudio>>()
+            .add(SyncedSongAudio::new(
+                std::sync::Arc::<[MixTrackControl]>::from([]),
+                std::num::NonZeroU16::new(2).unwrap(),
+                std::num::NonZeroU32::new(44100).unwrap(),
+                std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            ));
+        let mix_ent = app.world_mut().spawn_empty().id();
+        {
+            let mut player = app.world_mut().resource_mut::<SongAudioPlayer>();
+            player.install_test_mix(mix_ent, synced_handle.clone());
+        }
+        app.world_mut().resource_mut::<StageSyncState>().last_step = Some(99);
+        app.world_mut()
+            .resource_mut::<CharacterSyncState>()
+            .last_step = Some(99);
+
+        // Request exit to menu and advance several frames.
+        app.world_mut()
+            .resource_mut::<AppScene>()
+            .exit_to_menu_requested = true;
+        for _ in 0..4 {
+            app.update();
+        }
+
+        assert_eq!(
+            app.world().resource::<AppScene>().current,
+            ActiveScene::MainMenu
+        );
+        assert!(app.world().entity(cam).get::<RainCameraEffect>().is_none());
+        assert!(
+            app.world()
+                .entity(cam)
+                .get::<StageBlendPostUniform>()
+                .is_none()
+        );
+        assert!(
+            app.world()
+                .entity(cam)
+                .get::<StageBlendPostImages>()
+                .is_none()
+        );
+        assert!(
+            app.world()
+                .entity(shader_prop)
+                .get::<ManagedSpriteShader>()
+                .is_none()
+        );
+        assert!(
+            app.world()
+                .entity(shader_prop)
+                .get::<StagePostOverlayProp>()
+                .is_none()
+        );
+        let rt = app.world().resource::<StageShaderRuntime>();
+        assert!(!rt.attached);
+        assert!(rt.rain_spec.is_none());
+        assert!(rt.stage_id.is_empty());
+        assert!(rt.song_id.is_empty());
+        assert_eq!(rt.next_rt_layer, 10);
+        assert!(app.world().resource::<PendingShaderCommands>().0.is_empty());
+
+        let dlg = app
+            .world()
+            .resource::<crate::play::cutscene::DialogueRuntime>();
+        assert!(!dlg.active);
+        assert!(dlg.conversation_id.is_empty());
+        assert!(dlg.click_sound.is_none());
+        assert!(app.world().get_entity(dlg_ent).is_err());
+
+        let vid = app
+            .world()
+            .resource::<crate::play::cutscene::VideoCutsceneState>();
+        assert!(!vid.active);
+        assert!(vid.path.is_empty());
+        assert!(vid.texture_handle.is_none());
+        assert!(app.world().get_entity(vid_ent).is_err());
+
+        assert!(app.world().get_entity(mix_ent).is_err());
+        assert!(app.world().resource::<Assets<SyncedSongAudio>>().is_empty());
+        assert!(app.world().resource::<StageSyncState>().last_step.is_none());
+        assert!(
+            app.world()
+                .resource::<CharacterSyncState>()
+                .last_step
+                .is_none()
+        );
+
+        let pool = app.world().resource::<SubtitleVisualPool>();
+        assert_eq!(pool.glyph_entities.len(), 96);
+        let w = app.world_mut();
+        let mut slot_q = w.query_filtered::<&Text2d, With<HudSubtitleLineSlot>>();
+        assert!(slot_q.iter(w).all(|t| t.0.is_empty()));
+    });
+}
+
+#[test]
+fn story_mode_advances_through_week_playlist() {
+    run_on_audio_thread(|| {
+        let (mut app, _) = build_portable_test_app(ActiveScene::Play);
+        {
+            let mut scene = app.world_mut().resource_mut::<AppScene>();
+            scene.pending_launch = Some(crate::ui::menu_shared::PendingSongLaunch {
+                song_id: "bopeebo".to_string(),
+                difficulty: "hard".to_string(),
+                variation: "default".to_string(),
+                story_mode: true,
+                playlist_songs: vec![
+                    "bopeebo".to_string(),
+                    "fresh".to_string(),
+                    "dadbattle".to_string(),
+                ],
+            });
+        }
+
+        // Frame 1: consume pending_launch -> enters Loading for bopeebo WITH loading screen.
+        app.update();
+        assert_eq!(app.world().resource::<PlayState>().chart.song_id, "bopeebo");
+        assert!(
+            app.world()
+                .resource::<crate::ui::LoadingScreenState>()
+                .is_active()
+        );
+        assert!(app.world().resource::<PlayStatePlaylist>().is_story_mode);
+        assert_eq!(
+            app.world()
+                .resource::<PlayStatePlaylist>()
+                .playlist_song_ids,
+            vec!["bopeebo", "fresh", "dadbattle"]
+        );
+
+        // Finish bopeebo -> should advance to fresh WITHOUT showing the loading screen.
+        {
+            let mut st = app.world_mut().resource_mut::<PlayState>();
+            st.is_practice_mode = true;
+            st.phase = crate::play::types::PlayPhase::Playing;
+            st.is_in_countdown = false;
+            st.conductor.song_position_ms = st.chart.length_ms + 500.0;
+        }
+        app.world_mut()
+            .resource_mut::<crate::ui::LoadingScreenState>()
+            .hide();
+        app.update();
+        assert_eq!(
+            app.world().resource::<PlayState>().phase,
+            crate::play::types::PlayPhase::Ended
+        );
+        assert_eq!(
+            app.world()
+                .resource::<PlayStatePlaylist>()
+                .playlist_song_ids,
+            vec!["fresh", "dadbattle"]
+        );
+
+        app.update();
+        assert_eq!(app.world().resource::<PlayState>().chart.song_id, "fresh");
+        assert_eq!(
+            app.world().resource::<PlayState>().phase,
+            crate::play::types::PlayPhase::Loading
+        );
+        assert!(
+            !app.world()
+                .resource::<crate::ui::LoadingScreenState>()
+                .is_active(),
+            "week transition after first song must not show the loading screen"
+        );
+
+        // Finish fresh -> should advance to dadbattle WITHOUT showing the loading screen.
+        {
+            let mut st = app.world_mut().resource_mut::<PlayState>();
+            st.is_practice_mode = true;
+            st.phase = crate::play::types::PlayPhase::Playing;
+            st.is_in_countdown = false;
+            st.conductor.song_position_ms = st.chart.length_ms + 500.0;
+        }
+        app.update();
+        assert_eq!(
+            app.world().resource::<PlayState>().phase,
+            crate::play::types::PlayPhase::Ended
+        );
+        assert_eq!(
+            app.world()
+                .resource::<PlayStatePlaylist>()
+                .playlist_song_ids,
+            vec!["dadbattle"]
+        );
+
+        app.update();
+        assert_eq!(
+            app.world().resource::<PlayState>().chart.song_id,
+            "dadbattle"
+        );
+        assert_eq!(
+            app.world().resource::<PlayState>().phase,
+            crate::play::types::PlayPhase::Loading
+        );
+        assert!(
+            !app.world()
+                .resource::<crate::ui::LoadingScreenState>()
+                .is_active()
+        );
+
+        // Finish dadbattle -> playlist exhausted -> returns to MainMenu on StorySelect.
+        {
+            let mut st = app.world_mut().resource_mut::<PlayState>();
+            st.is_practice_mode = true;
+            st.phase = crate::play::types::PlayPhase::Playing;
+            st.is_in_countdown = false;
+            st.conductor.song_position_ms = st.chart.length_ms + 500.0;
+        }
+        app.update();
+        assert_eq!(
+            app.world().resource::<PlayState>().phase,
+            crate::play::types::PlayPhase::Ended
+        );
+        assert!(
+            app.world()
+                .resource::<PlayStatePlaylist>()
+                .playlist_song_ids
+                .is_empty()
+        );
+
+        // Next two frames: exit_to_menu_requested -> MainMenu opens on StorySelect.
+        app.update();
+        app.update();
+        assert_eq!(
+            app.world().resource::<AppScene>().current,
+            ActiveScene::MainMenu
+        );
+        assert_eq!(
+            app.world()
+                .resource::<crate::ui::main_menu::MainMenuState>()
+                .sub_screen,
+            MainMenuSubScreen::StorySelect
+        );
+    });
+}
+
+#[test]
+fn freeplay_song_end_returns_to_freeplay_select() {
+    run_on_audio_thread(|| {
+        let (mut app, _) = build_portable_test_app(ActiveScene::Play);
+        {
+            let mut scene = app.world_mut().resource_mut::<AppScene>();
+            scene.return_screen = crate::ui::menu_shared::MenuReturnScreen::FreeplaySelect;
+            scene.pending_launch = Some(crate::ui::menu_shared::PendingSongLaunch {
+                song_id: "bopeebo".to_string(),
+                difficulty: "hard".to_string(),
+                variation: "default".to_string(),
+                story_mode: false,
+                playlist_songs: Vec::new(),
+            });
+        }
+        app.update();
+        {
+            let mut st = app.world_mut().resource_mut::<PlayState>();
+            st.is_practice_mode = true;
+            st.phase = crate::play::types::PlayPhase::Playing;
+            st.is_in_countdown = false;
+            st.conductor.song_position_ms = st.chart.length_ms + 500.0;
+        }
+        app.update();
+        assert_eq!(
+            app.world().resource::<PlayState>().phase,
+            crate::play::types::PlayPhase::Ended
+        );
+
+        app.update();
+        app.update();
+        assert_eq!(
+            app.world().resource::<AppScene>().current,
+            ActiveScene::MainMenu
+        );
+        assert_eq!(
+            app.world()
+                .resource::<crate::ui::main_menu::MainMenuState>()
+                .sub_screen,
+            MainMenuSubScreen::FreeplaySelect
+        );
+    });
+}
+
+#[test]
+fn philly_streets_json_contains_all_mist_fog_layers() {
+    for stage_id in ["phillyStreets", "phillyStreetsErect"] {
+        let path = format!("assets/gameplay/stages/{stage_id}/{stage_id}.json");
+        let raw = std::fs::read_to_string(&path).expect("stage json readable");
+        let parsed = crate::play::stage::schema::parse_stage_json(stage_id, &raw)
+            .expect("stage json parses");
+        for mist in ["mist0", "mist1", "mist2", "mist3", "mist4", "mist5"] {
+            let prop = parsed
+                .props
+                .iter()
+                .find(|p| p.name == mist)
+                .unwrap_or_else(|| panic!("{stage_id} missing {mist}"));
+            assert_eq!(
+                prop.blend.as_deref(),
+                Some("add"),
+                "{stage_id}.{mist} should use additive blend"
+            );
+        }
+    }
+}
+
+#[test]
+fn song_metadata_time_changes_update_conductor_bpm() {
+    let mut chart = SongChart {
+        bpm: 120.0,
+        ..default()
+    };
+    chart.audio.bpm = 120.0;
+    chart.audio.time_changes = vec![(0.0, 120.0), (64_000.0, 142.0)];
+
+    let mut st = PlayState::new(PlayStateParams { chart, ..default() });
+    st.conductor.update(1_000.0);
+    assert!((st.conductor.bpm() - 120.0).abs() < 1e-6);
+
+    st.conductor.update(65_000.0);
+    assert!((st.conductor.bpm() - 142.0).abs() < 1e-6);
+}
+
+#[test]
+fn bop_multiplier_decays_when_zoom_rate_is_zero() {
+    let mut st = PlayState::new(PlayStateParams::default());
+    st.camera.zoom_rate = 0.0;
+    st.camera.bop_multiplier = 1.05;
+
+    st.advance_tweens(0.5);
+
+    assert!(st.camera.bop_multiplier < 1.05);
+    assert!(st.camera.bop_multiplier >= 1.0);
+}
+
+#[test]
+fn apply_stage_matrix_without_sti_matches_identity() {
+    use crate::core::render::animations::atlas_composite::{
+        CompositePiece, FlxAnimateTransformParams, compose_flx_piece_bevy_affine,
+    };
+
+    let piece = CompositePiece {
+        sprite_index: 0,
+        spritemap_idx: 0,
+        atlas_size: [120, 80],
+        rotated: false,
+        matrix: [1.0, 0.0, 0.0, 1.0, 50.0, 40.0],
+        color: [1.0; 4],
+        attachment_idx: None,
+    };
+
+    for (bounds_min, bounds_size) in [
+        ([-260.0, -400.0], [990.0, 920.0]),
+        ([770.0, 620.0], [2950.0, 2520.0]),
+    ] {
+        let base_params = FlxAnimateTransformParams {
+            bounds_min,
+            bounds_size,
+            top_left: [1080.0, 200.0],
+            scale: [1.0, 1.0],
+            angle_deg: 0.0,
+            flip: [false, false],
+            stage_matrix: None,
+            apply_stage_matrix: true,
+            post_stage_matrix_apply: false,
+            screen_size: [1280.0, 720.0],
+            zoom: 0.5,
+        };
+        let identity_params = FlxAnimateTransformParams {
+            stage_matrix: Some([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
+            ..base_params
+        };
+
+        let (pos_none, cols_none) = compose_flx_piece_bevy_affine(&piece, &base_params);
+        let (pos_id, cols_id) = compose_flx_piece_bevy_affine(&piece, &identity_params);
+        assert_eq!(pos_none, pos_id);
+        assert_eq!(cols_none, cols_id);
+    }
+}
+
+#[test]
+fn same_frame_swap_char_and_play_anim_targets_new_character() {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    use crate::animations::AnimationController;
+    use crate::play::characters::schema::CharacterData;
+    use crate::play::characters::{CharacterPreloadCache, LoadedCharacter, spawn_single_character};
+    use crate::play::stage::schema::StageCharacterSlot;
+
+    run_on_audio_thread(|| {
+        let (mut app, _) = build_portable_test_app(ActiveScene::Play);
+        // Let Startup run and switch PlayState out of Loading so tick_play_scene runs commands.
+        app.update();
+        app.world_mut().resource_mut::<PlayState>().phase = crate::play::types::PlayPhase::Playing;
+
+        let make_char = |id: &str, extra_anim: Option<&str>| {
+            let mut ctrl = AnimationController::default();
+            ctrl.add_anim("idle", vec![0], 24.0, true);
+            if let Some(anim) = extra_anim {
+                ctrl.add_anim(anim, vec![0, 1], 24.0, false);
+            }
+            ctrl.play("idle", true, false, 0);
+            LoadedCharacter {
+                id: id.to_string(),
+                role: CharacterRole::Opponent,
+                slot: StageCharacterSlot::default(),
+                json_path: PathBuf::from(format!("gameplay/characters/{id}/{id}.json")),
+                data: CharacterData::default(),
+                controller: ctrl,
+                sources: Vec::new(),
+                clips: HashMap::new(),
+                deferred_gameover_anims: Vec::new(),
+                idle_size: [100.0, 200.0],
+                max_composite_pieces: 0,
+                facing_flip_x: false,
+            }
+        };
+
+        let old_loaded = make_char("old_dad", None);
+        let new_loaded = make_char("new_dad", Some("special"));
+        {
+            let mut queue = bevy::ecs::world::CommandQueue::default();
+            {
+                let mut cmds = Commands::new(&mut queue, app.world_mut());
+                spawn_single_character(&mut cmds, &old_loaded);
+            }
+            queue.apply(app.world_mut());
+        }
+        app.world_mut()
+            .resource_mut::<CharacterPreloadCache>()
+            .insert(new_loaded);
+
+        // Queue SwapChar via script commands and PlayAnim via pending_event_commands (matching a
+        // same-timestamp ChangeCharacter + PlayAnimation pair in a chart).
+        app.world_mut()
+            .resource_mut::<PendingEcsScriptCommands>()
+            .0
+            .push(ScriptCommand::SwapChar {
+                role: "dad".to_string(),
+                char_id: "new_dad".to_string(),
+            });
+        app.world_mut()
+            .resource_mut::<PlayState>()
+            .pending_event_commands
+            .push(ScriptCommand::PlayAnim {
+                target: "dad".to_string(),
+                anim: "special".to_string(),
+                force: true,
+            });
+
+        app.update();
+
+        let mut q = app.world_mut().query::<&CharacterActor>();
+        let dads: Vec<_> = q
+            .iter(app.world())
+            .filter(|a| a.role == CharacterRole::Opponent)
+            .collect();
+        assert_eq!(
+            dads.len(),
+            1,
+            "old dad should be despawned and new dad alive"
+        );
+        assert_eq!(dads[0].id, "new_dad");
+        assert_eq!(dads[0].controller.current_name(), Some("special"));
+    });
+}
+
+#[test]
+fn week_transition_freeze_waits_for_the_capture_then_for_the_next_song() {
+    use crate::play::plugin::transition_freeze::{
+        CAPTURE_TIMEOUT_S, CaptureStep, RELEASE_AFTER_READY_FRAMES, capture_step, should_release,
+    };
+    use crate::play::types::PlayPhase;
+
+    assert_eq!(capture_step(false, 0.0), CaptureStep::Wait);
+    assert_eq!(capture_step(true, 0.0), CaptureStep::ShowAndAdvance);
+    assert_eq!(
+        capture_step(false, CAPTURE_TIMEOUT_S),
+        CaptureStep::AdvanceWithoutFrame
+    );
+
+    // The frozen frame stays while the next song loads and right after it starts.
+    assert!(!should_release(true, PlayPhase::Loading, 10));
+    assert!(!should_release(true, PlayPhase::Ended, 10));
+    assert!(!should_release(
+        true,
+        PlayPhase::Countdown,
+        RELEASE_AFTER_READY_FRAMES - 1
+    ));
+    assert!(should_release(
+        true,
+        PlayPhase::Countdown,
+        RELEASE_AFTER_READY_FRAMES
+    ));
+    // Leaving the play scene always drops it.
+    assert!(should_release(false, PlayPhase::Loading, 0));
+}

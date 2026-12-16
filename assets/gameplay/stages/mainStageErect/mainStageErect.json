@@ -1,0 +1,325 @@
+{
+  "stage": [
+    {
+      "characters": {
+        "spectator": {
+          "layer": 100,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            501.5,
+            840
+          ],
+          "camera_Offset": [
+            0,
+            -25
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "opponent": {
+          "layer": 200,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            40,
+            885
+          ],
+          "camera_Offset": [
+            270,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "player": {
+          "layer": 300,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            977.5,
+            905
+          ],
+          "camera_Offset": [
+            -170,
+            -140
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        }
+      }
+    },
+    {
+      "name": "solid",
+      "layer": 0,
+      "scale": [
+        2400,
+        2000
+      ],
+      "file": "#222026",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -500,
+        -1000
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "brightLightSmall",
+      "layer": 10,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "mainStageErect/bright-light",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "blend": "add",
+      "position": [
+        967,
+        -103
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1.2,
+        1.2
+      ]
+    },
+    {
+      "name": "crowd",
+      "layer": 5,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "mainStageErect/crowd",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        682,
+        290
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.8,
+        0.8
+      ],
+      "startingAnimation": "idle",
+      "animations": [
+        {
+          "name": "idle",
+          "prefix": "idle0",
+          "frameRate": 12,
+          "looped": true,
+          "flipX": false,
+          "flipY": false
+        }
+      ]
+    },
+    {
+      "name": "bg",
+      "layer": 20,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "mainStageErect/bg",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -765,
+        -247
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "server",
+      "layer": 30,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "mainStageErect/server",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -991,
+        205
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "lights",
+      "layer": 4000,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "mainStageErect/lights",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -847,
+        -245
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1.2,
+        1.2
+      ]
+    },
+    {
+      "name": "orangeLight",
+      "layer": 80,
+      "scale": [
+        1,
+        1700
+      ],
+      "file": "mainStageErect/light-orange",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "blend": "add",
+      "position": [
+        189,
+        -500
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "lightgreen",
+      "layer": 40,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "mainStageErect/light-green",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "blend": "add",
+      "position": [
+        -171,
+        242
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "lightred",
+      "layer": 40,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "mainStageErect/light-red",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "blend": "add",
+      "position": [
+        -101,
+        560
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "lightAbove",
+      "layer": 4500,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "mainStageErect/light-above",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "blend": "add",
+      "position": [
+        804,
+        -117
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    }
+  ],
+  "name": "Main Stage [Erect]",
+  "cameraZoom": 0.85,
+  "coordMode": "topLeft",
+  "scripts": true
+}

@@ -1,0 +1,439 @@
+{
+  "stage": [
+    {
+      "characters": {
+        "spectator": {
+          "layer": 100,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            724,
+            763
+          ],
+          "camera_Offset": [
+            40,
+            40
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "opponent": {
+          "layer": 200,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            306,
+            960
+          ],
+          "camera_Offset": [
+            160,
+            0
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "player": {
+          "layer": 300,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            1168,
+            900
+          ],
+          "camera_Offset": [
+            -200,
+            -94
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        }
+      }
+    },
+    {
+      "name": "sky",
+      "layer": 10,
+      "scale": [
+        6,
+        6
+      ],
+      "file": "schoolErect/weeb-sky",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -626,
+        -78
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.2,
+        0.2
+      ],
+      "isPixel": true
+    },
+    {
+      "name": "school",
+      "layer": 20,
+      "scale": [
+        6,
+        6
+      ],
+      "file": "schoolErect/weeb-school",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -816,
+        -38
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.75,
+        0.75
+      ],
+      "isPixel": true
+    },
+    {
+      "name": "backTrees",
+      "layer": 15,
+      "scale": [
+        6,
+        6
+      ],
+      "file": "schoolErect/weeb-back-trees",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -842,
+        -80
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.5,
+        0.5
+      ],
+      "isPixel": true
+    },
+    {
+      "name": "street",
+      "layer": 30,
+      "scale": [
+        6,
+        6
+      ],
+      "file": "schoolErect/weeb-street",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -662,
+        6
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ],
+      "isPixel": true
+    },
+    {
+      "name": "treesFG",
+      "layer": 40,
+      "scale": [
+        6,
+        6
+      ],
+      "file": "schoolErect/weeb-trees-back",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -500,
+        6
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ],
+      "isPixel": true
+    },
+    {
+      "name": "treesBG",
+      "layer": 60,
+      "scale": [
+        6,
+        6
+      ],
+      "file": "schoolErect/weeb-trees",
+      "animation": "packer",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -806,
+        -1050
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ],
+      "isPixel": true,
+      "startingAnimation": "treeLoop",
+      "animations": [
+        {
+          "flipY": false,
+          "offsets": [
+            0,
+            0
+          ],
+          "frameRate": 12,
+          "frameIndices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18
+          ],
+          "flipX": false,
+          "looped": true,
+          "name": "treeLoop"
+        }
+      ]
+    },
+    {
+      "name": "petals",
+      "layer": 70,
+      "scale": [
+        6,
+        6
+      ],
+      "file": "schoolErect/petals",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -20,
+        -40
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.85,
+        0.85
+      ],
+      "isPixel": true,
+      "startingAnimation": "leaves",
+      "animations": [
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "flipY": false,
+          "frameRate": 24,
+          "prefix": "PETALS ALL",
+          "looped": true,
+          "flipX": false,
+          "name": "leaves"
+        }
+      ]
+    },
+    {
+      "name": "freaks",
+      "layer": 0,
+      "scale": [
+        6,
+        6
+      ],
+      "file": "../school/bg-freaks",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 0,
+      "position": [
+        -100,
+        190
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.9,
+        0.9
+      ],
+      "isPixel": true,
+      "danceEvery": 1,
+      "startingAnimation": "danceLeft",
+      "animations": [
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "prefix": "BG girls group",
+          "frameIndices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14
+          ],
+          "looped": true,
+          "flipX": false,
+          "name": "danceLeft",
+          "flipY": false,
+          "frameRate": 24
+        },
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "prefix": "BG girls group",
+          "frameIndices": [
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29
+          ],
+          "looped": true,
+          "flipX": false,
+          "name": "danceRight",
+          "flipY": false,
+          "frameRate": 24
+        },
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "prefix": "BG fangirls dissuaded",
+          "frameIndices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14
+          ],
+          "looped": true,
+          "flipX": false,
+          "name": "danceLeft-scared",
+          "flipY": false,
+          "frameRate": 24
+        },
+        {
+          "offsets": [
+            0,
+            0
+          ],
+          "prefix": "BG fangirls dissuaded",
+          "frameIndices": [
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29
+          ],
+          "looped": true,
+          "flipX": false,
+          "name": "danceRight-scared",
+          "flipY": false,
+          "frameRate": 24
+        }
+      ]
+    }
+  ],
+  "name": "School (Date) [Erect]",
+  "cameraZoom": 1,
+  "coordMode": "topLeft",
+  "scripts": true
+}

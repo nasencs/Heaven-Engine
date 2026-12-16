@@ -1,0 +1,690 @@
+{
+  "stage": [
+    {
+      "characters": {
+        "spectator": {
+          "layer": 300,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            1453,
+            1100
+          ],
+          "camera_Offset": [
+            0,
+            0
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "opponent": {
+          "layer": 350,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            920,
+            1310
+          ],
+          "camera_Offset": [
+            500,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "player": {
+          "layer": 400,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            2151,
+            1228
+          ],
+          "camera_Offset": [
+            -350,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        }
+      }
+    },
+    {
+      "name": "solid",
+      "layer": 0,
+      "scale": [
+        4000,
+        3000
+      ],
+      "file": "#8E9191",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -500,
+        -1000
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "phillySkybox",
+      "layer": 10,
+      "scale": [
+        0.65,
+        0.65
+      ],
+      "file": "phillyStreets/philly-skybox",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -650,
+        -375
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.1,
+        0.1
+      ]
+    },
+    {
+      "name": "phillySkyline",
+      "layer": 20,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreets/philly-skyline",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -545,
+        -273
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.2,
+        0.2
+      ]
+    },
+    {
+      "name": "phillyForegroundCity2",
+      "layer": 30,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreets/philly-foreground-city",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        1650,
+        200
+      ],
+      "flip": [
+        true,
+        false
+      ],
+      "scrollFactor": [
+        0.3,
+        0.3
+      ],
+      "angle": 5
+    },
+    {
+      "name": "phillyConstruction",
+      "layer": 40,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreets/philly-construction",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        1800,
+        364
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.7,
+        1
+      ]
+    },
+    {
+      "name": "phillyHighwayLights",
+      "layer": 50,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreets/philly-highway-lights",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        122,
+        201
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.8,
+        0.8
+      ]
+    },
+    {
+      "name": "phillyHighwayLights_lightmap",
+      "layer": 50,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreets/philly-highway-lightmap",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 0.6,
+      "blend": "add",
+      "position": [
+        122,
+        201
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.8,
+        0.8
+      ]
+    },
+    {
+      "name": "phillyHighway",
+      "layer": 60,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreets/philly-highway",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -23,
+        105
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.8,
+        0.8
+      ]
+    },
+    {
+      "name": "phillySmog",
+      "layer": 70,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreets/philly-smog",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -6,
+        305
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.8,
+        1
+      ]
+    },
+    {
+      "name": "phillyCars",
+      "layer": 80,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreets/philly-cars",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        1200,
+        818
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.9,
+        1
+      ],
+      "animations": [
+        {
+          "name": "car1",
+          "offsets": [
+            0,
+            0
+          ],
+          "prefix": "car1",
+          "frameRate": 24,
+          "flipX": false,
+          "flipY": false
+        },
+        {
+          "name": "car2",
+          "prefix": "car2",
+          "frameRate": 24,
+          "flipX": false,
+          "flipY": false,
+          "offsets": [
+            0,
+            0
+          ]
+        },
+        {
+          "name": "car3",
+          "offsets": [
+            0,
+            0
+          ],
+          "prefix": "car3",
+          "frameRate": 24,
+          "flipX": false,
+          "flipY": false
+        },
+        {
+          "name": "car4",
+          "offsets": [
+            0,
+            0
+          ],
+          "prefix": "car4",
+          "frameRate": 24,
+          "flipX": false,
+          "flipY": false
+        }
+      ]
+    },
+    {
+      "name": "phillyCars2",
+      "layer": 78,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreets/philly-cars",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        1200,
+        818
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.9,
+        1
+      ],
+      "animations": [
+        {
+          "name": "car1",
+          "offsets": [
+            0,
+            0
+          ],
+          "prefix": "car1",
+          "frameRate": 24,
+          "flipX": true,
+          "flipY": false
+        },
+        {
+          "name": "car2",
+          "prefix": "car2",
+          "frameRate": 24,
+          "flipX": true,
+          "flipY": false,
+          "offsets": [
+            0,
+            0
+          ]
+        },
+        {
+          "name": "car3",
+          "offsets": [
+            0,
+            0
+          ],
+          "prefix": "car3",
+          "frameRate": 24,
+          "flipX": true,
+          "flipY": false
+        },
+        {
+          "name": "car4",
+          "offsets": [
+            0,
+            0
+          ],
+          "prefix": "car4",
+          "frameRate": 24,
+          "flipX": true,
+          "flipY": false
+        }
+      ]
+    },
+    {
+      "name": "phillyTraffic",
+      "layer": 90,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreets/philly-traffic",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        1840,
+        608
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.9,
+        1
+      ],
+      "animations": [
+        {
+          "name": "togreen",
+          "prefix": "redtogreen",
+          "frameRate": 24,
+          "flipX": false,
+          "flipY": false
+        },
+        {
+          "name": "tored",
+          "prefix": "greentored",
+          "frameRate": 24,
+          "flipX": false,
+          "flipY": false
+        }
+      ]
+    },
+    {
+      "name": "phillyTraffic_lightmap",
+      "layer": 90,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreets/philly-traffic-lightmap",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 0.6,
+      "blend": "add",
+      "position": [
+        1840,
+        608
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.9,
+        1
+      ]
+    },
+    {
+      "name": "phillyForeground",
+      "layer": 100,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreets/philly-foreground",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        88,
+        317
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "spraycanPile",
+      "layer": 690,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreets/spraycans",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        920,
+        1045
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "mist5",
+      "layer": 39,
+      "scale": [
+        1.1,
+        1.1
+      ],
+      "file": "phillyStreetsErect/mist-middle",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "blend": "add",
+      "position": [
+        -350,
+        -80
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "name": "mist4",
+      "layer": 88,
+      "scale": [
+        0.7,
+        0.7
+      ],
+      "file": "phillyStreetsErect/mist-back",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "blend": "add",
+      "position": [
+        -100,
+        170
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.8,
+        0.8
+      ]
+    },
+    {
+      "name": "mist3",
+      "layer": 99,
+      "scale": [
+        0.8,
+        0.8
+      ],
+      "file": "phillyStreetsErect/mist-middle",
+      "animation": null,
+      "visible": true,
+      "opacity": 0.5,
+      "blend": "add",
+      "position": [
+        -100,
+        230
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.95,
+        0.95
+      ]
+    },
+    {
+      "name": "mist0",
+      "layer": 1000,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreetsErect/mist-middle",
+      "animation": null,
+      "visible": true,
+      "opacity": 0.6,
+      "blend": "add",
+      "position": [
+        -200,
+        660
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1.2,
+        1.2
+      ]
+    },
+    {
+      "name": "mist1",
+      "layer": 1000,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreetsErect/mist-middle",
+      "animation": null,
+      "visible": true,
+      "opacity": 0.6,
+      "blend": "add",
+      "position": [
+        -200,
+        500
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1.1,
+        1.1
+      ]
+    },
+    {
+      "name": "mist2",
+      "layer": 1001,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyStreetsErect/mist-back",
+      "animation": null,
+      "visible": true,
+      "opacity": 0.8,
+      "blend": "add",
+      "position": [
+        -200,
+        540
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1.2,
+        1.2
+      ]
+    }
+  ],
+  "name": "Philly (Streets)",
+  "cameraZoom": 0.77,
+  "coordMode": "topLeft",
+  "scripts": true
+}

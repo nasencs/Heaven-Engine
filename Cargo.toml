@@ -1,0 +1,56 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/heaven-app",
+]
+
+[package]
+name = "heaven"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[[bin]]
+name = "heaven"
+path = "src/main.rs"
+
+[dependencies]
+# Bevy's own audio (rodio + cpal output) is off: `core::audio::backend` plays through
+# miniaudio instead.
+bevy = { version = "=0.20.1", default-features = false, features = ["2d", "ui"] }
+mlua = { version = "0.12.3", features = ["luajit", "vendored", "send"] }
+heaven-app = { path = "crates/heaven-app" }
+rhai = { version = "1", features = ["sync"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+toml = "1"
+# Pure-Rust BC1-BC5 encoder (MIT) for the optional texture-compression setting.
+# No native code; parallelism is done with Bevy's task pool, so rayon stays disabled.
+texpresso = { version = "2.0.2", default-features = false }
+# miniaudio 0.11.26 (public domain / MIT-0) compiled from C by this crate's build script (MIT),
+# with pre-generated bindings: audio device output and WAV/MP3/FLAC/Ogg Vorbis decoding
+# (`vorbis` builds the bundled stb_vorbis). Its high-level engine is not used, so it is left out
+# (`default-features = false`). Pinned because the bindings are tied to the bundled version.
+maudio-sys = { version = "=0.1.10", default-features = false, features = ["vorbis"] }
+# Pure-Rust Opus decoder with Ogg demuxing (BSD-3-Clause, no dependencies, no C).
+opus-pure = { version = "0.2.6" }
+
+[features]
+audio = []
+
+[profile.dev]
+opt-level = 1
+# Line tables keep panic backtraces readable while avoiding heavy full-DWARF RAM/link overhead.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# Keep third-party crates optimized for smooth dev FPS without -O3 LLVM bloat or dep debuginfo.
+opt-level = 2
+debug = 0
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true

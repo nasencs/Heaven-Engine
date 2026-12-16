@@ -1,0 +1,4 @@
+# Heaven Engine toolchain. Repo-wide pin so every build uses the same compiler.
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]

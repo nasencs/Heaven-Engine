@@ -1,0 +1,1103 @@
+//! HUD element visibility, runtime noteskin swaps, character preloading and menu scripting,
+//! in both backends.
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+
+use crate::animations::AnimationController;
+use crate::mods::{ModRegistry, ModStore};
+use crate::play::characters::schema::CharacterData;
+use crate::play::characters::{CharacterPreloadCache, CharacterRole, LoadedCharacter};
+use crate::play::hud::elements::{HudElement, HudElementVisibility};
+use crate::play::playlist::PlayStatePlaylist;
+use crate::play::scene::PlayState;
+use crate::play::stage::schema::StageCharacterSlot;
+use crate::play::types::PlayStateParams;
+use crate::scripting::api::{ScriptCommand, ScriptStateSnapshot};
+use crate::scripting::events::{HookKind, ScriptEvent};
+use crate::scripting::{ScriptHost, ScriptSource};
+use crate::ui::menu_scripts::{MenuFrame, MenuScriptLook, run_menu_hooks};
+
+fn temp_registry(tag: &str) -> (PathBuf, ModRegistry) {
+    let dir = std::env::temp_dir().join(format!("heaven-{tag}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let mods = ModRegistry::discover(dir.clone(), dir.join("mods-missing"));
+    (dir, mods)
+}
+
+/// Loads `code` as `<name>.<ext>`, runs its `create` hook and returns the queued commands.
+fn run_create(ext: &str, code: &str, snapshot: ScriptStateSnapshot) -> Vec<ScriptCommand> {
+    let (dir, mods) = temp_registry(&format!("rt-api-{ext}"));
+    let mut host = ScriptHost::with_registry(mods.clone());
+    host.load_source(
+        ext,
+        ScriptSource::inline(format!("api.{ext}"), format!("demo-{ext}"), code),
+    )
+    .unwrap();
+    let mut store = ModStore::with_root(&dir);
+    let mut ctx = host.make_context(snapshot, &mods, &mut store);
+    let mut ev = ScriptEvent::new(HookKind::Create);
+    host.dispatch(&HookKind::Create, &mut ev, &mut ctx);
+    assert!(
+        host.runtime_errors.is_empty(),
+        "{ext}: {:?}",
+        host.runtime_errors
+    );
+    let ctx = host.finalize_context(ctx, &mut store);
+    let _ = fs::remove_dir_all(&dir);
+    ctx.commands
+}
+
+fn logged(cmds: &[ScriptCommand]) -> Vec<String> {
+    cmds.iter()
+        .filter_map(|c| match c {
+            ScriptCommand::Log { message, .. } => Some(message.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn hud_element_names_accept_vslice_and_snake_case() {
+    assert_eq!(HudElement::parse("healthBar"), Some(HudElement::HealthBar));
+    assert_eq!(
+        HudElement::parse("health_bar_bg"),
+        Some(HudElement::HealthBarBg)
+    );
+    assert_eq!(
+        HudElement::parse("healthBarBG"),
+        Some(HudElement::HealthBarBg)
+    );
+    assert_eq!(HudElement::parse("scoreText"), Some(HudElement::ScoreText));
+    assert_eq!(HudElement::parse("iconP1"), Some(HudElement::IconPlayer));
+    assert_eq!(HudElement::parse("icon_p2"), Some(HudElement::IconOpponent));
+    assert_eq!(HudElement::parse("comboPopUps"), Some(HudElement::Popups));
+    assert_eq!(HudElement::parse("timeBar"), None);
+    for element in HudElement::ALL {
+        assert_eq!(HudElement::parse(element.key()), Some(element));
+    }
+}
+
+#[test]
+fn hud_element_visible_works_in_rhai_and_lua() {
+    let rhai = r#"
+fn create() {
+    log(hud_element_visible("scoreText"));
+    hud_element_visible("healthBar", false);
+    hud_elem_vis("comboPopUps", false);
+    log(hud_element_visible("health_bar"));
+    log(hud_element_visible("popups"));
+}
+"#;
+    let lua = r#"
+function create()
+    log(hud_element_visible("scoreText"))
+    hud_element_visible("healthBar", false)
+    hud_elem_vis("comboPopUps", false)
+    log(hud_element_visible("health_bar"))
+    log(hud_element_visible("popups"))
+end
+"#;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let cmds = run_create(ext, code, ScriptStateSnapshot::default());
+        assert_eq!(logged(&cmds), ["true", "false", "false"], "{ext}");
+        let set: Vec<_> = cmds
+            .iter()
+            .filter_map(|c| match c {
+                ScriptCommand::SetHudElementVisible { element, visible } => {
+                    Some((*element, *visible))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            set,
+            [(HudElement::HealthBar, false), (HudElement::Popups, false)],
+            "{ext}"
+        );
+    }
+}
+
+#[test]
+fn hud_element_visibility_survives_retry_and_feeds_the_snapshot() {
+    let mut state = PlayState::new(PlayStateParams::default());
+    let mut playlist = PlayStatePlaylist::default();
+    for (element, handled) in [
+        (HudElement::HealthBar, true),
+        (HudElement::ScoreText, true),
+        (HudElement::Popups, true),
+        // Icons also need the ECS `HealthIcon` updated.
+        (HudElement::IconOpponent, false),
+    ] {
+        let cmd = ScriptCommand::SetHudElementVisible {
+            element,
+            visible: false,
+        };
+        assert_eq!(
+            state.apply_state_script_command(&cmd, &mut playlist),
+            handled,
+            "{element:?}"
+        );
+    }
+    state.reset_song();
+    let expected = HudElementVisibility {
+        health_bar: false,
+        score_text: false,
+        icon_p2: false,
+        ..HudElementVisibility::default()
+    };
+    assert_eq!(state.hud_elements, expected);
+    let snap = state.snapshot_for_scripts(0.0);
+    assert_eq!(snap.hud_elements, expected);
+    assert_eq!(snap.menu_state, "play");
+}
+
+#[test]
+fn noteskin_and_popup_skin_swaps_work_in_rhai_and_lua() {
+    let rhai = r#"
+fn create() {
+    set_noteskin("opponent", "pixel");
+    log(noteskin("opponent"));
+    log(noteskin());
+    set_popup_skin("pixel");
+    log(popup_skin());
+}
+"#;
+    let lua = r#"
+function create()
+    set_noteskin("opponent", "pixel")
+    log(noteskin("opponent"))
+    log(noteskin())
+    set_popup_skin("pixel")
+    log(popup_skin())
+end
+"#;
+    let snapshot = ScriptStateSnapshot {
+        player_noteskin: "funkin".into(),
+        opponent_noteskin: "funkin".into(),
+        popup_skin: "funkin".into(),
+        ..ScriptStateSnapshot::default()
+    };
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let cmds = run_create(ext, code, snapshot.clone());
+        assert_eq!(logged(&cmds), ["pixel", "funkin", "pixel"], "{ext}");
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            ScriptCommand::SetStrumSkin { player: false, opponent: true, skin_id } if skin_id == "pixel"
+        )));
+        assert!(
+            cmds.iter()
+                .any(|c| matches!(c, ScriptCommand::SetPopupSkin(id) if id == "pixel"))
+        );
+    }
+}
+
+#[test]
+fn noteskin_swap_rejects_bad_sides_and_ids() {
+    for call in [
+        r#"set_noteskin("middle", "pixel")"#,
+        r#"set_noteskin("player", "../secret")"#,
+        r#"set_popup_skin("a/b")"#,
+    ] {
+        let (dir, mods) = temp_registry("rt-api-bad");
+        let mut host = ScriptHost::with_registry(mods.clone());
+        host.load_source(
+            "rhai",
+            ScriptSource::inline("bad.rhai", "demo", format!("fn create() {{ {call}; }}")),
+        )
+        .unwrap();
+        let mut store = ModStore::with_root(&dir);
+        let mut ctx = host.make_context(ScriptStateSnapshot::default(), &mods, &mut store);
+        let mut ev = ScriptEvent::new(HookKind::Create);
+        host.dispatch(&HookKind::Create, &mut ev, &mut ctx);
+        assert_eq!(host.runtime_errors.len(), 1, "{call}");
+        let ctx = host.finalize_context(ctx, &mut store);
+        assert!(
+            !ctx.commands.iter().any(|c| matches!(
+                c,
+                ScriptCommand::SetStrumSkin { .. } | ScriptCommand::SetPopupSkin(_)
+            )),
+            "{call}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn preload_char_accepts_one_id_or_a_list_in_rhai_and_lua() {
+    let rhai = r#"
+fn create() {
+    preload_char("pico");
+    cache_char(["nene", " ", "darnell"]);
+}
+"#;
+    let lua = r#"
+function create()
+    preload_char("pico")
+    cache_char({"nene", " ", "darnell"})
+end
+"#;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let cmds = run_create(ext, code, ScriptStateSnapshot::default());
+        let preloads: Vec<Vec<String>> = cmds
+            .iter()
+            .filter_map(|c| match c {
+                ScriptCommand::PreloadChars(ids) => Some(ids.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            preloads,
+            [
+                vec!["pico".to_string()],
+                vec!["nene".into(), "darnell".into()]
+            ],
+            "{ext}"
+        );
+    }
+}
+
+fn fake_character(id: &str, flip_x: bool) -> LoadedCharacter {
+    LoadedCharacter {
+        id: id.to_string(),
+        role: CharacterRole::Other,
+        slot: StageCharacterSlot::default(),
+        json_path: PathBuf::from(format!("gameplay/characters/{id}/{id}.json")),
+        data: CharacterData {
+            flip_x,
+            ..CharacterData::default()
+        },
+        controller: AnimationController::default(),
+        sources: Vec::new(),
+        clips: HashMap::new(),
+        deferred_gameover_anims: Vec::new(),
+        idle_size: [100.0, 200.0],
+        max_composite_pieces: 0,
+        facing_flip_x: flip_x,
+    }
+}
+
+#[test]
+fn preloaded_characters_are_retargeted_to_the_swap_role_and_slot() {
+    let mut cache = CharacterPreloadCache::default();
+    cache.insert(fake_character("Pico", false));
+    assert!(cache.contains("pico"));
+
+    let slot = StageCharacterSlot {
+        layer: 7,
+        ..StageCharacterSlot::default()
+    };
+    let as_player = cache
+        .instantiate("PICO", CharacterRole::Player, slot.clone())
+        .expect("cached");
+    assert_eq!(as_player.role, CharacterRole::Player);
+    assert_eq!(as_player.slot.layer, 7);
+    // Player characters face the other way, exactly as `load_single_character` does.
+    assert!(as_player.facing_flip_x);
+    let as_opponent = cache
+        .instantiate("pico", CharacterRole::Opponent, slot)
+        .expect("cached");
+    assert!(!as_opponent.facing_flip_x);
+
+    cache.remove("Pico");
+    assert!(!cache.contains("pico"));
+    cache.insert(fake_character("nene", true));
+    cache.clear();
+    assert!(
+        cache
+            .instantiate("nene", CharacterRole::Other, StageCharacterSlot::default())
+            .is_none()
+    );
+}
+
+#[test]
+fn menu_look_picks_the_most_specific_story_difficulty_image() {
+    let mut look = MenuScriptLook::default();
+    assert_eq!(look.story_diff_image("week1", "hard"), None);
+    assert_eq!(
+        look.watermark_text(false),
+        crate::ui::menu_scripts::DEFAULT_WATERMARK
+    );
+    assert_eq!(look.watermark_text(true), "");
+
+    let set = |level: &str, difficulty: &str, path: &str| ScriptCommand::SetStoryDiffImage {
+        level: level.into(),
+        difficulty: difficulty.into(),
+        path: path.into(),
+    };
+    let before = look.generation;
+    assert!(look.apply(&set("*", "*", "ui/any/{diff}.png")));
+    assert!(look.apply(&set("Week1", "*", "ui/week1/{diff}.png")));
+    assert!(look.apply(&set("week1", "hard", "ui/week1/HARD.png")));
+    assert!(look.generation > before);
+    assert_eq!(
+        look.story_diff_image("week1", "hard").as_deref(),
+        Some("ui/week1/HARD.png")
+    );
+    assert_eq!(
+        look.story_diff_image("WEEK1", "Easy").as_deref(),
+        Some("ui/week1/easy.png")
+    );
+    assert_eq!(
+        look.story_diff_image("week2", "normal").as_deref(),
+        Some("ui/any/normal.png")
+    );
+    assert!(look.apply(&set("*", "*", "")));
+    assert_eq!(look.story_diff_image("week2", "normal"), None);
+
+    assert!(look.apply(&ScriptCommand::SetMenuBg {
+        flash: true,
+        path: "images/bg.png".into(),
+        scale: 1.3,
+    }));
+    assert_eq!(look.menu_bg(true), Some(("images/bg.png", 1.3)));
+    assert_eq!(look.menu_bg(false), None);
+    assert!(!look.apply(&ScriptCommand::SetHudVisible(false)));
+}
+
+#[test]
+fn menu_hooks_run_global_scripts_in_rhai_and_lua() {
+    let rhai = r#"
+fn state_change_end(ev) {
+    if ev.state == "main_menu" {
+        set_watermark_text(watermark_text() + "\nMod v1");
+        set_watermark_text("right", menu_state());
+        set_menu_bg("images/menu-blue", 1.3);
+        set_menu_flash_bg("images/menu-red");
+    }
+}
+fn story_change(ev) {
+    if ev.level == "week9" {
+        set_story_diff_image("ui/week9/" + story_diff());
+    }
+    set_story_diff_image("week8", "*", "ui/week8/{diff}");
+}
+fn menu_update(ev) {
+    log(ev.state);
+}
+"#;
+    let lua = r#"
+function state_change_end(ev)
+    if ev.state == "main_menu" then
+        set_watermark_text(watermark_text() .. "\nMod v1")
+        set_watermark_text("right", menu_state())
+        set_menu_bg("images/menu-blue", 1.3)
+        set_menu_flash_bg("images/menu-red")
+    end
+end
+function story_change(ev)
+    if ev.level == "week9" then
+        set_story_diff_image("ui/week9/" .. story_diff())
+    end
+    set_story_diff_image("week8", "*", "ui/week8/{diff}")
+end
+function menu_update(ev)
+    log(ev.state)
+end
+"#;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let (dir, mods) = temp_registry(&format!("menu-hooks-{ext}"));
+        let mut host = ScriptHost::with_registry(mods.clone());
+        host.load_source(
+            ext,
+            ScriptSource::inline(format!("menu.{ext}"), format!("menu-{ext}"), code),
+        )
+        .unwrap();
+        // A gameplay-only script never runs on menu screens.
+        let gameplay = if ext == "rhai" {
+            "fn create() { set_watermark_text(\"gameplay\"); }\nfn update() { set_watermark_text(\"gameplay\"); }"
+        } else {
+            "function create() set_watermark_text(\"gameplay\") end\nfunction update() set_watermark_text(\"gameplay\") end"
+        };
+        host.load_source(
+            ext,
+            ScriptSource::inline(format!("play.{ext}"), format!("menu-{ext}"), gameplay),
+        )
+        .unwrap();
+        let mut store = ModStore::with_root(&dir);
+        let mut look = MenuScriptLook::default();
+
+        let frame = MenuFrame {
+            state: "main_menu",
+            entered: true,
+            story: None,
+            story_changed: false,
+            dt_s: 1.0 / 60.0,
+        };
+        let cmds = run_menu_hooks(&mut host, &mods, &mut store, &look, frame);
+        assert!(
+            host.runtime_errors.is_empty(),
+            "{ext}: {:?}",
+            host.runtime_errors
+        );
+        assert_eq!(logged(&cmds), ["main_menu"], "{ext}");
+        for cmd in &cmds {
+            look.apply(cmd);
+        }
+        assert_eq!(
+            look.watermark_text(false),
+            format!("{}\nMod v1", crate::ui::menu_scripts::DEFAULT_WATERMARK),
+            "{ext}"
+        );
+        assert_eq!(look.watermark_text(true), "main_menu", "{ext}");
+        assert_eq!(
+            look.menu_bg(false),
+            Some(("images/menu-blue.png", 1.3)),
+            "{ext}"
+        );
+        assert_eq!(
+            look.menu_bg(true),
+            Some(("images/menu-red.png", 1.2)),
+            "{ext}"
+        );
+
+        let frame = MenuFrame {
+            state: "story_menu",
+            entered: true,
+            story: Some(("week9", "hard")),
+            story_changed: true,
+            dt_s: 1.0 / 60.0,
+        };
+        for cmd in run_menu_hooks(&mut host, &mods, &mut store, &look, frame) {
+            look.apply(&cmd);
+        }
+        assert!(
+            host.runtime_errors.is_empty(),
+            "{ext}: {:?}",
+            host.runtime_errors
+        );
+        assert_eq!(
+            look.story_diff_image("week9", "hard").as_deref(),
+            Some("ui/week9/hard.png"),
+            "{ext}"
+        );
+        assert_eq!(look.story_diff_image("week9", "easy"), None, "{ext}");
+        assert_eq!(
+            look.story_diff_image("week8", "easy").as_deref(),
+            Some("ui/week8/easy.png"),
+            "{ext}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn menu_image_paths_must_stay_inside_the_asset_tree() {
+    let (dir, mods) = temp_registry("menu-paths");
+    let mut host = ScriptHost::with_registry(mods.clone());
+    host.load_source(
+        "rhai",
+        ScriptSource::inline(
+            "bad.rhai",
+            "demo",
+            "fn state_change_end() { set_menu_bg(\"../../outside\"); }",
+        ),
+    )
+    .unwrap();
+    let mut store = ModStore::with_root(&dir);
+    let frame = MenuFrame {
+        state: "main_menu",
+        entered: true,
+        story: None,
+        story_changed: false,
+        dt_s: 0.0,
+    };
+    let cmds = run_menu_hooks(
+        &mut host,
+        &mods,
+        &mut store,
+        &MenuScriptLook::default(),
+        frame,
+    );
+    assert_eq!(host.runtime_errors.len(), 1, "{:?}", host.runtime_errors);
+    assert!(
+        !cmds
+            .iter()
+            .any(|c| matches!(c, ScriptCommand::SetMenuBg { .. }))
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// `char_id(role)` reports the character now in the slot (after `swap_char` / ChangeCharacter),
+/// like V-Slice's `getDad().characterId`, and the chart's character before the first tick.
+#[test]
+fn char_id_follows_live_role_character() {
+    let mut state = PlayState::new(PlayStateParams::default());
+    state.chart.characters.opponents = vec!["nothing".to_string()];
+    state.chart.characters.players = Vec::new();
+    assert_eq!(state.snapshot_for_scripts(0.0).dad_id, "nothing");
+    assert_eq!(state.snapshot_for_scripts(0.0).bf_id, "bf");
+
+    state.script_char_role_ids[1] = "teto chef".to_string();
+    let snap = state.snapshot_for_scripts(0.0);
+    assert_eq!(snap.dad_id, "teto chef");
+    assert_eq!(snap.bf_id, "bf");
+}
+
+#[test]
+fn cam_follow_and_target_offset_work_in_rhai_and_lua() {
+    let rhai = r#"
+fn create() {
+    let f0 = cam_follow();
+    log("" + f0[0] + "," + f0[1]);
+    set_cam_follow(320.0, -40.0);
+    let f1 = cam_follow();
+    log("" + f1[0] + "," + f1[1]);
+    set_cam_target_offset(30.0, -15.0);
+    let o1 = cam_target_offset();
+    log("" + o1[0] + "," + o1[1]);
+    reset_cam();
+    let o2 = cam_target_offset();
+    log("" + o2[0] + "," + o2[1]);
+}
+"#;
+    let lua = r#"
+function create()
+    local f0 = cam_follow()
+    log(tostring(f0[1]) .. "," .. tostring(f0[2]))
+    set_cam_follow(320.0, -40.0)
+    local f1 = cam_follow()
+    log(tostring(f1[1]) .. "," .. tostring(f1[2]))
+    set_cam_target_offset(30.0, -15.0)
+    local o1 = cam_target_offset()
+    log(tostring(o1[1]) .. "," .. tostring(o1[2]))
+    reset_cam()
+    local o2 = cam_target_offset()
+    log(tostring(o2[1]) .. "," .. tostring(o2[2]))
+end
+"#;
+    let snapshot = ScriptStateSnapshot {
+        cam_x: 10.0,
+        cam_y: 20.0,
+        cam_follow: [10.0, 20.0],
+        ..ScriptStateSnapshot::default()
+    };
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let cmds = run_create(ext, code, snapshot.clone());
+        let expected_lines = if ext == "lua" {
+            ["10,20", "320,-40", "30,-15", "0,0"]
+        } else {
+            ["10.0,20.0", "320.0,-40.0", "30.0,-15.0", "0.0,0.0"]
+        };
+        assert_eq!(logged(&cmds), expected_lines, "{ext}");
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            ScriptCommand::SetCameraFollow { x, y } if (*x - 320.0).abs() < 1e-6 && (*y + 40.0).abs() < 1e-6
+        )));
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            ScriptCommand::SetCameraTargetOffset { x, y } if (*x - 30.0).abs() < 1e-6 && (*y + 15.0).abs() < 1e-6
+        )));
+    }
+}
+
+#[test]
+fn cam_follow_lerps_with_target_offset_and_resets_cleanly() {
+    let mut state = PlayState::new(PlayStateParams::default());
+    let mut playlist = PlayStatePlaylist::default();
+    state.camera.follow_point = [0.0, 0.0];
+    state.camera.focus_points[1] = Some([400.0, 200.0]);
+
+    // Start a tween, then override with set_cam_follow: cancels tween and lerps toward target.
+    state.tween_camera_to_position(999.0, 999.0, 2.0);
+    assert!(state.camera.follow_x_tween.is_some());
+    assert!(state.apply_state_script_command(
+        &ScriptCommand::SetCameraFollow { x: 100.0, y: 50.0 },
+        &mut playlist
+    ));
+    assert!(state.camera.follow_x_tween.is_none());
+    assert_eq!(state.snapshot_for_scripts(0.0).cam_follow, [100.0, 50.0]);
+
+    // Target offset shifts the lerp destination without mutating follow_target.
+    assert!(state.apply_state_script_command(
+        &ScriptCommand::SetCameraTargetOffset { x: 30.0, y: -20.0 },
+        &mut playlist
+    ));
+    assert_eq!(state.camera.follow_target, Some([100.0, 50.0]));
+    assert_eq!(
+        state.snapshot_for_scripts(0.0).cam_target_offset,
+        [30.0, -20.0]
+    );
+    for _ in 0..300 {
+        state.advance_tweens(1.0 / 60.0);
+    }
+    assert!((state.camera.follow_point[0] - 130.0).abs() < 1e-2);
+    assert!((state.camera.follow_point[1] - 30.0).abs() < 1e-2);
+
+    // Offset also applies when following a character via `focus("dad")`.
+    assert!(state.apply_state_script_command(
+        &ScriptCommand::FocusCameraTarget("dad".to_string()),
+        &mut playlist
+    ));
+    for _ in 0..300 {
+        state.advance_tweens(1.0 / 60.0);
+    }
+    assert!((state.camera.follow_point[0] - 430.0).abs() < 1e-2);
+    assert!((state.camera.follow_point[1] - 180.0).abs() < 1e-2);
+
+    // Clearing target_offset returns to the character's focus point.
+    assert!(state.apply_state_script_command(
+        &ScriptCommand::SetCameraTargetOffset { x: 0.0, y: 0.0 },
+        &mut playlist
+    ));
+    for _ in 0..300 {
+        state.advance_tweens(1.0 / 60.0);
+    }
+    assert!((state.camera.follow_point[0] - 400.0).abs() < 1e-2);
+    assert!((state.camera.follow_point[1] - 200.0).abs() < 1e-2);
+
+    // ResetCamera clears both follow_target and target_offset; cam_follow falls back to follow_point.
+    state.set_camera_target_offset(25.0, -10.0);
+    assert!(state.apply_state_script_command(
+        &ScriptCommand::ResetCamera {
+            zoom: true,
+            tweens: true,
+            snap: true,
+        },
+        &mut playlist
+    ));
+    assert_eq!(state.camera.follow_target, None);
+    assert_eq!(state.camera.target_offset, [0.0, 0.0]);
+    let snap = state.snapshot_for_scripts(0.0);
+    assert_eq!(snap.cam_follow, state.camera.follow_point);
+    assert_eq!(snap.cam_target_offset, [0.0, 0.0]);
+
+    // Song retry also clears both.
+    state.set_camera_follow_target(123.0, 456.0);
+    state.set_camera_target_offset(10.0, -10.0);
+    state.reset_song();
+    assert_eq!(state.camera.follow_target, None);
+    assert_eq!(state.camera.target_offset, [0.0, 0.0]);
+}
+
+#[test]
+fn preload_noteskin_works_in_rhai_and_lua_and_rejects_bad_ids() {
+    let rhai = r#"
+fn create() {
+    preload_noteskin("pixel");
+    cache_noteskin(["funkin", " ", "miku"]);
+}
+"#;
+    let lua = r#"
+function create()
+    preload_noteskin("pixel")
+    cache_noteskin({"funkin", " ", "miku"})
+end
+"#;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let cmds = run_create(ext, code, ScriptStateSnapshot::default());
+        let preloads: Vec<Vec<String>> = cmds
+            .iter()
+            .filter_map(|c| match c {
+                ScriptCommand::PreloadNoteskins(ids) => Some(ids.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            preloads,
+            [
+                vec!["pixel".to_string()],
+                vec!["funkin".into(), "miku".into()]
+            ],
+            "{ext}"
+        );
+    }
+
+    for bad in [
+        r#"preload_noteskin("../secret")"#,
+        r#"preload_noteskin(["ok", "a/b"])"#,
+    ] {
+        let (dir, mods) = temp_registry("rt-api-bad-skin");
+        let mut host = ScriptHost::with_registry(mods.clone());
+        host.load_source(
+            "rhai",
+            ScriptSource::inline("bad.rhai", "demo", format!("fn create() {{ {bad}; }}")),
+        )
+        .unwrap();
+        let mut store = ModStore::with_root(&dir);
+        let mut ctx = host.make_context(ScriptStateSnapshot::default(), &mods, &mut store);
+        let mut ev = ScriptEvent::new(HookKind::Create);
+        host.dispatch(&HookKind::Create, &mut ev, &mut ctx);
+        assert_eq!(host.runtime_errors.len(), 1, "{bad}");
+        let ctx = host.finalize_context(ctx, &mut store);
+        assert!(
+            !ctx.commands
+                .iter()
+                .any(|c| matches!(c, ScriptCommand::PreloadNoteskins(_))),
+            "{bad}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn preloaded_noteskin_cache_stores_and_clears_case_insensitively() {
+    use crate::play::hud::popups::PopupAssets;
+    use crate::play::notes::NoteskinPreloadCache;
+    use crate::play::notes::render::NoteskinAssets;
+    use crate::play::notes::skin::NoteStyle;
+    use crate::play::notes::skin_swap::PreloadedNoteskin;
+
+    let mut cache = NoteskinPreloadCache::default();
+    let entry = PreloadedNoteskin {
+        style: NoteStyle::default(),
+        assets: NoteskinAssets::default(),
+        popups: PopupAssets::default(),
+        miss_sounds: Vec::new(),
+    };
+    cache.insert("Miku", entry);
+    assert!(cache.contains("miku"));
+    assert!(cache.get("MIKU").is_some());
+    cache.clear();
+    assert!(!cache.contains("miku"));
+}
+
+#[test]
+fn hud_camera_zoom_and_bop_apply_to_hud_render_layer() {
+    use bevy::camera::visibility::RenderLayers;
+    use bevy::prelude::*;
+
+    use crate::play::camera::hud::{
+        HudCamera, hud_render_layer, spawn_hud_camera, sync_hud_camera,
+    };
+
+    let mut app = App::new();
+    let mut state = PlayState::new(PlayStateParams::default());
+    state.camera.default_hud_zoom = 1.0;
+    state.camera.hud_zoom = 1.05;
+    app.insert_resource(state);
+    app.add_systems(Startup, |mut commands: Commands| {
+        spawn_hud_camera(&mut commands);
+    });
+    app.add_systems(Update, sync_hud_camera);
+    app.update();
+
+    let mut q = app
+        .world_mut()
+        .query_filtered::<(&Projection, &RenderLayers), With<HudCamera>>();
+    let (proj, layers) = q.single(app.world()).expect("HudCamera spawned");
+    assert_eq!(*layers, hud_render_layer());
+    match proj {
+        Projection::Orthographic(ortho) => {
+            assert!((ortho.scale - (1.0 / 1.05)).abs() < 1e-4);
+        }
+        other => panic!("expected orthographic HudCamera projection, got {other:?}"),
+    }
+}
+
+#[test]
+fn prop_idle_suffix_and_pixel_sparrow_spawn_work_in_rhai_and_lua() {
+    let rhai = r#"
+fn create() {
+    prop_idle_suffix("freaks", "-scared");
+    prop_idle_suffix("freaks", "");
+    spawn_sparrow("a", "img/a", 1.0, 2.0, 3.0, [#{ name: "idle", prefix: "idle" }], true, true);
+    spawn_sparrow("b", "img/b", 1.0, 2.0, 3.0, [#{ name: "idle", prefix: "idle" }], true);
+}
+"#;
+    let lua = r#"
+function create()
+    prop_idle_suffix("freaks", "-scared")
+    prop_idle_suffix("freaks", "")
+    spawn_sparrow("a", "img/a", 1.0, 2.0, 3.0, { { name = "idle", prefix = "idle" } }, true, true)
+    spawn_sparrow("b", "img/b", 1.0, 2.0, 3.0, { { name = "idle", prefix = "idle" } }, true)
+end
+"#;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let cmds = run_create(ext, code, ScriptStateSnapshot::default());
+        let suffixes: Vec<_> = cmds
+            .iter()
+            .filter_map(|c| match c {
+                ScriptCommand::SetPropIdleSuffix { id, suffix } => {
+                    Some((id.as_str(), suffix.as_str()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(suffixes, [("freaks", "-scared"), ("freaks", "")], "{ext}");
+        let spawns: Vec<_> = cmds
+            .iter()
+            .filter_map(|c| match c {
+                ScriptCommand::SpawnAnimatedProp { id, pixel, hud, .. } => {
+                    Some((id.as_str(), *pixel, *hud))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(spawns, [("a", true, true), ("b", false, true)], "{ext}");
+    }
+}
+
+#[test]
+fn snd_playing_is_true_from_the_play_snd_call() {
+    let rhai = r#"
+fn create() {
+    log(snd_playing("cut"));
+    play_snd("cut", "sounds/cut.ogg");
+    log(snd_playing("cut"));
+    stop_snd("cut");
+    log(snd_playing("cut"));
+}
+"#;
+    let lua = r#"
+function create()
+    log(snd_playing("cut"))
+    play_snd("cut", "sounds/cut.ogg")
+    log(snd_playing("cut"))
+    stop_snd("cut")
+    log(snd_playing("cut"))
+end
+"#;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let cmds = run_create(ext, code, ScriptStateSnapshot::default());
+        assert_eq!(logged(&cmds), ["false", "true", "false"], "{ext}");
+    }
+}
+
+#[test]
+fn judgement_rank_popup_and_strum_apis_work_in_rhai_and_lua() {
+    use crate::play::hud::judgement::ClearRank;
+    use crate::play::hud::popups::PopupMode;
+
+    let rhai = r#"
+fn create() {
+    set_judgements([
+        #{ name: "Marvelous", window: 22.5, base: "sick", splash: true },
+        #{ name: "sick", window: 45 },
+        #{ name: "shit", window: 135, health: -0.01, combo_break: false },
+    ]);
+    set_rank_name("perfect", "SDCB");
+    set_rank_name("loss");
+    popup_style(#{ x: 640, y: 120, scale: 1.3, hide: 1.0, ease: "linear" });
+    strum_bop("both", 0.05, 1, 0.25, "sineOut");
+    holds_behind("opponent", true);
+    log(`${judgement_count("sick")}`);
+}
+"#;
+    let lua = r#"
+function create()
+    set_judgements({
+        { name = "Marvelous", window = 22.5, base = "sick", splash = true },
+        { name = "sick", window = 45 },
+        { name = "shit", window = 135, health = -0.01, combo_break = false },
+    })
+    set_rank_name("perfect", "SDCB")
+    set_rank_name("loss")
+    popup_style({ x = 640, y = 120, scale = 1.3, hide = 1.0, ease = "linear" })
+    strum_bop("both", 0.05, 1, 0.25, "sineOut")
+    holds_behind("opponent", true)
+    log(tostring(judgement_count("sick")))
+end
+"#;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let mut snapshot = ScriptStateSnapshot::default();
+        snapshot.judgement_counts.insert("sick".to_string(), 7);
+        let cmds = run_create(ext, code, snapshot);
+        assert_eq!(logged(&cmds), ["7"], "{ext}");
+        let mut state = PlayState::new(PlayStateParams::default());
+        let mut playlist = PlayStatePlaylist::default();
+        for cmd in &cmds {
+            if !matches!(cmd, ScriptCommand::Log { .. }) {
+                assert!(
+                    state.apply_state_script_command(cmd, &mut playlist),
+                    "{ext}: {cmd:?}"
+                );
+            }
+        }
+        let names: Vec<_> = state
+            .judgement_tiers
+            .iter()
+            .map(|t| t.name.as_str())
+            .collect();
+        assert_eq!(names, ["marvelous", "sick", "shit"], "{ext}");
+        assert!(state.judgement_tiers[0].spawns_splash(), "{ext}");
+        assert!(!state.judgement_tiers[2].is_combo_break(), "{ext}");
+        assert_eq!(state.judgement_tiers[2].health_change(), -0.01, "{ext}");
+        assert_eq!(
+            state.rank_labels[ClearRank::Perfect.index()].as_deref(),
+            Some("SDCB"),
+            "{ext}"
+        );
+        assert_eq!(state.rank_labels[ClearRank::Loss.index()], None, "{ext}");
+        assert_eq!(state.popup_style.mode, PopupMode::Pulse, "{ext}");
+        assert_eq!(state.popup_style.pos, [640.0, 120.0], "{ext}");
+        assert_eq!(state.popup_style.pulse_scale, 1.3, "{ext}");
+        assert_eq!(state.player_strumline.bop.amount, 0.05, "{ext}");
+        assert_eq!(state.opponent_strumline.bop.duration_beats, 0.25, "{ext}");
+        assert_eq!(
+            state.player_strumline.bop.ease,
+            crate::utils::easing::EaseKind::SineOut,
+            "{ext}"
+        );
+        assert_eq!(
+            state.popup_style.pulse_ease,
+            crate::utils::easing::EaseKind::Linear,
+            "{ext}"
+        );
+        assert!(state.opponent_strumline.holds_behind_strums, "{ext}");
+        assert!(!state.player_strumline.holds_behind_strums, "{ext}");
+    }
+}
+
+#[test]
+fn judgement_and_popup_apis_reject_bad_input() {
+    use crate::scripting::api::scoring::{parse_popup_style, parse_tier};
+    use crate::scripting::value::ScriptValue;
+    use std::collections::BTreeMap;
+
+    let map = |pairs: &[(&str, ScriptValue)]| {
+        ScriptValue::Map(
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.clone()))
+                .collect::<BTreeMap<_, _>>(),
+        )
+    };
+    let s = |v: &str| ScriptValue::String(v.to_string());
+    // A new tier name needs a base; a window must be positive.
+    assert!(
+        parse_tier(&map(&[
+            ("name", s("marv")),
+            ("window", ScriptValue::Float(20.0))
+        ]))
+        .is_err()
+    );
+    assert!(
+        parse_tier(&map(&[
+            ("name", s("sick")),
+            ("window", ScriptValue::Int(0))
+        ]))
+        .is_err()
+    );
+    assert!(
+        parse_tier(&map(&[
+            ("name", s("marv")),
+            ("window", ScriptValue::Int(20)),
+            ("base", s("great")),
+        ]))
+        .is_err()
+    );
+    assert!(parse_popup_style(&s("bounce")).is_err());
+    assert!(crate::scripting::api::scoring::parse_ease_arg(&s("instant"), "t").is_err());
+    assert!(crate::scripting::api::scoring::parse_ease_arg(&ScriptValue::Int(3), "t").is_err());
+    assert!(!parse_popup_style(&s("classic")).unwrap().pulse);
+}
+
+#[test]
+fn grade_and_clear_type_apis_work_in_rhai_and_lua() {
+    let rhai = r#"
+fn create() {
+    set_judgements([#{ name: "marvelous", window: 22.5, base: "sick" }, #{ name: "sick", window: 45 }]);
+    set_clear_types([#{ name: "MFC", only: ["marvelous"] }, #{ name: "FC", max_breaks: 0 }, #{ name: "Clear" }], "N/A");
+    set_grades([#{ name: "SS", clear: "MFC" }, #{ name: "S", accuracy: 95 }, #{ name: "D" }], "?");
+    log(grade() + "|" + clear_type());
+}
+"#;
+    let lua = r#"
+function create()
+    set_judgements({ { name = "marvelous", window = 22.5, base = "sick" }, { name = "sick", window = 45 } })
+    set_clear_types({ { name = "MFC", only = { "marvelous" } }, { name = "FC", max_breaks = 0 }, { name = "Clear" } }, "N/A")
+    set_grades({ { name = "SS", clear = "MFC" }, { name = "S", accuracy = 95 }, { name = "D" } }, "?")
+    log(grade() .. "|" .. clear_type())
+end
+"#;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let snapshot = ScriptStateSnapshot {
+            grade: "S".to_string(),
+            clear_type: "FC".to_string(),
+            ..Default::default()
+        };
+        let cmds = run_create(ext, code, snapshot);
+        assert_eq!(logged(&cmds), ["S|FC"], "{ext}");
+        let mut state = PlayState::new(PlayStateParams::default());
+        let mut playlist = PlayStatePlaylist::default();
+        for cmd in &cmds {
+            if !matches!(cmd, ScriptCommand::Log { .. }) {
+                assert!(
+                    state.apply_state_script_command(cmd, &mut playlist),
+                    "{ext}: {cmd:?}"
+                );
+            }
+        }
+        assert_eq!(
+            state.grade_and_clear_type(),
+            ("?".into(), "N/A".into()),
+            "{ext}"
+        );
+        state.judgement_counts.insert("marvelous".into(), 3);
+        state.tallies.sick = 3;
+        assert_eq!(
+            state.grade_and_clear_type(),
+            ("SS".into(), "MFC".into()),
+            "{ext}"
+        );
+        state.judgement_counts.insert("sick".into(), 1);
+        state.tallies.sick = 4;
+        assert_eq!(
+            state.grade_and_clear_type(),
+            ("S".into(), "FC".into()),
+            "{ext}"
+        );
+    }
+}
+
+#[test]
+fn hud_bop_and_botplay_text_apis_work_in_rhai_and_lua_and_survive_retry() {
+    use crate::play::scene::{BotplayTextPlace, TextAlignX};
+
+    let rhai = r#"
+fn create() {
+    set_hud_bop(0);
+    botplay_text_pos(1262, 706, "right");
+}
+"#;
+    let lua = r#"
+function create()
+    set_hud_bop(0)
+    botplay_text_pos(1262, 706, "right")
+end
+"#;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let cmds = run_create(ext, code, ScriptStateSnapshot::default());
+        let mut state = PlayState::new(PlayStateParams::default());
+        let mut playlist = PlayStatePlaylist::default();
+        for cmd in &cmds {
+            assert!(
+                state.apply_state_script_command(cmd, &mut playlist),
+                "{ext}: {cmd:?}"
+            );
+        }
+        assert_eq!(state.camera.hud_zoom_intensity, 0.0, "{ext}");
+        assert_eq!(
+            state.botplay_text_place,
+            Some(BotplayTextPlace {
+                pos: [1262.0, 706.0],
+                align: TextAlignX::Right,
+            }),
+            "{ext}"
+        );
+        state.reset_song();
+        assert_eq!(state.camera.hud_zoom_intensity, 0.0, "{ext}");
+        assert!(state.apply_state_script_command(&ScriptCommand::SetHudBop(None), &mut playlist));
+        assert!(state.camera.hud_zoom_intensity > 0.0, "{ext}");
+    }
+}
+
+#[test]
+fn botplay_text_layout_maps_screen_pixels_to_the_hud() {
+    use crate::play::plugin::botplay_text_layout;
+    use crate::play::scene::{BotplayTextPlace, TextAlignX};
+    use bevy::sprite::Anchor;
+
+    let (pos, anchor) = botplay_text_layout(None);
+    assert_eq!(anchor, Anchor::BOTTOM_LEFT);
+    assert_eq!(pos, [-622.0, -346.0]);
+    let (pos, anchor) = botplay_text_layout(Some(BotplayTextPlace {
+        pos: [1262.0, 706.0],
+        align: TextAlignX::Right,
+    }));
+    assert_eq!(anchor, Anchor::BOTTOM_RIGHT);
+    assert_eq!(pos, [622.0, -346.0]);
+}

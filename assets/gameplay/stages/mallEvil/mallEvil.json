@@ -1,0 +1,164 @@
+{
+  "stage": [
+    {
+      "characters": {
+        "spectator": {
+          "layer": 100,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            808.5,
+            854
+          ],
+          "camera_Offset": [
+            0,
+            0
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "opponent": {
+          "layer": 200,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            290.5,
+            869
+          ],
+          "camera_Offset": [
+            150,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "player": {
+          "layer": 300,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            1297.5,
+            871
+          ],
+          "camera_Offset": [
+            -100,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        }
+      }
+    },
+    {
+      "name": "solid",
+      "layer": 0,
+      "scale": [
+        2400,
+        2000
+      ],
+      "file": "#23062D",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -500,
+        -1000
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.2,
+        0.2
+      ]
+    },
+    {
+      "name": "bg",
+      "layer": 10,
+      "scale": [
+        0.8,
+        0.8
+      ],
+      "file": "mallEvil/background",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -400,
+        -500
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.2,
+        0.2
+      ]
+    },
+    {
+      "name": "evilTree",
+      "layer": 20,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "mallEvil/tree",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        300,
+        -300
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.2,
+        0.2
+      ]
+    },
+    {
+      "name": "evilSnow",
+      "layer": 20,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "mallEvil/snow",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -500,
+        700
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    }
+  ],
+  "name": "Christmas Mall (Naughty)",
+  "cameraZoom": 1.0,
+  "coordMode": "topLeft"
+}

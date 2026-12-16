@@ -1,0 +1,7 @@
+# Shared Cargo aliases. See docs/TESTING.md.
+[alias]
+# Clippy over every target (bin + unit tests), warnings are errors. Same as CI.
+lint = ["clippy", "--all-targets", "--locked", "--", "-D", "warnings"]
+# Full local suite: also runs tests marked #[ignore] because they need local-only data
+# (unversioned mods/, a working ffmpeg). Missing data then fails instead of skipping.
+test-all = ["test", "--locked", "--", "--include-ignored"]

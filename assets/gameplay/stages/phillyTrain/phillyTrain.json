@@ -1,0 +1,213 @@
+{
+  "stage": [
+    {
+      "characters": {
+        "spectator": {
+          "layer": 100,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            751.5,
+            787
+          ],
+          "camera_Offset": [
+            0,
+            0
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "opponent": {
+          "layer": 200,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            468,
+            885
+          ],
+          "camera_Offset": [
+            200,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "player": {
+          "layer": 300,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            1020.5,
+            885
+          ],
+          "camera_Offset": [
+            -200,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        }
+      }
+    },
+    {
+      "name": "sky",
+      "layer": 10,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyTrain/sky",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -100,
+        0
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.1,
+        0.1
+      ]
+    },
+    {
+      "name": "city",
+      "layer": 20,
+      "scale": [
+        0.9,
+        0.9
+      ],
+      "file": "phillyTrain/city",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -255,
+        45
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.3,
+        0.3
+      ]
+    },
+    {
+      "name": "lights",
+      "layer": 30,
+      "scale": [
+        0.9,
+        0.9
+      ],
+      "file": "phillyTrain/win",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -184,
+        155
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.3,
+        0.3
+      ]
+    },
+    {
+      "name": "behindTrain",
+      "layer": 50,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyTrain/behind-train",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -299,
+        144
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "train",
+      "layer": 60,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyTrain/train",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        2000,
+        360
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "street",
+      "layer": 72,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "phillyTrain/street",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -299,
+        144
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    }
+  ],
+  "name": "Philly (Train)",
+  "cameraZoom": 1.1,
+  "coordMode": "topLeft",
+  "scripts": true
+}

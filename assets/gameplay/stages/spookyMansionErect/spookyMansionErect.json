@@ -1,0 +1,222 @@
+{
+  "stage": [
+    {
+      "characters": {
+        "spectator": {
+          "layer": 100,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            821.5,
+            800
+          ],
+          "camera_Offset": [
+            0,
+            0
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "opponent": {
+          "layer": 200,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            382,
+            865
+          ],
+          "camera_Offset": [
+            150,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "player": {
+          "layer": 200,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            1250,
+            885
+          ],
+          "camera_Offset": [
+            -100,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        }
+      }
+    },
+    {
+      "name": "solid",
+      "layer": -500,
+      "scale": [
+        2400,
+        2000
+      ],
+      "file": "#242336",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -300,
+        -500
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "bgTrees",
+      "layer": -101,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "spookyMansionErect/bg-trees",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        200,
+        50
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.8,
+        0.8
+      ],
+      "startingAnimation": "bgtrees",
+      "animations": [
+        {
+          "name": "bgtrees",
+          "prefix": "bgtrees",
+          "looped": true,
+          "frameRate": 5
+        }
+      ]
+    },
+    {
+      "name": "bgDark",
+      "layer": -100,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "spookyMansionErect/bg-dark",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -560,
+        -220
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "bgLight",
+      "layer": -99,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "spookyMansionErect/bg-light",
+      "animation": null,
+      "visible": true,
+      "opacity": 0.0001,
+      "position": [
+        -560,
+        -220
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "stairsDark",
+      "layer": 400,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "spookyMansionErect/stairs-dark",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        966,
+        -225
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "stairsLight",
+      "layer": 401,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "spookyMansionErect/stairs-light",
+      "animation": null,
+      "visible": true,
+      "opacity": 0.0001,
+      "position": [
+        966,
+        -225
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1,
+        1
+      ]
+    }
+  ],
+  "name": "Spooky Mansion [Erect]",
+  "cameraZoom": 1.0,
+  "coordMode": "topLeft",
+  "scripts": true
+}

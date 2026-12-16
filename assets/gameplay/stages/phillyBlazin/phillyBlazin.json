@@ -1,0 +1,202 @@
+{
+  "stage": [
+    {
+      "characters": {
+        "spectator": {
+          "layer": 1000,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            1353,
+            1125
+          ],
+          "camera_Offset": [
+            0,
+            20
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "opponent": {
+          "layer": 3000,
+          "scale": 1.75,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            -270,
+          100
+          ],
+          "camera_Offset": [
+            500,
+            200
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        },
+        "player": {
+          "layer": 2000,
+          "scale": 1.75,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            -90,
+            0
+          ],
+          "camera_Offset": [
+            -350,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": 1
+        }
+      }
+    },
+    {
+      "name": "skyAdditive",
+      "layer": 11,
+      "scale": [
+        1.75,
+        1.75
+      ],
+      "file": "phillyBlazin/sky-blur",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "blend": "add",
+      "position": [
+        -600,
+        -250
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "lightning",
+      "layer": 20,
+      "scale": [
+        1.75,
+        1.75
+      ],
+      "file": "phillyBlazin/lightning",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        50,
+        -300
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.0,
+        0.0
+      ],
+      "animations": [
+        {
+          "name": "strike",
+          "prefix": "lightning0",
+          "offsets": [
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "phillyForegroundCity",
+      "layer": 30,
+      "scale": [
+        1.75,
+        1.75
+      ],
+      "file": "phillyBlazin/street-blur",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -600,
+        -160
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "foregroundMultiply",
+      "layer": 31,
+      "scale": [
+        1.75,
+        1.75
+      ],
+      "file": "phillyBlazin/street-blur",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "blend": "multiply",
+      "position": [
+        -600,
+        -160
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "additionalLighten",
+      "layer": 40,
+      "scale": [
+        2500,
+        2000
+      ],
+      "file": "#FFFFFF",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "blend": "add",
+      "position": [
+        -600,
+        -160
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "name": "Philly (Blazin')",
+  "cameraZoom": 0.9,
+  "coordMode": "topLeft",
+  "scripts": true
+}

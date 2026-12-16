@@ -1,0 +1,182 @@
+//! Genesis-style menu screens: shared helpers, Story Mode title stacking, Freeplay flicker,
+//! Options tabs/list windowing and the pause menu layout.
+
+use bevy::prelude::*;
+
+use crate::play::pausesunscene::{format_song_time, menu_target_coords};
+use crate::ui::AppScene;
+use crate::ui::freeplay_menu::flicker_alpha;
+use crate::ui::genesis_style::{flx, lerp_rgb, parse_hex_rgb, pixel_snapped_center, week_rgb};
+use crate::ui::main_menu::{
+    MainMenuState, OptionsAction, build_options_items, display_options_items, options_category_jump,
+};
+use crate::ui::options_menu::list_window_start;
+use crate::ui::story_menu::title_targets;
+use crate::utils::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
+
+#[test]
+fn parses_week_colours() {
+    assert_eq!(parse_hex_rgb("#FFFFFF"), Some([1.0, 1.0, 1.0]));
+    assert_eq!(parse_hex_rgb("0x000000"), Some([0.0, 0.0, 0.0]));
+    assert_eq!(parse_hex_rgb("nope"), None);
+    let weekend = week_rgb("#413CAE");
+    assert!((weekend[2] - 174.0 / 255.0).abs() < 1e-6);
+    let fallback = week_rgb("");
+    assert!((fallback[0] - 249.0 / 255.0).abs() < 1e-6);
+    assert_eq!(lerp_rgb([0.0; 3], [1.0; 3], 0.5), [0.5; 3]);
+}
+
+#[test]
+fn flixel_origin_maps_to_the_top_left_corner() {
+    assert_eq!(
+        flx(0.0, 0.0, 3.0),
+        Vec3::new(-SCREEN_WIDTH * 0.5, SCREEN_HEIGHT * 0.5, 3.0)
+    );
+    assert_eq!(
+        flx(SCREEN_WIDTH * 0.5, SCREEN_HEIGHT * 0.5, 0.0),
+        Vec3::ZERO
+    );
+}
+
+#[test]
+fn story_titles_stack_around_the_selected_week() {
+    let heights = [100.0, 60.0, 80.0];
+    let y = title_targets(&heights, 1);
+    assert_eq!(y[1], 520.0);
+    assert_eq!(y[2], 520.0 + 30.0 + 40.0 + 30.0);
+    assert_eq!(y[0], 520.0 - 30.0 - 50.0 - 30.0);
+    // An out-of-range selection clamps instead of panicking.
+    assert_eq!(title_targets(&heights, 9)[2], 520.0);
+    assert!(title_targets(&[], 0).is_empty());
+}
+
+#[test]
+fn freeplay_confirm_flicker_ends_visible() {
+    assert_eq!(flicker_alpha(0.0), 0.0);
+    assert_eq!(flicker_alpha(0.1), 1.0);
+    assert_eq!(flicker_alpha(0.2), 0.0);
+    assert_eq!(flicker_alpha(1.05), 1.0);
+    assert_eq!(flicker_alpha(5.0), 1.0);
+}
+
+#[test]
+fn freeplay_defaults_to_normal_without_difficulties() {
+    let menu = MainMenuState::default();
+    assert_eq!(menu.freeplay_diff(), "normal");
+    assert!(menu.freeplay_visible().is_empty());
+    assert_eq!(menu.story_diff(), "normal");
+    assert!(!menu.confirming());
+}
+
+#[test]
+fn options_tabs_jump_between_categories() {
+    let items = build_options_items(&AppScene::default(), None);
+    assert!(items.len() > 2);
+    let first = items[0].category;
+    let next = options_category_jump(&items, 0, 1);
+    assert_ne!(items[next].category, first);
+    assert!(next == 0 || items[next - 1].category != items[next].category);
+    // Back from the second category lands on the first row.
+    assert_eq!(options_category_jump(&items, next, -1), 0);
+    // Back from the first category wraps to the start of the last one.
+    let last = options_category_jump(&items, 0, -1);
+    assert_eq!(items[last].category, items[items.len() - 1].category);
+}
+
+#[test]
+fn options_rebinding_row_shows_the_prompt() {
+    let items = display_options_items(Some((2, 1)), &AppScene::default(), None);
+    let row = items
+        .iter()
+        .find(|i| i.action == OptionsAction::KeybindLane(2))
+        .expect("keybind row");
+    assert_eq!(row.value, "[PRESS KEY FOR ALT...]");
+}
+
+#[test]
+fn options_list_window_keeps_the_selection_visible() {
+    assert_eq!(list_window_start(5, 4, 7), 0);
+    assert_eq!(list_window_start(20, 0, 7), 0);
+    assert_eq!(list_window_start(20, 10, 7), 7);
+    assert_eq!(list_window_start(20, 19, 7), 13);
+}
+
+#[test]
+fn pause_entries_step_left_away_from_the_selection() {
+    let (x0, y0) = menu_target_coords(2, 2);
+    let (x1, y1) = menu_target_coords(3, 2);
+    let (x2, _) = menu_target_coords(0, 2);
+    assert_eq!(x0, 80.0);
+    assert_eq!(x1, 55.0);
+    assert_eq!(x2, 30.0);
+    assert_eq!(y1 - y0, 115.0);
+}
+
+#[test]
+fn pause_time_is_minutes_and_seconds() {
+    assert_eq!(format_song_time(0.0), "0:00");
+    assert_eq!(format_song_time(-50.0), "0:00");
+    assert_eq!(format_song_time(65_900.0), "1:05");
+    assert_eq!(format_song_time(600_000.0), "10:00");
+}
+
+/// Odd-sized images centred on a whole pixel would start at x.5 and be blurred by filtering;
+/// the snapped centre puts both edges on whole pixels (Story Mode difficulty images).
+#[test]
+fn pixel_snapped_center_puts_edges_on_whole_pixels() {
+    // 265 px wide centred at 1070: edges at 937.5..1202.5 before snapping.
+    let cx = pixel_snapped_center(1070.0, 265.0);
+    assert_eq!(cx - 265.0 * 0.5, 938.0);
+    assert_eq!(cx + 265.0 * 0.5, 1203.0);
+    // Even sizes centred on a whole pixel are already aligned and do not move.
+    assert_eq!(pixel_snapped_center(525.0, 66.0), 525.0);
+    // Fractional centres (mid-tween) also snap.
+    let cy = pixel_snapped_center(517.3, 63.0);
+    assert_eq!((cy - 31.5).fract(), 0.0);
+    // Converted to world space the edge stays whole (screen origin is whole).
+    let left_world = flx(cx, 0.0, 0.0).x - 265.0 * 0.5;
+    assert_eq!(left_world.fract(), 0.0);
+}
+
+#[test]
+fn story_props_scale_around_their_frame_centre() {
+    use crate::ui::story_menu::prop_center;
+
+    // V-Slice `LevelProp`: scale without `updateHitbox`, so the drawn centre stays at the
+    // unscaled frame centre whatever the scale (Cocoro uses 0.5).
+    let top_left = Vec2::new(100.0, 40.0);
+    let size = Vec2::new(400.0, 300.0);
+    assert_eq!(prop_center(top_left, size), Vec2::new(300.0, 190.0));
+}
+
+#[test]
+fn prop_idle_suffix_switches_only_dance_animations() {
+    use crate::animations::AnimationController;
+    use crate::play::plugin::script_commands::suffixed_dance_anim;
+
+    let mut ctrl = AnimationController::default();
+    for name in [
+        "danceLeft",
+        "danceRight",
+        "danceLeft-scared",
+        "danceRight-scared",
+        "hey",
+    ] {
+        ctrl.add_anim(name, vec![0], 24.0, false);
+    }
+    ctrl.play("danceRight", true, false, 0);
+    assert_eq!(
+        suffixed_dance_anim(&ctrl, "-scared").as_deref(),
+        Some("danceRight-scared")
+    );
+    ctrl.play("danceRight-scared", true, false, 0);
+    assert_eq!(
+        suffixed_dance_anim(&ctrl, "").as_deref(),
+        Some("danceRight")
+    );
+    // Already suffixed, missing variant or not a dance: nothing to switch.
+    assert_eq!(suffixed_dance_anim(&ctrl, "-scared"), None);
+    assert_eq!(suffixed_dance_anim(&ctrl, "-sad"), None);
+    ctrl.play("hey", true, false, 0);
+    assert_eq!(suffixed_dance_anim(&ctrl, "-scared"), None);
+}

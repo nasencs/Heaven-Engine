@@ -1,0 +1,2935 @@
+{
+  "easy": [
+    {
+      "t": 0,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 2914,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 8400,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 13714.2857142857,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 13714.2857142857,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "cheer",
+        "force": true,
+        "target": "gf"
+      }
+    },
+    {
+      "t": 13885.7142857143,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 19371.4285714286,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 24685,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 24685.7142857143,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 30171,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 35657,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 35657.1428571429,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 41142,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 46628,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 46628.5714285714,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 52114,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 57600,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 57600,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 12,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.05
+      }
+    },
+    {
+      "t": 57600,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 63085,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 68571,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 74057,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 79542,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 79542.8571428571,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 24,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 79542.8571428571,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 85028,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    }
+  ],
+  "normal": [
+    {
+      "t": 0,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 2914,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 8400,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 13714.2857142857,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 13714.2857142857,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "cheer",
+        "force": true,
+        "target": "gf"
+      }
+    },
+    {
+      "t": 13885.7142857143,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 19371.4285714286,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 24685,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 24685.7142857143,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 30171,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 35657,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 35657.1428571429,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 41142,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 46628,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 46628.5714285714,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 52114,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 57600,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 57600,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 12,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.05
+      }
+    },
+    {
+      "t": 57600,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 63085,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 68571,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 74057,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 79542,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 79542.8571428571,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 24,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 79542.8571428571,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 85028,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    }
+  ],
+  "hard": [
+    {
+      "t": 0,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 2914,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 8400,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 13714.2857142857,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 13714.2857142857,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "cheer",
+        "force": true,
+        "target": "gf"
+      }
+    },
+    {
+      "t": 13885.7142857143,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 19371.4285714286,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 24685,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 24685.7142857143,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 30171,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 35657,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 35657.1428571429,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 41142,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 46628,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 46628.5714285714,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 52114,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 57600,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 57600,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 12,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.05
+      }
+    },
+    {
+      "t": 57600,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 63085,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 68571,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 74057,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    },
+    {
+      "t": 79542,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1
+      }
+    },
+    {
+      "t": 79542.8571428571,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 24,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 79542.8571428571,
+      "e": "PlayAnimation",
+      "v": {
+        "anim": "hey",
+        "force": true,
+        "target": "boyfriend"
+      }
+    },
+    {
+      "t": 85028,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0
+      }
+    }
+  ],
+  "erect": [
+    {
+      "t": 0,
+      "e": "FocusCamera",
+      "v": {
+        "char": "1",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 5485.71428571429,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 9600,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.05
+      }
+    },
+    {
+      "t": 10971.4285714286,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 10971.4285714286,
+      "e": "FocusCamera",
+      "v": {
+        "char": "1",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 16457.1428571429,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 18000,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.95
+      }
+    },
+    {
+      "t": 19200,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 21942.8571428571,
+      "e": "FocusCamera",
+      "v": {
+        "char": "1",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 27428.5714285714,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 28971,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.95
+      }
+    },
+    {
+      "t": 30171,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 31542,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.95
+      }
+    },
+    {
+      "t": 32914,
+      "e": "FocusCamera",
+      "v": {
+        "char": 2,
+        "duration": 32,
+        "ease": "expoOut",
+        "x": 0,
+        "y": 100
+      }
+    },
+    {
+      "t": 32914.2857142857,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.9
+      }
+    },
+    {
+      "t": 38400,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 38400,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 39771,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 41142,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 42514,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 43885.7142857143,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 43885.7142857143,
+      "e": "FocusCamera",
+      "v": {
+        "char": "1",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 49371.4285714286,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 49371.4285714286,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 50742,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 52114,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 53485,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 54857.1428571429,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 54857.1428571429,
+      "e": "FocusCamera",
+      "v": {
+        "char": "1",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 60342.8571428571,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 65828,
+      "e": "FocusCamera",
+      "v": {
+        "char": 2,
+        "duration": 32,
+        "ease": "expoOut",
+        "x": 0,
+        "y": 100
+      }
+    },
+    {
+      "t": 65828.5714285714,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.9
+      }
+    },
+    {
+      "t": 68571,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.95
+      }
+    },
+    {
+      "t": 71314.2857142857,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 71314.2857142857,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 75428,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 76800,
+      "e": "FocusCamera",
+      "v": {
+        "char": "1",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 76800,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 82285.7142857143,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 83828,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.95
+      }
+    },
+    {
+      "t": 85028,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 86399,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.95
+      }
+    },
+    {
+      "t": 87771,
+      "e": "FocusCamera",
+      "v": {
+        "char": 2,
+        "duration": 32,
+        "ease": "expoOut",
+        "x": 0,
+        "y": 100
+      }
+    },
+    {
+      "t": 87771.4285714286,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.9
+      }
+    },
+    {
+      "t": 93257,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 93257.1428571429,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 94628,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 95657,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 97371,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 98400,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 98742.8571428571,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 25,
+        "ease": "expoOut",
+        "x": 80,
+        "y": 20
+      }
+    },
+    {
+      "t": 101485.571428571,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 12,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.05
+      }
+    },
+    {
+      "t": 104228.571428571,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 12,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 106971.571428571,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 12,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.15
+      }
+    },
+    {
+      "t": 109542.857142857,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 8,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    }
+  ],
+  "nightmare": [
+    {
+      "t": 0,
+      "e": "FocusCamera",
+      "v": {
+        "char": "1",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 5485.71428571429,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 9600,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.05
+      }
+    },
+    {
+      "t": 10971.4285714286,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 10971.4285714286,
+      "e": "FocusCamera",
+      "v": {
+        "char": "1",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 16457.1428571429,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 18000,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.95
+      }
+    },
+    {
+      "t": 19200,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 21942.8571428571,
+      "e": "FocusCamera",
+      "v": {
+        "char": "1",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 27428.5714285714,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 28971,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.95
+      }
+    },
+    {
+      "t": 30171,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 31542,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.95
+      }
+    },
+    {
+      "t": 32914,
+      "e": "FocusCamera",
+      "v": {
+        "char": 2,
+        "duration": 32,
+        "ease": "expoOut",
+        "x": 0,
+        "y": 100
+      }
+    },
+    {
+      "t": 32914.2857142857,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.9
+      }
+    },
+    {
+      "t": 38400,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 38400,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 39771,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 41142,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 42514,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 43885.7142857143,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 43885.7142857143,
+      "e": "FocusCamera",
+      "v": {
+        "char": "1",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 49371.4285714286,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 49371.4285714286,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 50742,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 52114,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 53485,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 54857.1428571429,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 54857.1428571429,
+      "e": "FocusCamera",
+      "v": {
+        "char": "1",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 60342.8571428571,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 65828,
+      "e": "FocusCamera",
+      "v": {
+        "char": 2,
+        "duration": 32,
+        "ease": "expoOut",
+        "x": 0,
+        "y": 100
+      }
+    },
+    {
+      "t": 65828.5714285714,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.9
+      }
+    },
+    {
+      "t": 68571,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.95
+      }
+    },
+    {
+      "t": 71314.2857142857,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 71314.2857142857,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 75428,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 76800,
+      "e": "FocusCamera",
+      "v": {
+        "char": "1",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 76800,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 82285.7142857143,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 83828,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.95
+      }
+    },
+    {
+      "t": 85028,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 86399,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.95
+      }
+    },
+    {
+      "t": 87771,
+      "e": "FocusCamera",
+      "v": {
+        "char": 2,
+        "duration": 32,
+        "ease": "expoOut",
+        "x": 0,
+        "y": 100
+      }
+    },
+    {
+      "t": 87771.4285714286,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.9
+      }
+    },
+    {
+      "t": 93257,
+      "e": "FocusCamera",
+      "v": {
+        "char": "0",
+        "x": "0",
+        "y": "0"
+      }
+    },
+    {
+      "t": 93257.1428571429,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 94628,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 95657,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 97371,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 98400,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 32,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 98742.8571428571,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 25,
+        "ease": "expoOut",
+        "x": 80,
+        "y": 20
+      }
+    },
+    {
+      "t": 101485.571428571,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 12,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.05
+      }
+    },
+    {
+      "t": 104228.571428571,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 12,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 106971.571428571,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 12,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.15
+      }
+    },
+    {
+      "t": 109542.857142857,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 8,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    }
+  ],
+  "pico-easy": [
+    {
+      "t": 0,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 85,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 3,
+        "rate": 8
+      }
+    },
+    {
+      "t": 2742,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 2828,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 0.4,
+        "rate": 1
+      }
+    },
+    {
+      "t": 8228,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 13628,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 1,
+        "rate": 2
+      }
+    },
+    {
+      "t": 13714,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 19200,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 24685,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 30171,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 35571,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 1,
+        "rate": 1
+      }
+    },
+    {
+      "t": 35657,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 41142,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 43885,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.04
+      }
+    },
+    {
+      "t": 44400,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.08
+      }
+    },
+    {
+      "t": 44914,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.12
+      }
+    },
+    {
+      "t": 45428,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.16
+      }
+    },
+    {
+      "t": 46542,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 2,
+        "rate": 8
+      }
+    },
+    {
+      "t": 46628,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 46628.5714285714,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.9
+      }
+    },
+    {
+      "t": 52114,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 54857,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.94
+      }
+    },
+    {
+      "t": 55371,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.98
+      }
+    },
+    {
+      "t": 55885,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.02
+      }
+    },
+    {
+      "t": 56399,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.06
+      }
+    },
+    {
+      "t": 56914,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 57599,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 57600,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.9
+      }
+    },
+    {
+      "t": 63085,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 68485,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 1.2,
+        "rate": 1
+      }
+    },
+    {
+      "t": 68571,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 68571.4285714286,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 74057,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 76800,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 79542,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 79542.8571428571,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 85028,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 87771,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 90428,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 1,
+        "rate": 4
+      }
+    },
+    {
+      "t": 90514,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 101400,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 0,
+        "rate": 4
+      }
+    }
+  ],
+  "pico-normal": [
+    {
+      "t": 0,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 85,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 3,
+        "rate": 8
+      }
+    },
+    {
+      "t": 2742,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 2828,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 0.4,
+        "rate": 1
+      }
+    },
+    {
+      "t": 8228,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 13628,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 1,
+        "rate": 2
+      }
+    },
+    {
+      "t": 13714,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 19200,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 24685,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 30171,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 35571,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 1,
+        "rate": 1
+      }
+    },
+    {
+      "t": 35657,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 41142,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 43885,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.04
+      }
+    },
+    {
+      "t": 44400,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.08
+      }
+    },
+    {
+      "t": 44914,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.12
+      }
+    },
+    {
+      "t": 45428,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.16
+      }
+    },
+    {
+      "t": 46542,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 2,
+        "rate": 8
+      }
+    },
+    {
+      "t": 46628,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 46628.5714285714,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.9
+      }
+    },
+    {
+      "t": 52114,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 54857,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.94
+      }
+    },
+    {
+      "t": 55371,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.98
+      }
+    },
+    {
+      "t": 55885,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.02
+      }
+    },
+    {
+      "t": 56399,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.06
+      }
+    },
+    {
+      "t": 56914,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 57599,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 57600,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.9
+      }
+    },
+    {
+      "t": 63085,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 68485,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 1.2,
+        "rate": 1
+      }
+    },
+    {
+      "t": 68571,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 68571.4285714286,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 74057,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 76800,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 79542,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 79542.8571428571,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 85028,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 87771,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 90428,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 1,
+        "rate": 4
+      }
+    },
+    {
+      "t": 90514,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 101400,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 0,
+        "rate": 4
+      }
+    }
+  ],
+  "pico-hard": [
+    {
+      "t": 0,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 85,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 3,
+        "rate": 8
+      }
+    },
+    {
+      "t": 2742,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 2828,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 0.4,
+        "rate": 1
+      }
+    },
+    {
+      "t": 8228,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 13628,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 1,
+        "rate": 2
+      }
+    },
+    {
+      "t": 13714,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 19200,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 24685,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 30171,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 35571,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 1,
+        "rate": 1
+      }
+    },
+    {
+      "t": 35657,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 41142,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 43885,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.04
+      }
+    },
+    {
+      "t": 44400,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.08
+      }
+    },
+    {
+      "t": 44914,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.12
+      }
+    },
+    {
+      "t": 45428,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.16
+      }
+    },
+    {
+      "t": 46542,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 2,
+        "rate": 8
+      }
+    },
+    {
+      "t": 46628,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 46628.5714285714,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.9
+      }
+    },
+    {
+      "t": 52114,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 54857,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.94
+      }
+    },
+    {
+      "t": 55371,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.98
+      }
+    },
+    {
+      "t": 55885,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.02
+      }
+    },
+    {
+      "t": 56399,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.06
+      }
+    },
+    {
+      "t": 56914,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 57599,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 57600,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 0.9
+      }
+    },
+    {
+      "t": 63085,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 68485,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 1.2,
+        "rate": 1
+      }
+    },
+    {
+      "t": 68571,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 68571.4285714286,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 74057,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 76800,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 79542,
+      "e": "FocusCamera",
+      "v": {
+        "char": 1,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 79542.8571428571,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 85028,
+      "e": "FocusCamera",
+      "v": {
+        "char": 0,
+        "duration": 4,
+        "ease": "CLASSIC",
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "t": 87771,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1.1
+      }
+    },
+    {
+      "t": 90428,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 1,
+        "rate": 4
+      }
+    },
+    {
+      "t": 90514,
+      "e": "ZoomCamera",
+      "v": {
+        "duration": 16,
+        "ease": "expoOut",
+        "mode": "stage",
+        "zoom": 1
+      }
+    },
+    {
+      "t": 101400,
+      "e": "SetCameraBop",
+      "v": {
+        "intensity": 0,
+        "rate": 4
+      }
+    }
+  ]
+}

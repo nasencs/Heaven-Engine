@@ -1,0 +1,5 @@
+#!/bin/sh
+# Enable once per clone:  git config core.hooksPath scripts/hooks
+# Blocks commits that change code/assets/config without a CHANGELOG.md entry.
+set -eu
+git diff --cached --name-only --diff-filter=ACMRD | sh "$(git rev-parse --show-toplevel)/scripts/check-changelog.sh"

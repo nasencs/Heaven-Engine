@@ -1,0 +1,441 @@
+{
+  "stage": [
+    {
+      "characters": {
+        "spectator": {
+          "layer": 300,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            938.5,
+            392
+          ],
+          "camera_Offset": [
+            0,
+            0
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": [
+            0.95,
+            0.95
+          ]
+        },
+        "opponent": {
+          "layer": 200,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            70,
+            470
+          ],
+          "camera_Offset": [
+            150,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": [
+            0.97,
+            0.97
+          ]
+        },
+        "player": {
+          "layer": 300,
+          "scale": 1,
+          "visible": true,
+          "opacity": 1,
+          "position": [
+            1530,
+            970
+          ],
+          "camera_Offset": [
+            -100,
+            -100
+          ],
+          "flip": [
+            false,
+            false
+          ],
+          "scrollFactor": [
+            0.99,
+            0.99
+          ]
+        }
+      }
+    },
+    {
+      "name": "solid",
+      "layer": 0,
+      "scale": [
+        10000,
+        10000
+      ],
+      "file": "#FFFFFF",
+      "animation": null,
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -5000,
+        -3000
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "solidCover",
+      "layer": 9999,
+      "scale": [
+        10000,
+        10000
+      ],
+      "file": "#000000",
+      "animation": null,
+      "visible": true,
+      "opacity": 0.0,
+      "position": [
+        -5000,
+        -3000
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "bg",
+      "layer": 10,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "sserafim/bg",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -1853,
+        -815
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.75,
+        0.75
+      ]
+    },
+    {
+      "name": "fucker",
+      "layer": 10,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "sserafim/floor",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 0.0,
+      "position": [
+        790,
+        625
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.85,
+        0.85
+      ]
+    },
+    {
+      "name": "backTables",
+      "layer": 12,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "sserafim/back-tables",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -1857,
+        267
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.93,
+        0.93
+      ]
+    },
+    {
+      "name": "backTablesCutscene",
+      "layer": 12,
+      "scale": [
+        400,
+        1
+      ],
+      "file": "sserafim/cutscene/counter-stretch",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -1858,
+        377
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.93,
+        0.93
+      ]
+    },
+    {
+      "name": "burgerCutscene",
+      "layer": 13,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "sserafim/cutscene/burger-cutscene",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -97,
+        237
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.93,
+        0.93
+      ]
+    },
+    {
+      "name": "backStools",
+      "layer": 14,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "sserafim/back-stools",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -1357,
+        426
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.94,
+        0.94
+      ]
+    },
+    {
+      "name": "backLightColor",
+      "layer": 17,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "sserafim/lights/back-light-color",
+      "animation": "sparrow",
+      "blend": "screen",
+      "visible": true,
+      "opacity": 0.0,
+      "position": [
+        -1241,
+        -949
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.93,
+        0.93
+      ]
+    },
+    {
+      "name": "backLightWhite",
+      "layer": 18,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "sserafim/lights/back-light-white",
+      "animation": "sparrow",
+      "blend": "add",
+      "visible": true,
+      "opacity": 0.0,
+      "position": [
+        -771,
+        -599
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.93,
+        0.93
+      ]
+    },
+    {
+      "name": "truck",
+      "layer": 20,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "sserafim/truck-stuff",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -983,
+        -707
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.95,
+        0.95
+      ]
+    },
+    {
+      "name": "truckDoor",
+      "layer": 21,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "sserafim/truck-door",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -980,
+        -173
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.95,
+        0.95
+      ]
+    },
+    {
+      "name": "truckLight1",
+      "layer": 23,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "sserafim/lights/truck-light-1",
+      "animation": "sparrow",
+      "blend": "screen",
+      "visible": true,
+      "opacity": 0.0,
+      "position": [
+        -962,
+        -607
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.95,
+        0.95
+      ]
+    },
+    {
+      "name": "truckLight2",
+      "layer": 22,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "sserafim/lights/truck-light-2",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 0.0,
+      "position": [
+        -781,
+        -464
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        0.95,
+        0.95
+      ]
+    },
+    {
+      "name": "frontStool",
+      "layer": 1500,
+      "scale": [
+        1,
+        1
+      ],
+      "file": "sserafim/front-stool",
+      "animation": "sparrow",
+      "visible": true,
+      "opacity": 1,
+      "position": [
+        -280,
+        818
+      ],
+      "flip": [
+        false,
+        false
+      ],
+      "scrollFactor": [
+        1.0,
+        1.0
+      ]
+    }
+  ],
+  "name": "Diner",
+  "cameraZoom": 0.5,
+  "coordMode": "topLeft",
+  "scripts": true
+}

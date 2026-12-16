@@ -1,0 +1,1346 @@
+use bevy::prelude::*;
+use bevy::sprite::Anchor;
+use bevy::text::Justify;
+use serde::Deserialize;
+
+use crate::animations::{AnimationController, BaseAnimationData};
+use crate::core::preferences::UserPreferences;
+use crate::core::preferences::registry::{SettingApply, SettingCategory, SettingKind};
+use crate::input::{Action, Controls};
+use crate::mods::ModRegistry;
+use crate::utils::constants::{FONT_VCR_OSD_MONO, SCREEN_HEIGHT, SCREEN_WIDTH};
+use crate::utils::ecs::set_atlas_index;
+
+use super::menu_shared::{
+    ActiveScene, AppScene, MenuReturnScreen, MenuSharedState, PendingSongLaunch,
+    load_sparrow_sprite, play_menu_sfx,
+};
+
+const MENU_BG_PATH: &str = "ui/main-menu/menu-bg.png";
+const MENU_MAGENTA_PATH: &str = "ui/main-menu/menu-bg-magenta.png";
+const MENU_DESAT_PATH: &str = "ui/main-menu/menu-desat.png";
+const FREAKY_MENU_PATH: &str = "ui/main-menu/freaky-menu/freaky-menu.ogg";
+pub(crate) const SCROLL_SFX_PATH: &str = "ui/main-menu/scroll-menu.ogg";
+pub(crate) const CONFIRM_SFX_PATH: &str = "ui/main-menu/confirm-menu.ogg";
+pub(crate) const CANCEL_SFX_PATH: &str = "ui/main-menu/cancel-menu.ogg";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MainMenuSubScreen {
+    #[default]
+    Root,
+    StorySelect,
+    FreeplaySelect,
+    Options,
+    /// Options > Controls > Controller Setup (drawn by `ui::controller_setup`).
+    ControllerSetup,
+    Credits,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+struct LevelData {
+    name: String,
+    songs: Vec<String>,
+    #[serde(rename = "titleAsset")]
+    title_asset: String,
+    background: String,
+    props: Vec<LevelPropData>,
+}
+
+/// One character prop of a story level (`props` in `ui/story-mode/levels/<id>.json`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct LevelPropData {
+    #[serde(rename = "assetPath")]
+    pub(crate) asset_path: String,
+    pub(crate) scale: Option<f32>,
+    pub(crate) offsets: [f32; 2],
+    #[serde(rename = "danceEvery")]
+    pub(crate) dance_every: Option<f32>,
+    pub(crate) animations: Vec<BaseAnimationData>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct StoryWeekEntry {
+    /// Level id (file stem of `ui/story-mode/levels/<id>.json`).
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) songs: Vec<String>,
+    /// Display names of `songs` (`songName` from each chart's `meta.json`).
+    pub(crate) track_names: Vec<String>,
+    /// Title image path without extension (`titleAsset`).
+    pub(crate) title_asset: String,
+    /// Week colour (`background`, `#RRGGBB`).
+    pub(crate) background: String,
+    pub(crate) props: Vec<LevelPropData>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct FreeplaySongEntry {
+    id: String,
+    pub(crate) name: String,
+    pub(crate) difficulties: Vec<String>,
+    variation: String,
+    /// Colour of the week the song belongs to (tints the Freeplay background).
+    pub(crate) color: String,
+}
+
+/// Difficulties offered by Story Mode, in selector order.
+pub(crate) const STORY_DIFFICULTIES: [&str; 3] = ["easy", "normal", "hard"];
+/// Seconds the selected Story Mode week flashes before the song starts.
+pub(crate) const STORY_CONFIRM_S: f32 = 1.5;
+/// Seconds the selected Freeplay song flickers before the song starts.
+pub(crate) const FREEPLAY_CONFIRM_S: f32 = 1.1;
+
+#[derive(Component)]
+pub struct MainMenuEntity;
+
+#[derive(Component)]
+pub struct MainMenuBg(pub f32);
+
+#[derive(Component)]
+pub struct MainMenuMagentaBg;
+
+/// Bottom-corner watermark text (V-Slice `leftWatermarkText`/`rightWatermarkText`).
+#[derive(Component)]
+pub struct MainMenuWatermark {
+    pub right: bool,
+}
+
+#[derive(Component)]
+pub struct MainMenuItemVisual {
+    pub index: usize,
+    pub base_y_world: f32,
+}
+
+#[derive(Component)]
+pub struct MainMenuSubOverlay;
+
+#[derive(Component)]
+pub struct MainMenuOverlayText;
+
+#[derive(Resource)]
+pub struct MainMenuState {
+    pub active: bool,
+    pub remembered_index: usize,
+    pub selected_index: usize,
+    pub interacting: bool,
+    pub flicker_timer_s: f32,
+    pub flicker_accum_s: f32,
+    pub magenta_visible: bool,
+    pub fade_out_timer_s: f32,
+    pub cam_follow_y: f32,
+    pub cam_current_y: f32,
+    pub sub_screen: MainMenuSubScreen,
+    pub weeks: Vec<StoryWeekEntry>,
+    pub week_idx: usize,
+    pub week_diff_idx: usize,
+    pub songs: Vec<FreeplaySongEntry>,
+    pub song_idx: usize,
+    /// Every difficulty found in Freeplay songs (lowercase); one is selected for all songs.
+    pub freeplay_diffs: Vec<String>,
+    pub freeplay_diff_idx: usize,
+    pub options_idx: usize,
+    pub rebinding_key: Option<(usize, usize)>,
+    pub overlay_dirty: bool,
+    /// Seconds left of the confirm flash before `pending_confirm` launches.
+    pub confirm_timer_s: f32,
+    pub pending_confirm: Option<(PendingSongLaunch, MenuReturnScreen)>,
+}
+
+impl Default for MainMenuState {
+    fn default() -> Self {
+        Self {
+            active: false,
+            remembered_index: 0,
+            selected_index: 0,
+            interacting: false,
+            flicker_timer_s: 0.0,
+            flicker_accum_s: 0.0,
+            magenta_visible: false,
+            fade_out_timer_s: 0.0,
+            cam_follow_y: 0.0,
+            cam_current_y: 0.0,
+            sub_screen: MainMenuSubScreen::Root,
+            weeks: Vec::new(),
+            week_idx: 0,
+            week_diff_idx: 1, // normal
+            songs: Vec::new(),
+            song_idx: 0,
+            freeplay_diffs: Vec::new(),
+            freeplay_diff_idx: 0,
+            options_idx: 0,
+            rebinding_key: None,
+            overlay_dirty: false,
+            confirm_timer_s: 0.0,
+            pending_confirm: None,
+        }
+    }
+}
+
+impl MainMenuState {
+    /// Level id and difficulty selected in Story Mode.
+    pub(crate) fn story_selection(&self) -> (&str, &'static str) {
+        let level = self.weeks.get(self.week_idx).map_or("", |w| w.id.as_str());
+        (level, self.story_diff())
+    }
+
+    /// Difficulty selected in Freeplay (lowercase).
+    pub(crate) fn freeplay_diff(&self) -> &str {
+        self.freeplay_diffs
+            .get(self.freeplay_diff_idx)
+            .map_or("normal", String::as_str)
+    }
+
+    /// Indexes of the Freeplay songs that have the selected difficulty (all songs if none has it).
+    pub(crate) fn freeplay_visible(&self) -> Vec<usize> {
+        let diff = self.freeplay_diff();
+        let visible: Vec<usize> = self
+            .songs
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.difficulties.iter().any(|d| d == diff))
+            .map(|(i, _)| i)
+            .collect();
+        if visible.is_empty() {
+            (0..self.songs.len()).collect()
+        } else {
+            visible
+        }
+    }
+
+    /// Keeps `song_idx` on a visible song after the difficulty filter changed.
+    fn clamp_freeplay_selection(&mut self) {
+        let visible = self.freeplay_visible();
+        if !visible.contains(&self.song_idx) {
+            self.song_idx = visible.first().copied().unwrap_or(0);
+        }
+    }
+
+    /// Story Mode difficulty (lowercase).
+    pub(crate) fn story_diff(&self) -> &'static str {
+        STORY_DIFFICULTIES[self.week_diff_idx.min(STORY_DIFFICULTIES.len() - 1)]
+    }
+
+    /// True while a selection flashes before the song starts.
+    pub(crate) fn confirming(&self) -> bool {
+        self.confirm_timer_s > 0.0
+    }
+}
+
+/// Union of the songs' difficulties: easy, normal and hard first, then the rest sorted.
+pub(crate) fn collect_freeplay_difficulties(songs: &[FreeplaySongEntry]) -> Vec<String> {
+    let mut out: Vec<String> = STORY_DIFFICULTIES
+        .iter()
+        .map(|d| (*d).to_string())
+        .collect();
+    let mut extra: Vec<String> = songs
+        .iter()
+        .flat_map(|s| s.difficulties.iter().cloned())
+        .filter(|d| !out.contains(d))
+        .collect();
+    extra.sort();
+    extra.dedup();
+    out.extend(extra);
+    out
+}
+
+/// `songName` from a song's `meta.json`, or the id when it has none.
+fn song_display_name(mods: &ModRegistry, id: &str) -> String {
+    mods.read_to_string_merged(&format!("gameplay/songs/{id}/chart/meta.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|v| {
+            v.get("songName")
+                .and_then(|n| n.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| id.to_string())
+}
+
+const MENU_ITEM_DEFS: [(&str, &str, &str); 5] = [
+    ("storymode", "ui/main-menu/items/story-mode", "storymode"),
+    ("freeplay", "ui/main-menu/items/freeplay", "freeplay"),
+    ("merch", "ui/main-menu/items/merch", "merch"),
+    ("options", "ui/main-menu/items/options", "options"),
+    ("credits", "ui/main-menu/items/credits", "credits"),
+];
+
+fn load_story_weeks(mods: &ModRegistry) -> Vec<StoryWeekEntry> {
+    let ordered_ids = [
+        "tutorial", "week1", "week2", "week3", "week4", "week5", "week6", "week7", "weekend1",
+        "sserafim",
+    ];
+    let mut candidate_ids: Vec<String> = ordered_ids.iter().map(|s| (*s).to_string()).collect();
+    for file in mods.list_dir("ui/story-mode/levels") {
+        if let Some(stem) = file.strip_suffix(".json")
+            && !candidate_ids.iter().any(|existing| existing == stem)
+        {
+            candidate_ids.push(stem.to_string());
+        }
+    }
+    let mut out = Vec::new();
+    for id in candidate_ids {
+        let rel = format!("ui/story-mode/levels/{id}.json");
+        if let Ok(raw) = mods.read_to_string_merged(&rel)
+            && let Ok(parsed) = serde_json::from_str::<LevelData>(&raw)
+            && !parsed.songs.is_empty()
+        {
+            let track_names = parsed
+                .songs
+                .iter()
+                .map(|s| song_display_name(mods, s))
+                .collect();
+            out.push(StoryWeekEntry {
+                id: id.clone(),
+                name: if parsed.name.is_empty() {
+                    id.to_uppercase()
+                } else {
+                    parsed.name
+                },
+                songs: parsed.songs,
+                track_names,
+                title_asset: if parsed.title_asset.is_empty() {
+                    format!("ui/story-mode/levels/{id}")
+                } else {
+                    parsed.title_asset
+                },
+                background: parsed.background,
+                props: parsed.props,
+            });
+        }
+    }
+    if out.is_empty() {
+        let songs: Vec<String> = ["bopeebo", "fresh", "dadbattle"]
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        out.push(StoryWeekEntry {
+            id: "week1".to_string(),
+            name: "DADDY DEAREST".to_string(),
+            track_names: songs.iter().map(|s| song_display_name(mods, s)).collect(),
+            songs,
+            title_asset: "ui/story-mode/levels/week1".to_string(),
+            background: String::new(),
+            props: Vec::new(),
+        });
+    }
+    out
+}
+
+/// Freeplay songs: week songs first in week order (taking the week colour), then every other
+/// song folder.
+fn load_freeplay_songs(mods: &ModRegistry, weeks: &[StoryWeekEntry]) -> Vec<FreeplaySongEntry> {
+    let mut entries = Vec::new();
+    let all_dirs: Vec<String> = mods
+        .list_dir("gameplay/songs")
+        .into_iter()
+        .filter(|id| mods.resolve_dir(&format!("gameplay/songs/{id}")).is_some())
+        .collect();
+    let mut dirs: Vec<(String, String)> = Vec::new();
+    for week in weeks {
+        for song in &week.songs {
+            if all_dirs.contains(song) && !dirs.iter().any(|(id, _)| id == song) {
+                dirs.push((song.clone(), week.background.clone()));
+            }
+        }
+    }
+    for id in all_dirs {
+        if !dirs.iter().any(|(existing, _)| *existing == id) {
+            dirs.push((id, String::new()));
+        }
+    }
+    for (id, color) in dirs {
+        let meta_rel = format!("gameplay/songs/{id}/chart/meta.json");
+        let mut display = id.clone();
+        let mut diffs = Vec::new();
+        if let Ok(raw) = mods.read_to_string_merged(&meta_rel)
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+        {
+            if let Some(s) = val.get("songName").and_then(|v| v.as_str()) {
+                display = s.to_string();
+            }
+            if let Some(obj) = val.get("difficulties").and_then(|v| v.as_object()) {
+                for key in obj.keys() {
+                    diffs.push(key.clone());
+                }
+            }
+        }
+        if diffs.is_empty() {
+            diffs = vec!["easy".to_string(), "normal".to_string(), "hard".to_string()];
+        } else {
+            diffs.sort();
+        }
+        entries.push(FreeplaySongEntry {
+            id,
+            name: display,
+            difficulties: diffs,
+            variation: "default".to_string(),
+            color,
+        });
+    }
+    entries
+}
+
+fn cleanup_main_menu(
+    commands: &mut Commands,
+    menu: &mut MainMenuState,
+    entities: &Query<Entity, With<MainMenuEntity>>,
+) {
+    for ent in entities {
+        commands.entity(ent).despawn();
+    }
+    menu.active = false;
+    menu.interacting = false;
+    menu.flicker_timer_s = 0.0;
+    menu.fade_out_timer_s = 0.0;
+    menu.magenta_visible = false;
+    menu.sub_screen = MainMenuSubScreen::Root;
+    menu.confirm_timer_s = 0.0;
+    menu.pending_confirm = None;
+}
+
+fn spawn_main_menu_root(
+    commands: &mut Commands,
+    mods: &ModRegistry,
+    asset_server: &AssetServer,
+    layouts: &mut Assets<TextureAtlasLayout>,
+    menu: &mut MainMenuState,
+    shared: &mut MenuSharedState,
+) {
+    shared.ensure_menu_music(commands, mods, asset_server, FREAKY_MENU_PATH, 0.0, false);
+
+    // Menu BG & Magenta BG (1.2x screen width)
+    let bg_srv = mods
+        .resolve_asset_server_path(MENU_BG_PATH)
+        .unwrap_or_else(|| MENU_BG_PATH.to_string());
+    let bg_tex: Handle<Image> =
+        crate::play::characters::asset_cache::load_gpu_only_texture(asset_server, bg_srv, false);
+    commands.spawn((
+        Sprite::from_image(bg_tex),
+        Anchor::CENTER,
+        Transform::from_xyz(0.0, 0.0, 0.0).with_scale(Vec3::splat(1.2)),
+        Visibility::Visible,
+        MainMenuEntity,
+        MainMenuBg(0.17),
+    ));
+
+    let mag_srv = mods
+        .resolve_asset_server_path(MENU_MAGENTA_PATH)
+        .unwrap_or_else(|| MENU_MAGENTA_PATH.to_string());
+    let mag_tex: Handle<Image> =
+        crate::play::characters::asset_cache::load_gpu_only_texture(asset_server, mag_srv, false);
+    commands.spawn((
+        Sprite::from_image(mag_tex),
+        Anchor::CENTER,
+        Transform::from_xyz(0.0, 0.0, 0.5).with_scale(Vec3::splat(1.2)),
+        Visibility::Hidden,
+        MainMenuEntity,
+        MainMenuMagentaBg,
+        MainMenuBg(0.17),
+    ));
+
+    let spacing: f32 = 160.0;
+    let count = MENU_ITEM_DEFS.len();
+    let top_flx = (SCREEN_HEIGHT - spacing * ((count - 1) as f32)) * 0.5;
+    menu.selected_index = menu.remembered_index.min(count - 1);
+
+    for (index, (_name, atlas_path, prefix_base)) in MENU_ITEM_DEFS.iter().enumerate() {
+        let anims = vec![
+            BaseAnimationData {
+                name: "idle".to_string(),
+                prefix: format!("{prefix_base} idle"),
+                frame_rate: 24.0,
+                looped: true,
+                ..Default::default()
+            },
+            BaseAnimationData {
+                name: "selected".to_string(),
+                prefix: format!("{prefix_base} selected"),
+                frame_rate: 24.0,
+                looped: true,
+                ..Default::default()
+            },
+        ];
+        if let Some((spr, mut ctrl)) =
+            load_sparrow_sprite(mods, asset_server, layouts, atlas_path, &anims)
+        {
+            let target_anim = if index == menu.selected_index {
+                "selected"
+            } else {
+                "idle"
+            };
+            ctrl.play(target_anim, true, false, 0);
+            let flx_y = top_flx + spacing * (index as f32);
+            let bevy_y = SCREEN_HEIGHT * 0.5 - flx_y;
+            commands.spawn((
+                spr,
+                Anchor::CENTER,
+                Transform::from_xyz(0.0, bevy_y, 2.0),
+                Visibility::Visible,
+                ctrl,
+                MainMenuEntity,
+                MainMenuItemVisual {
+                    index,
+                    base_y_world: bevy_y,
+                },
+            ));
+            if index == menu.selected_index {
+                menu.cam_follow_y = bevy_y;
+                menu.cam_current_y = bevy_y;
+            }
+        }
+    }
+
+    let font_srv = mods
+        .resolve_asset_server_path(FONT_VCR_OSD_MONO)
+        .unwrap_or_else(|| FONT_VCR_OSD_MONO.to_string());
+    let font_h: Handle<Font> = asset_server.load(font_srv);
+    // Text is set by `apply_menu_script_look` (scripts can replace it).
+    for right in [false, true] {
+        let (anchor, justify, x) = if right {
+            (
+                Anchor::BOTTOM_RIGHT,
+                Justify::Right,
+                SCREEN_WIDTH * 0.5 - 12.0,
+            )
+        } else {
+            (
+                Anchor::BOTTOM_LEFT,
+                Justify::Left,
+                -SCREEN_WIDTH * 0.5 + 12.0,
+            )
+        };
+        commands.spawn((
+            Text2d::new(""),
+            TextFont {
+                font: font_h.clone().into(),
+                font_size: FontSize::Px(16.0),
+                ..default()
+            },
+            TextColor(Color::WHITE),
+            TextLayout::justify(justify),
+            bevy::sprite::Text2dShadow {
+                offset: Vec2::new(1.0, -1.0),
+                color: Color::BLACK,
+            },
+            anchor,
+            Transform::from_xyz(x, -SCREEN_HEIGHT * 0.5 + 10.0, 10.0),
+            Visibility::Visible,
+            MainMenuEntity,
+            MainMenuWatermark { right },
+        ));
+    }
+
+    // Subscreen overlay (hidden on Root)
+    let desat_srv = mods
+        .resolve_asset_server_path(MENU_DESAT_PATH)
+        .unwrap_or_else(|| MENU_DESAT_PATH.to_string());
+    let desat_tex: Handle<Image> =
+        crate::play::characters::asset_cache::load_gpu_only_texture(asset_server, desat_srv, false);
+    commands.spawn((
+        Sprite {
+            image: desat_tex,
+            color: Color::srgba(0.18, 0.22, 0.42, 0.94),
+            ..default()
+        },
+        Anchor::CENTER,
+        Transform::from_xyz(0.0, 0.0, 20.0).with_scale(Vec3::splat(1.1)),
+        Visibility::Hidden,
+        MainMenuEntity,
+        MainMenuSubOverlay,
+    ));
+
+    commands.spawn((
+        Text2d::new(""),
+        TextFont {
+            font: font_h.into(),
+            font_size: FontSize::Px(26.0),
+            ..default()
+        },
+        TextColor(Color::WHITE),
+        bevy::sprite::Text2dShadow {
+            offset: Vec2::new(2.0, -2.0),
+            color: Color::BLACK,
+        },
+        Anchor::CENTER,
+        Transform::from_xyz(0.0, 0.0, 22.0),
+        Visibility::Hidden,
+        MainMenuEntity,
+        MainMenuOverlayText,
+    ));
+}
+
+/// Text of the shared overlay. Story Mode, Freeplay and Options are drawn by their own
+/// screens (`ui::story_menu`, `ui::freeplay_menu`, `ui::options_menu`) and the controller
+/// setup by `ui::controller_setup`; only Credits still uses it.
+fn format_subscreen_text(menu: &MainMenuState) -> String {
+    match menu.sub_screen {
+        MainMenuSubScreen::Credits => String::from(
+            "CREDITS\n\nFRIDAY NIGHT FUNKIN'\nThe Funkin' Crew Inc.\n\nHEAVEN ENGINE\nPorted in Rust + Bevy\n\n[Esc] Back",
+        ),
+        _ => String::new(),
+    }
+}
+
+/// Screens that show the shared darkened `menu-desat` overlay behind them.
+fn uses_shared_overlay(screen: MainMenuSubScreen) -> bool {
+    matches!(
+        screen,
+        MainMenuSubScreen::Credits | MainMenuSubScreen::ControllerSetup
+    )
+}
+
+const KEYBIND_LANE_NAMES: [&str; 4] = ["Left", "Down", "Up", "Right"];
+const KEYBIND_ROW_HELP: &str = "[Enter] Rebind Primary  [Right] Rebind Alt  [Backspace] Clear Alt";
+
+/// What changing an Options row does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum OptionsAction {
+    /// Steps the core setting with this canonical registry key.
+    Setting(&'static str),
+    /// Starts rebinding this note lane (`noteKeybinds`).
+    KeybindLane(usize),
+    ResetKeybinds,
+    /// Session-only playtest toggles kept in `AppScene::options`.
+    SessionBotplay,
+    SessionPractice,
+    /// Opens the controller setup screen.
+    ControllerSetup,
+    /// Steps a mod-registered preference.
+    ModPref {
+        mod_id: String,
+        key: String,
+    },
+}
+
+/// One selectable row of the Options screen (rendering-independent model).
+#[derive(Debug, Clone)]
+pub(crate) struct OptionsItem {
+    pub(crate) category: SettingCategory,
+    pub(crate) label: String,
+    pub(crate) value: String,
+    pub(crate) description: String,
+    pub(crate) action: OptionsAction,
+}
+
+/// Builds the Options rows from the settings registry, grouped by category in
+/// `SettingCategory::ALL` order, plus session toggles (Gameplay) and mod preferences (Mods).
+pub(crate) fn build_options_items(
+    app_scene: &AppScene,
+    prefs: Option<&UserPreferences>,
+) -> Vec<OptionsItem> {
+    let snap = prefs.map(UserPreferences::snapshot).unwrap_or_default();
+    let ov = |key: &str| {
+        if prefs.is_some_and(|p| p.is_overridden(key)) {
+            " *"
+        } else {
+            ""
+        }
+    };
+    let on_off = |b: bool| if b { "ON" } else { "OFF" };
+    let mut items = Vec::new();
+    for category in SettingCategory::ALL {
+        for def in category.settings() {
+            if let SettingKind::Keybinds { lanes } = def.kind {
+                for lane in 0..lanes {
+                    let name = KEYBIND_LANE_NAMES.get(lane).copied().unwrap_or("Lane");
+                    items.push(OptionsItem {
+                        category,
+                        label: format!("Keybind: {name}"),
+                        value: snap.format_note_keybind_lane(lane),
+                        description: KEYBIND_ROW_HELP.into(),
+                        action: OptionsAction::KeybindLane(lane),
+                    });
+                }
+                items.push(OptionsItem {
+                    category,
+                    label: "Reset Keybinds".into(),
+                    value: "[Enter]".into(),
+                    description: "Restore default note keybinds (A/S/W/D + Arrow keys).".into(),
+                    action: OptionsAction::ResetKeybinds,
+                });
+                items.push(OptionsItem {
+                    category,
+                    label: "Controller Setup".into(),
+                    value: "[Enter]".into(),
+                    description: "Xbox controller: live button map, bindings and device.".into(),
+                    action: OptionsAction::ControllerSetup,
+                });
+                continue;
+            }
+            let description = match def.apply {
+                SettingApply::Restart => format!("{} Applies on next launch.", def.description),
+                SettingApply::Live | SettingApply::NextLoad => def.description.to_string(),
+            };
+            items.push(OptionsItem {
+                category,
+                label: def.label.into(),
+                value: format!("{}{}", def.format_value(&def.get(&snap)), ov(def.key)),
+                description,
+                action: OptionsAction::Setting(def.key),
+            });
+        }
+        match category {
+            SettingCategory::Gameplay => {
+                items.push(OptionsItem {
+                    category,
+                    label: "Botplay (Session)".into(),
+                    value: on_off(app_scene.options.botplay).into(),
+                    description: "Let the CPU play notes automatically this session.".into(),
+                    action: OptionsAction::SessionBotplay,
+                });
+                items.push(OptionsItem {
+                    category,
+                    label: "Practice Mode (Session)".into(),
+                    value: on_off(app_scene.options.practice_mode).into(),
+                    description: "Prevent Game Over on 0 HP this session.".into(),
+                    action: OptionsAction::SessionPractice,
+                });
+            }
+            SettingCategory::Mods => {
+                for def in prefs
+                    .map(UserPreferences::mod_pref_defs)
+                    .unwrap_or_default()
+                {
+                    let Some(p) = prefs else { break };
+                    let val = p
+                        .get_mod_pref(&def.mod_id, &def.key)
+                        .unwrap_or_else(|| def.default_value.clone());
+                    let star = if p.is_mod_pref_overridden(&def.mod_id, &def.key) {
+                        " *"
+                    } else {
+                        ""
+                    };
+                    items.push(OptionsItem {
+                        category,
+                        label: format!("[{}] {}", def.mod_id, def.label),
+                        value: format!("{}{}", def.format_display(&val), star),
+                        description: if def.description.is_empty() {
+                            format!("Custom preference from mod '{}'.", def.mod_id)
+                        } else {
+                            def.description.clone()
+                        },
+                        action: OptionsAction::ModPref {
+                            mod_id: def.mod_id,
+                            key: def.key,
+                        },
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    items
+}
+
+/// Options rows as displayed: [`build_options_items`] with the keybind row being captured
+/// replaced by its "press a key" prompt.
+pub(crate) fn display_options_items(
+    rebinding_key: Option<(usize, usize)>,
+    app_scene: &AppScene,
+    prefs: Option<&UserPreferences>,
+) -> Vec<OptionsItem> {
+    let mut items = build_options_items(app_scene, prefs);
+    if let Some((lane, slot)) = rebinding_key
+        && let Some(item) = items
+            .iter_mut()
+            .find(|item| item.action == OptionsAction::KeybindLane(lane))
+    {
+        let slot_label = if slot == 0 { "PRIMARY" } else { "ALT" };
+        item.value = format!("[PRESS KEY FOR {slot_label}...]");
+        item.description = "Press any key to bind, or [Esc] to cancel.".into();
+    }
+    items
+}
+
+/// Index of the first row of the category before (`dir < 0`) or after the selected row's
+/// category, wrapping around.
+pub(crate) fn options_category_jump(items: &[OptionsItem], selected: usize, dir: i32) -> usize {
+    let Some(current) = items.get(selected).map(|i| i.category) else {
+        return 0;
+    };
+    let mut starts: Vec<(usize, SettingCategory)> = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        if starts.last().is_none_or(|(_, c)| *c != item.category) {
+            starts.push((i, item.category));
+        }
+    }
+    let pos = starts.iter().position(|(_, c)| *c == current).unwrap_or(0) as i32;
+    let next = (pos + dir).rem_euclid(starts.len().max(1) as i32) as usize;
+    starts.get(next).map_or(0, |(i, _)| *i)
+}
+
+fn apply_option_action(
+    action: &OptionsAction,
+    dir: i32,
+    app_scene: &mut AppScene,
+    prefs: Option<&UserPreferences>,
+) {
+    match action {
+        OptionsAction::Setting(key) => {
+            if let Some(p) = prefs {
+                let _ = p.step_saved(key, dir);
+            }
+        }
+        // Handled in the Options input code (they change sub-screen / start a capture).
+        OptionsAction::KeybindLane(_) | OptionsAction::ControllerSetup => {}
+        OptionsAction::ResetKeybinds => {
+            if let Some(p) = prefs {
+                p.reset_note_keybinds();
+            }
+        }
+        OptionsAction::SessionBotplay => app_scene.options.botplay = !app_scene.options.botplay,
+        OptionsAction::SessionPractice => {
+            app_scene.options.practice_mode = !app_scene.options.practice_mode;
+        }
+        OptionsAction::ModPref { mod_id, key } => {
+            if let Some(p) = prefs {
+                p.step_mod_pref(mod_id, key, dir);
+            }
+        }
+    }
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct MainMenuQueries<'w, 's> {
+    entities: Query<'w, 's, Entity, With<MainMenuEntity>>,
+    items_q: Query<
+        'w,
+        's,
+        (
+            &'static MainMenuItemVisual,
+            &'static mut Sprite,
+            &'static mut AnimationController,
+            &'static mut Transform,
+            &'static mut Visibility,
+        ),
+    >,
+    mag_q: Query<
+        'w,
+        's,
+        &'static mut Visibility,
+        (
+            With<MainMenuMagentaBg>,
+            Without<MainMenuItemVisual>,
+            Without<MainMenuSubOverlay>,
+            Without<MainMenuOverlayText>,
+        ),
+    >,
+    bg_q: Query<'w, 's, (&'static MainMenuBg, &'static mut Transform), Without<MainMenuItemVisual>>,
+    sub_bg_q: Query<
+        'w,
+        's,
+        &'static mut Visibility,
+        (
+            With<MainMenuSubOverlay>,
+            Without<MainMenuItemVisual>,
+            Without<MainMenuMagentaBg>,
+            Without<MainMenuOverlayText>,
+        ),
+    >,
+    sub_txt_q: Query<
+        'w,
+        's,
+        (&'static mut Text2d, &'static mut Visibility),
+        (
+            With<MainMenuOverlayText>,
+            Without<MainMenuSubOverlay>,
+            Without<MainMenuItemVisual>,
+            Without<MainMenuMagentaBg>,
+        ),
+    >,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn tick_main_menu_system(
+    time: Res<Time>,
+    mut commands: Commands,
+    mods: Res<ModRegistry>,
+    asset_server: Res<AssetServer>,
+    mut layouts: ResMut<Assets<TextureAtlasLayout>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    controls: Res<Controls>,
+    preferences: Option<Res<crate::core::preferences::UserPreferences>>,
+    quick_panel: Option<Res<crate::ui::QuickPanelState>>,
+    mut app_scene: ResMut<AppScene>,
+    mut shared: ResMut<MenuSharedState>,
+    mut menu: ResMut<MainMenuState>,
+    mut queries: MainMenuQueries,
+) {
+    if app_scene.current != ActiveScene::MainMenu {
+        if menu.active {
+            cleanup_main_menu(&mut commands, &mut menu, &queries.entities);
+            shared.request_heap_trim();
+        }
+        return;
+    }
+
+    let dt = time.delta_secs().min(0.1);
+
+    if !menu.active {
+        menu.active = true;
+        menu.weeks = load_story_weeks(&mods);
+        menu.songs = load_freeplay_songs(&mods, &menu.weeks);
+        menu.week_idx = menu.week_idx.min(menu.weeks.len().saturating_sub(1));
+        let previous_diff = menu.freeplay_diffs.get(menu.freeplay_diff_idx).cloned();
+        menu.freeplay_diffs = collect_freeplay_difficulties(&menu.songs);
+        let wanted = previous_diff.unwrap_or_else(|| "normal".to_string());
+        menu.freeplay_diff_idx = menu
+            .freeplay_diffs
+            .iter()
+            .position(|d| *d == wanted)
+            .unwrap_or(0);
+        menu.song_idx = menu.song_idx.min(menu.songs.len().saturating_sub(1));
+        menu.clamp_freeplay_selection();
+        menu.sub_screen = match app_scene.return_screen {
+            MenuReturnScreen::Root => MainMenuSubScreen::Root,
+            MenuReturnScreen::StorySelect => MainMenuSubScreen::StorySelect,
+            MenuReturnScreen::FreeplaySelect => MainMenuSubScreen::FreeplaySelect,
+        };
+        app_scene.return_screen = MenuReturnScreen::Root;
+        menu.overlay_dirty = true;
+        spawn_main_menu_root(
+            &mut commands,
+            &mods,
+            &asset_server,
+            &mut layouts,
+            &mut menu,
+            &mut shared,
+        );
+        return;
+    }
+
+    // Smoothly track cam_follow_y
+    let lerp_t = (1.0 - (1.0 - 0.06_f32).powf(dt * 60.0)).clamp(0.0, 1.0);
+    menu.cam_current_y += (menu.cam_follow_y - menu.cam_current_y) * lerp_t;
+
+    for (bg, mut tf) in &mut queries.bg_q {
+        tf.translation.y = -menu.cam_current_y * bg.0;
+    }
+
+    // Step item animations + positions
+    let fade_alpha = if menu.interacting && menu.fade_out_timer_s > 0.0 {
+        (menu.fade_out_timer_s / 0.4).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    for (item, mut spr, ctrl, mut tf, mut vis) in &mut queries.items_q {
+        if let Some(idx) = ctrl.current_atlas_index() {
+            set_atlas_index(&mut spr, idx);
+        }
+        // Trimmed "selected" frames differ in size: place each one by its untrimmed frame so
+        // the item stays still while its animation plays (Flixel applies the frame offset).
+        let off = ctrl.current_frame_offset();
+        tf.translation.x = off[0];
+        tf.translation.y = item.base_y_world - menu.cam_current_y * 0.4 + off[1];
+        tf.rotation = if ctrl.current_frame_rotated() {
+            Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)
+        } else {
+            Quat::IDENTITY
+        };
+        if menu.sub_screen != MainMenuSubScreen::Root {
+            *vis = Visibility::Hidden;
+        } else if menu.interacting {
+            if item.index == menu.selected_index {
+                *vis = Visibility::Visible;
+                spr.color = Color::WHITE;
+            } else {
+                *vis = Visibility::Visible;
+                spr.color = Color::srgba(1.0, 1.0, 1.0, fade_alpha);
+            }
+        } else {
+            *vis = Visibility::Visible;
+            spr.color = Color::WHITE;
+        }
+    }
+
+    // Magenta flicker during item confirm
+    if menu.interacting {
+        if menu.flicker_timer_s > 0.0 {
+            menu.flicker_timer_s = (menu.flicker_timer_s - dt).max(0.0);
+            menu.flicker_accum_s += dt;
+            if menu.flicker_accum_s >= 0.15 {
+                menu.flicker_accum_s -= 0.15;
+                menu.magenta_visible = !menu.magenta_visible;
+            }
+        } else {
+            menu.magenta_visible = false;
+        }
+        for mut vis in &mut queries.mag_q {
+            *vis = if menu.magenta_visible {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            };
+        }
+
+        menu.fade_out_timer_s -= dt;
+        if menu.fade_out_timer_s <= 0.0 {
+            menu.interacting = false;
+            menu.magenta_visible = false;
+            for mut vis in &mut queries.mag_q {
+                *vis = Visibility::Hidden;
+            }
+            match menu.selected_index {
+                0 => menu.sub_screen = MainMenuSubScreen::StorySelect,
+                1 => menu.sub_screen = MainMenuSubScreen::FreeplaySelect,
+                2 => {
+                    // Merch stays on menu
+                }
+                3 => menu.sub_screen = MainMenuSubScreen::Options,
+                4 => menu.sub_screen = MainMenuSubScreen::Credits,
+                _ => {}
+            }
+            menu.overlay_dirty = true;
+        }
+        return;
+    }
+
+    // Sync subscreen overlay visibility & text
+    let show_overlay = uses_shared_overlay(menu.sub_screen);
+    for mut vis in &mut queries.sub_bg_q {
+        *vis = if show_overlay {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
+    if menu.overlay_dirty {
+        menu.overlay_dirty = false;
+        let body = format_subscreen_text(&menu);
+        for (mut t2d, mut vis) in &mut queries.sub_txt_q {
+            **t2d = body.clone();
+            *vis = if show_overlay {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            };
+        }
+    }
+
+    // A confirmed week/song flashes first (Genesis Engine timing), then launches.
+    if menu.confirming() {
+        menu.confirm_timer_s = (menu.confirm_timer_s - dt).max(0.0);
+        if menu.confirm_timer_s <= 0.0
+            && let Some((launch, return_screen)) = menu.pending_confirm.take()
+        {
+            app_scene.return_screen = return_screen;
+            app_scene.pending_launch = Some(launch);
+            shared.transition_to(ActiveScene::Play, 0.35);
+        }
+        return;
+    }
+
+    if quick_panel.is_some_and(|qp| qp.is_open()) {
+        return;
+    }
+
+    let up_hit = controls.just_pressed(&keys, Action::UiUp)
+        || keys.just_pressed(KeyCode::ArrowUp)
+        || keys.just_pressed(KeyCode::KeyW);
+    let down_hit = controls.just_pressed(&keys, Action::UiDown)
+        || keys.just_pressed(KeyCode::ArrowDown)
+        || keys.just_pressed(KeyCode::KeyS);
+    let left_hit = controls.just_pressed(&keys, Action::UiLeft)
+        || keys.just_pressed(KeyCode::ArrowLeft)
+        || keys.just_pressed(KeyCode::KeyA);
+    let right_hit = controls.just_pressed(&keys, Action::UiRight)
+        || keys.just_pressed(KeyCode::ArrowRight)
+        || keys.just_pressed(KeyCode::KeyD);
+    let accept_hit = controls.just_pressed(&keys, Action::Accept)
+        || keys.just_pressed(KeyCode::Enter)
+        || keys.just_pressed(KeyCode::Space);
+    let back_hit = controls.just_pressed(&keys, Action::Back)
+        || keys.just_pressed(KeyCode::Escape)
+        || keys.just_pressed(KeyCode::Backspace);
+
+    match menu.sub_screen {
+        MainMenuSubScreen::Root => {
+            let count = MENU_ITEM_DEFS.len();
+            let mut changed = false;
+            if up_hit {
+                menu.selected_index = (menu.selected_index + count - 1) % count;
+                changed = true;
+            } else if down_hit {
+                menu.selected_index = (menu.selected_index + 1) % count;
+                changed = true;
+            }
+            if changed {
+                play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
+                for (item, _, mut ctrl, _, _) in &mut queries.items_q {
+                    if item.index == menu.selected_index {
+                        ctrl.play("selected", true, false, 0);
+                        menu.cam_follow_y = item.base_y_world;
+                    } else {
+                        ctrl.play("idle", true, false, 0);
+                    }
+                }
+            }
+            if accept_hit {
+                menu.remembered_index = menu.selected_index;
+                menu.interacting = true;
+                menu.flicker_timer_s = 1.1;
+                menu.flicker_accum_s = 0.0;
+                menu.magenta_visible = true;
+                menu.fade_out_timer_s = 0.4;
+                play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.7);
+            } else if back_hit {
+                menu.remembered_index = menu.selected_index;
+                play_menu_sfx(&mut commands, &mods, &asset_server, CANCEL_SFX_PATH, 0.7);
+                shared.transition_to(ActiveScene::Title, 0.35);
+            }
+        }
+        MainMenuSubScreen::StorySelect => {
+            let count = menu.weeks.len().max(1);
+            if up_hit {
+                menu.week_idx = (menu.week_idx + count - 1) % count;
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
+            } else if down_hit {
+                menu.week_idx = (menu.week_idx + 1) % count;
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
+            } else if left_hit || right_hit {
+                let n = STORY_DIFFICULTIES.len();
+                menu.week_diff_idx = if left_hit {
+                    (menu.week_diff_idx + n - 1) % n
+                } else {
+                    (menu.week_diff_idx + 1) % n
+                };
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
+            } else if accept_hit {
+                if let Some(week) = menu.weeks.get(menu.week_idx)
+                    && let Some(first_song) = week.songs.first()
+                {
+                    let launch = PendingSongLaunch {
+                        song_id: first_song.clone(),
+                        difficulty: menu.story_diff().to_string(),
+                        variation: "default".to_string(),
+                        story_mode: true,
+                        playlist_songs: week.songs.clone(),
+                    };
+                    play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.7);
+                    menu.pending_confirm = Some((launch, MenuReturnScreen::StorySelect));
+                    menu.confirm_timer_s = STORY_CONFIRM_S;
+                }
+            } else if back_hit {
+                menu.sub_screen = MainMenuSubScreen::Root;
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, CANCEL_SFX_PATH, 0.7);
+            }
+        }
+        MainMenuSubScreen::FreeplaySelect => {
+            let visible = menu.freeplay_visible();
+            if !visible.is_empty() && menu.song_idx < menu.songs.len() {
+                let pos = visible
+                    .iter()
+                    .position(|&i| i == menu.song_idx)
+                    .unwrap_or(0);
+                let count = visible.len();
+                if up_hit || down_hit {
+                    let next = if up_hit {
+                        (pos + count - 1) % count
+                    } else {
+                        (pos + 1) % count
+                    };
+                    menu.song_idx = visible[next];
+                    menu.overlay_dirty = true;
+                    play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
+                } else if left_hit || right_hit {
+                    let n = menu.freeplay_diffs.len().max(1);
+                    menu.freeplay_diff_idx = if left_hit {
+                        (menu.freeplay_diff_idx + n - 1) % n
+                    } else {
+                        (menu.freeplay_diff_idx + 1) % n
+                    };
+                    menu.clamp_freeplay_selection();
+                    menu.overlay_dirty = true;
+                    play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
+                } else if accept_hit {
+                    let entry = &menu.songs[menu.song_idx];
+                    let wanted = menu.freeplay_diff();
+                    let diff = if entry.difficulties.iter().any(|d| d == wanted) {
+                        wanted.to_string()
+                    } else {
+                        entry
+                            .difficulties
+                            .first()
+                            .cloned()
+                            .unwrap_or_else(|| "normal".to_string())
+                    };
+                    let launch = PendingSongLaunch {
+                        song_id: entry.id.clone(),
+                        difficulty: diff,
+                        variation: entry.variation.clone(),
+                        story_mode: false,
+                        playlist_songs: Vec::new(),
+                    };
+                    play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.7);
+                    menu.pending_confirm = Some((launch, MenuReturnScreen::FreeplaySelect));
+                    menu.confirm_timer_s = FREEPLAY_CONFIRM_S;
+                }
+            }
+            if back_hit {
+                menu.sub_screen = MainMenuSubScreen::Root;
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, CANCEL_SFX_PATH, 0.7);
+            }
+        }
+        MainMenuSubScreen::Options => {
+            if let Some((lane, slot)) = menu.rebinding_key {
+                if keys.just_pressed(KeyCode::Escape) {
+                    menu.rebinding_key = None;
+                    menu.overlay_dirty = true;
+                    play_menu_sfx(&mut commands, &mods, &asset_server, CANCEL_SFX_PATH, 0.7);
+                } else if let Some(&pressed) = keys.get_just_pressed().find(|k| {
+                    crate::input::parse_keycode(&crate::input::keycode_pref_name(**k)).is_some()
+                }) {
+                    if let Some(p) = preferences.as_deref() {
+                        p.set_note_keybind(lane, slot, Some(pressed));
+                    }
+                    menu.rebinding_key = None;
+                    menu.overlay_dirty = true;
+                    play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.7);
+                }
+                return;
+            }
+            // Q/E (or Page Up/Down) jump between the category tabs.
+            let prev_tab = keys.just_pressed(KeyCode::KeyQ) || keys.just_pressed(KeyCode::PageUp);
+            let next_tab = keys.just_pressed(KeyCode::KeyE) || keys.just_pressed(KeyCode::PageDown);
+            if !(up_hit
+                || down_hit
+                || left_hit
+                || right_hit
+                || accept_hit
+                || back_hit
+                || prev_tab
+                || next_tab)
+            {
+                return;
+            }
+            let items = build_options_items(&app_scene, preferences.as_deref());
+            let total_options = items.len().max(1);
+            if menu.options_idx >= total_options {
+                menu.options_idx = total_options - 1;
+            }
+            if prev_tab || next_tab {
+                let dir = if prev_tab { -1 } else { 1 };
+                menu.options_idx = options_category_jump(&items, menu.options_idx, dir);
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
+                return;
+            }
+            let action = items.get(menu.options_idx).map(|item| item.action.clone());
+            let keybind_lane = match action {
+                Some(OptionsAction::KeybindLane(lane)) => Some(lane),
+                _ => None,
+            };
+            if up_hit {
+                menu.options_idx = (menu.options_idx + total_options - 1) % total_options;
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
+            } else if down_hit {
+                menu.options_idx = (menu.options_idx + 1) % total_options;
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
+            } else if let Some(lane) = keybind_lane
+                && keys.just_pressed(KeyCode::Backspace)
+            {
+                if let Some(p) = preferences.as_deref() {
+                    p.set_note_keybind(lane, 1, None);
+                }
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, CANCEL_SFX_PATH, 0.5);
+            } else if let Some(lane) = keybind_lane
+                && (accept_hit || right_hit)
+            {
+                let slot = usize::from(right_hit && !accept_hit);
+                menu.rebinding_key = Some((lane, slot));
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
+            } else if accept_hit && action == Some(OptionsAction::ControllerSetup) {
+                menu.sub_screen = MainMenuSubScreen::ControllerSetup;
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.7);
+            } else if left_hit || right_hit || accept_hit {
+                let dir = if left_hit { -1 } else { 1 };
+                if let Some(action) = &action {
+                    apply_option_action(action, dir, &mut app_scene, preferences.as_deref());
+                }
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.5);
+            } else if back_hit {
+                menu.rebinding_key = None;
+                menu.sub_screen = MainMenuSubScreen::Root;
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, CANCEL_SFX_PATH, 0.7);
+            }
+        }
+        // Input is handled by `ui::controller_setup`, which runs after this system.
+        MainMenuSubScreen::ControllerSetup => {}
+        MainMenuSubScreen::Credits => {
+            if back_hit || accept_hit {
+                menu.sub_screen = MainMenuSubScreen::Root;
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, CANCEL_SFX_PATH, 0.7);
+            }
+        }
+    }
+}
+
+/// Applies script changes (`set_watermark_text`, `set_menu_bg`, `set_menu_flash_bg`) to the
+/// main menu, when it opens and whenever scripts change them.
+#[allow(clippy::type_complexity)]
+fn apply_menu_script_look(
+    mods: Res<ModRegistry>,
+    asset_server: Res<AssetServer>,
+    look: Res<super::menu_scripts::MenuScriptLook>,
+    mut applied_generation: Local<Option<u64>>,
+    spawned: Query<(), Added<MainMenuWatermark>>,
+    mut watermarks: Query<(&MainMenuWatermark, &mut Text2d)>,
+    mut backgrounds: Query<(&mut Sprite, &mut Transform, Has<MainMenuMagentaBg>), With<MainMenuBg>>,
+) {
+    if spawned.is_empty() && *applied_generation == Some(look.generation) {
+        return;
+    }
+    *applied_generation = Some(look.generation);
+    for (mark, mut text) in &mut watermarks {
+        let wanted = look.watermark_text(mark.right);
+        if text.0 != wanted {
+            text.0 = wanted.to_string();
+        }
+    }
+    for (mut sprite, mut transform, is_flash) in &mut backgrounds {
+        let default_path = if is_flash {
+            MENU_MAGENTA_PATH
+        } else {
+            MENU_BG_PATH
+        };
+        let (path, scale) = look.menu_bg(is_flash).unwrap_or((default_path, 1.2));
+        sprite.image = super::genesis_style::load_menu_image(&mods, &asset_server, path);
+        transform.scale = Vec3::splat(scale);
+    }
+}
+
+pub struct MainMenuPlugin;
+
+impl Plugin for MainMenuPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<MainMenuState>()
+            .add_systems(
+                Update,
+                (
+                    tick_main_menu_system.after(crate::animations::sprite::step_animations),
+                    apply_menu_script_look.after(super::menu_scripts::tick_menu_scripts_system),
+                ),
+            )
+            .add_plugins((
+                super::menu_scripts::MenuScriptsPlugin,
+                super::freeplay_menu::FreeplayMenuPlugin,
+                super::story_menu::StoryMenuPlugin,
+                super::options_menu::OptionsMenuPlugin,
+            ));
+    }
+}

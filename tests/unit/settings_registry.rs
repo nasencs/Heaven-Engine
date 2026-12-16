@@ -1,0 +1,366 @@
+//! Settings registry: categories, key/alias resolution, get/set round-trips, stepping, and the
+//! Options screen model built from it.
+
+use std::collections::BTreeSet;
+
+use serde_json::json;
+
+use crate::core::preferences::registry::{
+    SettingApply, SettingCategory, SettingKind, normalize_key,
+};
+use crate::core::preferences::{
+    CORE_PREFERENCE_KEYS, ModPrefDef, ModPrefKind, PreferencesData, TextureQuality,
+    UserPreferences, canonical_core_key, setting_def,
+};
+use crate::ui::AppScene;
+use crate::ui::main_menu::{OptionsAction, build_options_items};
+
+fn all_defs() -> Vec<&'static crate::core::preferences::registry::SettingDef> {
+    SettingCategory::ALL
+        .iter()
+        .flat_map(|c| c.settings())
+        .collect()
+}
+
+#[test]
+fn every_core_key_belongs_to_exactly_one_category() {
+    let defs = all_defs();
+    assert_eq!(defs.len(), CORE_PREFERENCE_KEYS.len());
+    let mut seen = BTreeSet::new();
+    for key in CORE_PREFERENCE_KEYS {
+        let owners: Vec<_> = SettingCategory::ALL
+            .iter()
+            .filter(|c| c.settings().any(|d| d.key == *key))
+            .collect();
+        assert_eq!(owners.len(), 1, "{key} must be in exactly one category");
+        assert_ne!(*owners[0], SettingCategory::Mods, "{key} is a core setting");
+        assert!(seen.insert(*key), "duplicate key {key}");
+    }
+}
+
+#[test]
+fn registry_covers_the_full_preferences_schema() {
+    let expected = [
+        "framerate",
+        "unlockedFramerate",
+        "vsyncMode",
+        "naughtyness",
+        "downscroll",
+        "flashingLights",
+        "zoomCamera",
+        "subtitles",
+        "debugDisplay",
+        "debugDisplayBGOpacity",
+        "hapticsMode",
+        "hapticsIntensityMultiplier",
+        "autoPause",
+        "autoFullscreen",
+        "globalOffset",
+        "audioVisualOffset",
+        "strumlineBackgroundOpacity",
+        "enabledDiscordRPC",
+        "shouldHideMouse",
+        "fancyPreview",
+        "previewOnSave",
+        "ghostTap",
+        "noteSplashes",
+        "lazerScoring",
+        "noShaders",
+        "textureQuality",
+        "subtitleTemplate",
+        "subtitleHighlight",
+        "subtitleIdlePreset",
+        "scoreHudMode",
+        "noteKeybinds",
+    ];
+    let have: BTreeSet<&str> = CORE_PREFERENCE_KEYS.iter().copied().collect();
+    let want: BTreeSet<&str> = expected.into_iter().collect();
+    assert_eq!(have, want);
+}
+
+#[test]
+fn every_key_round_trips_through_get_and_set() {
+    let mut data = PreferencesData::default();
+    for def in all_defs() {
+        let current = data.get_field(def.key).expect("registered key has a value");
+        assert_eq!(current, def.default_value(), "{} default", def.key);
+        let stored = data
+            .set_field(def.key, &current)
+            .expect("own value is valid");
+        assert_eq!(stored, current, "{} set(get()) must be identity", def.key);
+        assert_eq!(data.get_field(def.key), Some(current));
+
+        // A stepped value is valid, stored verbatim and read back.
+        if let Some(next) = def.step_value(&stored, 1) {
+            let stored_next = data
+                .set_field(def.key, &next)
+                .expect("stepped value is valid");
+            assert_eq!(data.get_field(def.key), Some(stored_next.clone()));
+            if !matches!(def.kind, SettingKind::Float { .. }) {
+                assert_eq!(stored_next, next, "{} step", def.key);
+            }
+        }
+    }
+    assert_eq!(
+        PreferencesData::default().set_field("notAKey", &json!(1)),
+        Err("unknown preference key 'notAKey'".to_string())
+    );
+}
+
+#[test]
+fn choice_options_match_stored_formats_and_enum_order() {
+    let mut data = PreferencesData::default();
+    for def in all_defs() {
+        let SettingKind::Choice { options } = def.kind else {
+            continue;
+        };
+        for opt in options {
+            let stored = data.set_field(def.key, &opt.value.to_json()).unwrap();
+            assert_eq!(
+                stored,
+                opt.value.to_json(),
+                "{} option is canonical",
+                def.key
+            );
+        }
+    }
+    // Stepping order equals the enums' own next() order.
+    let vsync = setting_def("vsyncMode").unwrap();
+    assert_eq!(vsync.step_value(&json!("On"), 1), Some(json!("Adaptive")));
+    assert_eq!(vsync.step_value(&json!("Off"), -1), Some(json!("Adaptive")));
+    let hud = setting_def("scoreHudMode").unwrap();
+    assert_eq!(hud.step_value(&json!("detailed"), 1), Some(json!("vslice")));
+    let gap = setting_def("subtitleIdlePreset").unwrap();
+    assert_eq!(gap.step_value(&json!(2), 1), Some(json!(0)));
+    assert_eq!(gap.step_value(&json!(0), -1), Some(json!(2)));
+    assert_eq!(gap.format_value(&json!(1)), "DOTS (...)");
+}
+
+#[test]
+fn numeric_steps_match_previous_options_menu() {
+    let fps = setting_def("framerate").unwrap();
+    assert_eq!(fps.step_value(&json!(60), 1), Some(json!(65)));
+    assert_eq!(fps.step_value(&json!(30), -1), Some(json!(30)));
+    assert_eq!(fps.step_value(&json!(500), 1), Some(json!(500)));
+    let opacity = setting_def("strumlineBackgroundOpacity").unwrap();
+    assert_eq!(opacity.step_value(&json!(95), 1), Some(json!(100)));
+    assert_eq!(opacity.format_value(&json!(40)), "40%");
+    let offset = setting_def("globalOffset").unwrap();
+    assert_eq!(offset.step_value(&json!(-500), -1), Some(json!(-500)));
+    assert_eq!(offset.format_value(&json!(-15)), "-15 ms");
+    let haptics = setting_def("hapticsIntensityMultiplier").unwrap();
+    assert_eq!(haptics.step_value(&json!(1.0), 1), Some(json!(1.1)));
+    assert_eq!(haptics.step_value(&json!(0.1), -1), Some(json!(0.1)));
+    assert_eq!(haptics.format_value(&json!(1.0)), "1.0x");
+    let shaders = setting_def("noShaders").unwrap();
+    assert_eq!(shaders.format_value(&json!(false)), "ON");
+    assert_eq!(shaders.format_value(&json!(true)), "OFF");
+    assert_eq!(shaders.step_value(&json!(false), -1), Some(json!(true)));
+    assert_eq!(
+        setting_def("noteKeybinds")
+            .unwrap()
+            .step_value(&json!([]), 1),
+        None
+    );
+
+    let prefs = UserPreferences::in_memory();
+    assert_eq!(prefs.step_saved("framerate", 1), Ok(json!(65)));
+    assert_eq!(prefs.snapshot().framerate, 65);
+    assert!(prefs.step_saved("noteKeybinds", 1).is_err());
+    assert!(prefs.step_saved("nope", 1).is_err());
+}
+
+#[test]
+fn aliases_still_resolve() {
+    let cases = [
+        ("fps", "framerate"),
+        ("unlock_fps", "unlockedFramerate"),
+        ("vsync", "vsyncMode"),
+        ("naughtiness", "naughtyness"),
+        ("flashing", "flashingLights"),
+        ("camera_zooms", "zoomCamera"),
+        ("lyrics", "subtitles"),
+        ("debug_display", "debugDisplay"),
+        ("debug_display_bg_opacity", "debugDisplayBGOpacity"),
+        ("haptics", "hapticsMode"),
+        ("haptics_intensity", "hapticsIntensityMultiplier"),
+        ("pause on unfocus", "autoPause"),
+        ("launch-in-fullscreen", "autoFullscreen"),
+        ("audio_offset", "globalOffset"),
+        ("audio_visual_offset", "audioVisualOffset"),
+        ("strumline_bg_opacity", "strumlineBackgroundOpacity"),
+        ("discord_rpc", "enabledDiscordRPC"),
+        ("screenshot.shouldHideMouse", "shouldHideMouse"),
+        ("hide_mouse", "shouldHideMouse"),
+        ("screenshot.fancyPreview", "fancyPreview"),
+        ("screenshot.previewOnSave", "previewOnSave"),
+        ("ghost_tapping", "ghostTap"),
+        ("osu_lazer_scoring", "lazerScoring"),
+        ("lazer", "lazerScoring"),
+        ("no_shaders", "noShaders"),
+        ("texture_compression", "textureQuality"),
+        ("texture_quality", "textureQuality"),
+        ("lyrics_style", "subtitleTemplate"),
+        ("lyrics_fill", "subtitleHighlight"),
+        ("lyrics_gap", "subtitleIdlePreset"),
+        ("score_info", "scoreHudMode"),
+        ("score_display", "scoreHudMode"),
+        ("keybinds", "noteKeybinds"),
+        ("controls", "noteKeybinds"),
+        ("  FRAMERATE  ", "framerate"),
+    ];
+    for (alias, canon) in cases {
+        assert_eq!(canonical_core_key(alias), Some(canon), "alias {alias}");
+    }
+    for key in CORE_PREFERENCE_KEYS {
+        assert_eq!(canonical_core_key(key), Some(*key));
+    }
+    for bad in ["", "   ", "_", "unknown", "screenshot"] {
+        assert_eq!(canonical_core_key(bad), None, "{bad:?}");
+    }
+    // Aliases are stored normalized and never collide across settings.
+    let mut seen = BTreeSet::new();
+    for def in all_defs() {
+        assert!(seen.insert(normalize_key(def.key)), "{}", def.key);
+        for alias in def.aliases {
+            assert_eq!(normalize_key(alias), *alias, "alias {alias} not normalized");
+            assert!(seen.insert((*alias).to_string()), "alias {alias} collides");
+        }
+    }
+}
+
+#[test]
+fn texture_quality_parses_steps_and_lives_under_performance() {
+    assert_eq!(
+        TextureQuality::parse("compressed"),
+        Some(TextureQuality::Compressed)
+    );
+    assert_eq!(TextureQuality::parse(" LOW "), Some(TextureQuality::Low));
+    assert_eq!(TextureQuality::parse("high"), Some(TextureQuality::High));
+    assert_eq!(TextureQuality::parse("ultra"), None);
+    assert_eq!(TextureQuality::High.next(), TextureQuality::Compressed);
+    assert_eq!(TextureQuality::Low.next(), TextureQuality::High);
+    assert_eq!(TextureQuality::High.prev(), TextureQuality::Low);
+
+    let def = setting_def("textureQuality").unwrap();
+    assert_eq!(def.category, SettingCategory::Performance);
+    assert_eq!(def.apply, SettingApply::NextLoad);
+    assert_eq!(def.default_value(), json!("High"));
+    let mut cur = def.default_value();
+    let mut visited = Vec::new();
+    for _ in 0..3 {
+        cur = def.step_value(&cur, 1).unwrap();
+        visited.push(cur.clone());
+    }
+    assert_eq!(
+        visited,
+        vec![json!("Compressed"), json!("Low"), json!("High")]
+    );
+
+    let prefs = UserPreferences::in_memory();
+    assert_eq!(prefs.step_saved("textureQuality", -1), Ok(json!("Low")));
+    assert_eq!(prefs.snapshot().texture_quality, TextureQuality::Low);
+    assert_eq!(
+        prefs.set_override("texture_quality", json!("bc")),
+        Ok(json!("Compressed"))
+    );
+    assert!(
+        prefs
+            .set_override("textureQuality", json!("ultra"))
+            .is_err()
+    );
+}
+
+#[test]
+fn options_screen_model_lists_every_setting() {
+    let prefs = UserPreferences::in_memory();
+    prefs.register_mod_pref(ModPrefDef {
+        mod_id: "cool-mod".to_string(),
+        key: "speed".to_string(),
+        label: "Speed".to_string(),
+        description: String::new(),
+        kind: ModPrefKind::Bool,
+        default_value: json!(false),
+    });
+    let items = build_options_items(&AppScene::default(), Some(&prefs));
+
+    for key in CORE_PREFERENCE_KEYS {
+        let present = if *key == "noteKeybinds" {
+            (0..4).all(|lane| {
+                items
+                    .iter()
+                    .any(|i| i.action == OptionsAction::KeybindLane(lane))
+            })
+        } else {
+            items
+                .iter()
+                .any(|i| i.action == OptionsAction::Setting(key))
+        };
+        assert!(present, "{key} missing from the Options screen");
+    }
+    for action in [
+        OptionsAction::ResetKeybinds,
+        OptionsAction::SessionBotplay,
+        OptionsAction::SessionPractice,
+        OptionsAction::ModPref {
+            mod_id: "cool-mod".into(),
+            key: "speed".into(),
+        },
+    ] {
+        assert!(items.iter().any(|i| i.action == action), "{action:?}");
+    }
+
+    // Rows are grouped: each category appears as one contiguous block, in ALL order.
+    let mut order: Vec<SettingCategory> = Vec::new();
+    for item in &items {
+        if order.last() != Some(&item.category) {
+            assert!(!order.contains(&item.category), "{:?} split", item.category);
+            order.push(item.category);
+        }
+    }
+    let expected: Vec<_> = SettingCategory::ALL
+        .into_iter()
+        .filter(|c| order.contains(c))
+        .collect();
+    assert_eq!(order, expected);
+    assert_eq!(order.last(), Some(&SettingCategory::Mods));
+
+    // Values render from the registry; session overrides keep the " *" marker.
+    let shaders = items
+        .iter()
+        .find(|i| i.action == OptionsAction::Setting("noShaders"))
+        .unwrap();
+    assert_eq!(
+        (shaders.label.as_str(), shaders.value.as_str()),
+        ("Shaders", "ON")
+    );
+    prefs.set_override("fps", json!(120)).unwrap();
+    let items = build_options_items(&AppScene::default(), Some(&prefs));
+    let fps = items
+        .iter()
+        .find(|i| i.action == OptionsAction::Setting("framerate"))
+        .unwrap();
+    assert_eq!(fps.value, "120 *");
+    let tq = items
+        .iter()
+        .find(|i| i.action == OptionsAction::Setting("textureQuality"))
+        .unwrap();
+    assert_eq!(tq.category, SettingCategory::Performance);
+    assert_eq!(tq.value, "High");
+    assert!(tq.description.contains("4x less video memory"));
+}
+
+#[test]
+fn options_model_without_preferences_still_lists_session_rows() {
+    let items = build_options_items(&AppScene::default(), None);
+    assert!(
+        items
+            .iter()
+            .any(|i| i.action == OptionsAction::SessionBotplay)
+    );
+    assert!(
+        items
+            .iter()
+            .all(|i| !matches!(i.action, OptionsAction::ModPref { .. }))
+    );
+}

@@ -1,0 +1,192 @@
+{
+  "songName": "Guns",
+  "base": {
+    "stage": "tankmanBattlefield",
+    "scrollSpeed": 1,
+    "lanes": 4,
+    "characters": {
+      "players": [
+        "bf"
+      ],
+      "opponents": [
+        "tankman"
+      ],
+      "spectator": [
+        "gf-tankmen"
+      ]
+    },
+    "credits": [
+      "Artist: Kawai Sprite",
+      "Charter: MtH"
+    ],
+    "skins": {
+      "hud": "funkin",
+      "ui": "funkin"
+    },
+    "audio": {
+      "bpm": 185,
+      "needsVoices": true,
+      "multiVocal": true,
+      "instrumental": {
+        "inst": {
+          "file": "Inst.ogg",
+          "offset": 0,
+          "vol": 1
+        }
+      },
+      "vocals": {
+        "player": {
+          "file": "Voices-bf.ogg",
+          "offset": 0,
+          "vol": 1
+        },
+        "opponent": {
+          "file": "Voices-tankman.ogg",
+          "offset": 0,
+          "vol": 1
+        }
+      }
+    }
+  },
+  "difficulties": {
+    "easy": {
+      "scrollSpeed": 2
+    },
+    "normal": {
+      "scrollSpeed": 2.5
+    },
+    "hard": {
+      "scrollSpeed": 2.5
+    },
+    "pico-easy": {
+      "scrollSpeed": 2.1,
+      "stage": "tankmanBattlefieldErect",
+      "characters": {
+        "players": [
+          "pico-playable"
+        ],
+        "opponents": [
+          "tankman"
+        ],
+        "spectator": [
+          "nene-tankmen"
+        ]
+      },
+      "credits": [
+        "Artist: tsuyunoshi (ft. Saruky)",
+        "Charter: fabs + Spazkid"
+      ],
+      "audio": {
+        "bpm": 185,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-pico-playable-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-tankman-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "pico-normal": {
+      "scrollSpeed": 2.3,
+      "stage": "tankmanBattlefieldErect",
+      "characters": {
+        "players": [
+          "pico-playable"
+        ],
+        "opponents": [
+          "tankman"
+        ],
+        "spectator": [
+          "nene-tankmen"
+        ]
+      },
+      "credits": [
+        "Artist: tsuyunoshi (ft. Saruky)",
+        "Charter: fabs + Spazkid"
+      ],
+      "audio": {
+        "bpm": 185,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-pico-playable-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-tankman-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "pico-hard": {
+      "scrollSpeed": 2.6,
+      "stage": "tankmanBattlefieldErect",
+      "characters": {
+        "players": [
+          "pico-playable"
+        ],
+        "opponents": [
+          "tankman"
+        ],
+        "spectator": [
+          "nene-tankmen"
+        ]
+      },
+      "credits": [
+        "Artist: tsuyunoshi (ft. Saruky)",
+        "Charter: fabs + Spazkid"
+      ],
+      "audio": {
+        "bpm": 185,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-pico-playable-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-tankman-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    }
+  },
+  "scripts": true
+}

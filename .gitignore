@@ -1,0 +1,108 @@
+# ---------------------------------------------------------------------------
+# Heaven Engine — repository ignores
+# Rust + Bevy + generated media pipeline + vendored codec builds
+# Comments in English (repo language).
+# ---------------------------------------------------------------------------
+
+# --- Rust / Cargo ----------------------------------------------------------
+/target/
+# Stray root-level build output from `cargo build`.
+/heaven
+**/*.rs.bk
+*.pdb
+*.profraw
+*.profdata
+/lcov.info
+/coverage/
+/flamegraph.svg
+perf.data*
+# Cargo.lock is committed on purpose (binary project, reproducible builds).
+
+# --- Build, packaging and generated media ---------------------------------
+# Everything here is produced by `heaven pack` / `cargo xtask pack`.
+# Never commit it: it is 1.3 GB of derived data.
+/assets-raw/
+/assets-dist/
+/assets.pak
+/assets-*.pak
+/mods.tar.gz
+/media-ab-test/
+/dist/
+/release/
+/build/
+/export/
+*.zip
+!tests/fixtures/**/*.zip
+
+# --- Bevy asset caches -----------------------------------------------------
+/imported_assets/
+/.bevy/
+/cache/
+
+# --- Mods (keep the folder, ignore local content) --------------------------
+/mods/*
+!/mods/.gitkeep
+
+# --- Vendored native code: build products only, sources are committed ------
+/vendor/mruby/build/
+/vendor/mruby/bin/
+/vendor/mruby/**/*.o
+/vendor/mruby/**/*.a
+/vendor/libopus/build/
+/vendor/dav1d/build/
+/vendor/rav1d/target/
+/third_party/build/
+
+# --- Local runtime data (saves, settings, logs) ---------------------------
+/userdata/
+/saves/
+settings.json
+*.log
+crash.log
+heaven.log
+
+# --- Node / package manager caches ------------------------------------------
+/node_modules/
+**/node_modules/
+package-lock.json
+bun.lock
+bun.lockb
+package.json
+
+# --- Python helpers (asset audits, one-off scripts) ------------------------
+.venv/
+__pycache__/
+*.pyc
+
+# --- Editors ---------------------------------------------------------------
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+*.swp
+*~
+
+# --- Local tools and launchers ---------------------------------------------
+tools/
+/bin/
+
+# --- Test suites, fixtures, probes and verification outputs ----------------
+# Unit tests (tests/unit) are versioned: src/main.rs includes them under cfg(test).
+# Fixtures derived from the original game stay local.
+tests/*
+!tests/unit/
+tests/fixtures/
+*.test.log
+verify.json
+
+# --- OS -------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Local overrides / secrets --------------------------------------------
+.env
+.env.local
+*.local.toml

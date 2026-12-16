@@ -1,0 +1,270 @@
+{
+  "songName": "Spookeez",
+  "base": {
+    "stage": "spookyMansion",
+    "scrollSpeed": 1,
+    "lanes": 4,
+    "characters": {
+      "players": [
+        "bf"
+      ],
+      "opponents": [
+        "spooky"
+      ],
+      "spectator": [
+        "gf"
+      ]
+    },
+    "credits": [
+      "Artist: Kawai Sprite",
+      "Charter: ninjamuffin99 + MtH + Spazkid"
+    ],
+    "skins": {
+      "hud": "funkin",
+      "ui": "funkin"
+    },
+    "audio": {
+      "bpm": 150,
+      "needsVoices": true,
+      "multiVocal": true,
+      "instrumental": {
+        "inst": {
+          "file": "Inst.ogg",
+          "offset": 0,
+          "vol": 1
+        }
+      },
+      "vocals": {
+        "player": {
+          "file": "Voices-bf.ogg",
+          "offset": 0,
+          "vol": 1
+        },
+        "opponent": {
+          "file": "Voices-spooky.ogg",
+          "offset": 0,
+          "vol": 1
+        }
+      }
+    }
+  },
+  "difficulties": {
+    "easy": {
+      "scrollSpeed": 1.6
+    },
+    "normal": {
+      "scrollSpeed": 1.8
+    },
+    "hard": {
+      "scrollSpeed": 2.4
+    },
+    "erect": {
+      "scrollSpeed": 2.4,
+      "stage": "spookyMansionErect",
+      "characters": {
+        "players": [
+          "bf-dark"
+        ],
+        "opponents": [
+          "spooky-dark"
+        ],
+        "spectator": [
+          "gf-dark"
+        ]
+      },
+      "audio": {
+        "bpm": 166,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-bf-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-spooky-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "nightmare": {
+      "scrollSpeed": 2.7,
+      "stage": "spookyMansionErect",
+      "characters": {
+        "players": [
+          "bf-dark"
+        ],
+        "opponents": [
+          "spooky-dark"
+        ],
+        "spectator": [
+          "gf-dark"
+        ]
+      },
+      "audio": {
+        "bpm": 166,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-bf-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-spooky-erect.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "pico-easy": {
+      "scrollSpeed": 2.3,
+      "stage": "spookyMansionErect",
+      "characters": {
+        "players": [
+          "pico-dark"
+        ],
+        "opponents": [
+          "spooky-dark"
+        ],
+        "spectator": [
+          "nene-dark"
+        ]
+      },
+      "credits": [
+        "Artist: six impala (feat. Saster)",
+        "Charter: fabs + Spazkid"
+      ],
+      "audio": {
+        "bpm": 150,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-pico-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-spooky-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "pico-normal": {
+      "scrollSpeed": 2.4,
+      "stage": "spookyMansionErect",
+      "characters": {
+        "players": [
+          "pico-dark"
+        ],
+        "opponents": [
+          "spooky-dark"
+        ],
+        "spectator": [
+          "nene-dark"
+        ]
+      },
+      "credits": [
+        "Artist: six impala (feat. Saster)",
+        "Charter: fabs + Spazkid"
+      ],
+      "audio": {
+        "bpm": 150,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-pico-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-spooky-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    },
+    "pico-hard": {
+      "scrollSpeed": 2.6,
+      "stage": "spookyMansionErect",
+      "characters": {
+        "players": [
+          "pico-dark"
+        ],
+        "opponents": [
+          "spooky-dark"
+        ],
+        "spectator": [
+          "nene-dark"
+        ]
+      },
+      "credits": [
+        "Artist: six impala (feat. Saster)",
+        "Charter: fabs + Spazkid"
+      ],
+      "audio": {
+        "bpm": 150,
+        "needsVoices": true,
+        "multiVocal": true,
+        "instrumental": {
+          "inst": {
+            "file": "Inst-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        },
+        "vocals": {
+          "player": {
+            "file": "Voices-pico-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          },
+          "opponent": {
+            "file": "Voices-spooky-pico.ogg",
+            "offset": 0,
+            "vol": 1
+          }
+        }
+      }
+    }
+  },
+  "scripts": true
+}
