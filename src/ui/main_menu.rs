@@ -511,7 +511,7 @@ fn spawn_main_menu_root(
                 -SCREEN_WIDTH * 0.5 + 12.0,
             )
         };
-        commands.spawn((
+        let mut watermark = commands.spawn((
             Text2d::new(""),
             TextFont {
                 font: font_h.clone().into(),
@@ -530,6 +530,9 @@ fn spawn_main_menu_root(
             MainMenuEntity,
             MainMenuWatermark { right },
         ));
+        if !right {
+            spawn_build_watermark(&mut watermark, &font_h);
+        }
     }
 
     // Subscreen overlay (hidden on Root)
@@ -1288,6 +1291,47 @@ pub fn tick_main_menu_system(
             }
         }
     }
+}
+
+/// Version label (yellow) after the engine name and, on prototype builds, the notice (blue) on
+/// the lines below, as spans of the left watermark. Scripts replace only the engine name, so the
+/// build information stays. See `crate::build_info`.
+fn spawn_build_watermark(watermark: &mut EntityCommands, font: &Handle<Font>) {
+    use crate::build_info::{BUILD_DATE, RELEASE_CHANNEL, watermark_notice, watermark_version};
+
+    const VERSION_COLOR: Color = Color::srgb(1.0, 0.9, 0.2);
+    const NOTICE_COLOR: Color = Color::srgb(0.45, 0.75, 1.0);
+    // Wraps the notice before it reaches a script's right-hand watermark.
+    const MAX_WIDTH: f32 = SCREEN_WIDTH * 0.72;
+
+    let span_font = |size: f32| TextFont {
+        font: font.clone().into(),
+        font_size: FontSize::Px(size),
+        ..default()
+    };
+    // The black outline keeps the yellow and blue readable on any menu background (the default
+    // one is yellow); `TextOutline` mirrors the spans onto its copies.
+    watermark.insert((
+        bevy::text::TextBounds::new_horizontal(MAX_WIDTH),
+        crate::ui::text_outline::TextOutline::black(1.5),
+    ));
+    watermark.with_children(|spans| {
+        spans.spawn((
+            TextSpan::new(format!(
+                " {}",
+                watermark_version(RELEASE_CHANNEL, BUILD_DATE)
+            )),
+            span_font(16.0),
+            TextColor(VERSION_COLOR),
+        ));
+        if let Some(notice) = watermark_notice(RELEASE_CHANNEL) {
+            spans.spawn((
+                TextSpan::new(format!("\n{notice}")),
+                span_font(14.0),
+                TextColor(NOTICE_COLOR),
+            ));
+        }
+    });
 }
 
 /// Applies script changes (`set_watermark_text`, `set_menu_bg`, `set_menu_flash_bg`) to the

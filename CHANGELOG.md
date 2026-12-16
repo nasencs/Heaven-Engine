@@ -8,6 +8,13 @@ History before this file exists only in `git log`.
 ## [Unreleased]
 
 ### Added
+- Build version in the main menu watermark: after the engine name, `(Prototype <build date>,
+  everything is subject to change!)` in yellow, and below it a blue notice that the build is a
+  working prototype. `build.rs` records the UTC build date at compile time (override with
+  `HEAVEN_BUILD_DATE` or `SOURCE_DATE_EPOCH`); `src/build_info.rs` holds the release channel,
+  and setting it to `Stable` removes the prototype texts. The texts are spans of the watermark,
+  so they stay when a script replaces the engine name; the watermark has a black outline so the
+  yellow and blue stay readable on the (yellow) menu background.
 - Ogg Opus playback (`.opus`, or Opus inside `.ogg`/`.oga`): the codec is detected from the
   file's content, so songs, stems, sound effects, looping music and script sounds can be Opus.
   Decoded with `opus-pure` 0.2.6 (BSD-3-Clause, pure Rust, no dependencies; about 4 s to
@@ -116,6 +123,9 @@ History before this file exists only in `git log`.
   scenarios are `#[ignore]`d.
 
 ### Fixed
+- Tests: the `play_plugin` leak tests also wait for one-shot sounds (`PlaybackMode::Despawn` /
+  `Remove`) to end before reading counts. A menu sound was still playing when counts were read
+  (2 or 4 extra entities and 1 audio source on CI, where the timing differs from a local run).
 - Tests: when a `play_plugin` leak test fails, its message lists which kinds of entity
   appeared or disappeared (by `Name`, a few known components and component count), so a CI
   failure says what leaked.
@@ -209,6 +219,8 @@ History before this file exists only in `git log`.
   chart and could re-emit already spawned notes because `next_note_index` was not adjusted.
 
 ### Changed
+- `TextOutline` also outlines the coloured parts of a text (`TextSpan` children, mirrored as
+  spans of every outline copy and kept in sync) and follows its `TextBounds` wrap width.
 - Engine code is now licensed under GPL-3.0-or-later instead of MIT OR Apache-2.0
   (`Cargo.toml`, new `LICENSE`, README and GOAL). Game assets keep their original licences.
 - Audio plays through miniaudio instead of Bevy's audio (rodio + cpal): `core::audio::backend`

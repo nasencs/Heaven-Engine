@@ -52,6 +52,15 @@ explicitly. Unknown flags are ignored.
 | `VK_LOADER_DRIVERS_DISABLE` | auto on Linux | Standard Vulkan loader variable. On Linux, when no `VK_*` driver variable is set and a GPU driver is detected, the engine sets `lvp_icd*,radeon_icd*` (keeping `radeon_icd*` on AMD GPUs) to avoid mapping unused `libLLVM`. Set e.g. `VK_LOADER_DRIVERS_DISABLE=` to opt out. |
 | `HEAVEN_COMPOSER_BIN` | | Path to the external chart editor executable, used by the QuickPanel launcher. |
 
+## Build-time environment variables
+
+Read by `build.rs` when the engine is compiled, not when it runs.
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `HEAVEN_BUILD_DATE` | the UTC date of the build | Build date shown in the main menu watermark (`Prototype <date>`), used as is. |
+| `SOURCE_DATE_EPOCH` | | Standard reproducible-build timestamp (seconds since the Unix epoch); its UTC day is the build date when `HEAVEN_BUILD_DATE` is not set. |
+
 ## Examples
 
 ```sh

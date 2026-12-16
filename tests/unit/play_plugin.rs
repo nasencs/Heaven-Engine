@@ -262,6 +262,12 @@ fn entity_kinds(app: &mut App) -> EntityKinds {
         };
         let probes = [
             ("Observer", entity_ref.contains::<Observer>()),
+            ("AudioPlayer", entity_ref.contains::<AudioPlayer>()),
+            (
+                "PlaybackSettings",
+                entity_ref.contains::<PlaybackSettings>(),
+            ),
+            ("AudioSink", entity_ref.contains::<AudioSink>()),
             ("SystemIdMarker", entity_ref.contains::<SystemIdMarker>()),
             ("Camera", entity_ref.contains::<Camera>()),
             ("Sprite", entity_ref.contains::<Sprite>()),
@@ -314,17 +320,19 @@ fn kinds_diff(base: &EntityKinds, now: &EntityKinds) -> String {
     }
 }
 
-/// Runs frames until the counts stay unchanged for `STABLE` of wall time, then returns them.
-/// Texture loads (BC3 / `screen_to_alpha` encodes) and asset drops finish on background threads;
-/// on a slow CI runner they can land after a fixed number of frames, so comparing counts read
-/// mid-load reports a leak that is not one. A real leak still differs once everything settled.
+/// Runs frames until no one-shot sound is alive and the counts stay unchanged for `STABLE` of
+/// wall time, then returns them. Texture loads and asset drops finish on background threads, and
+/// a one-shot sound (`PlaybackMode::Despawn` / `Remove`, e.g. a menu confirm) keeps its entity and
+/// audio source until it ends in real time: on a slow CI runner either can still be in flight
+/// after a fixed number of frames, so counts read then report a leak that is not one. A real
+/// leak still differs once everything settled.
 fn settled_counts(app: &mut App) -> AssetCounts {
     const STABLE: std::time::Duration = std::time::Duration::from_millis(300);
     const LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
     let start = std::time::Instant::now();
     let mut last = AssetCounts::read(app);
     let mut since = std::time::Instant::now();
-    while since.elapsed() < STABLE && start.elapsed() < LIMIT {
+    while (since.elapsed() < STABLE || one_shot_sounds(app) > 0) && start.elapsed() < LIMIT {
         app.update();
         std::thread::sleep(std::time::Duration::from_millis(2));
         let now = AssetCounts::read(app);
@@ -334,6 +342,17 @@ fn settled_counts(app: &mut App) -> AssetCounts {
         }
     }
     last
+}
+
+/// Sounds that end by despawning their entity or stripping its audio components.
+fn one_shot_sounds(app: &mut App) -> usize {
+    use crate::core::audio::backend::PlaybackMode;
+    let world = app.world_mut();
+    world
+        .query::<&PlaybackSettings>()
+        .iter(world)
+        .filter(|s| matches!(s.mode, PlaybackMode::Despawn | PlaybackMode::Remove))
+        .count()
 }
 
 /// Runs frames until `done` holds, giving the asset loader threads time between frames.

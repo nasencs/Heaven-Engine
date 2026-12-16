@@ -5,6 +5,7 @@ mod atlas_composite;
 mod atlas_mask;
 mod audio_backend;
 mod audio_streaming;
+mod build_info;
 mod camera_events;
 mod camera_hud;
 mod character_behavior;

@@ -3,6 +3,7 @@
 // allow them). Every other Clippy lint stays at `-D warnings`.
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 
+mod build_info;
 mod cli;
 mod core;
 mod crash_handler;
