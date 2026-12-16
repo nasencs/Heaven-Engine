@@ -62,6 +62,54 @@ fn bc3_decode(data: &[u8], w: u32, h: u32) -> Vec<u8> {
     out
 }
 
+fn texture_test_app() -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin {
+            file_path: assets_dir().to_string_lossy().into_owned(),
+            ..default()
+        },
+        ImagePlugin::default(),
+    ));
+    app.register_asset_loader(bevy::image::ImageLoader::new(CompressedImageFormats::NONE));
+    app
+}
+
+/// The processed-texture share map is process-wide, but asset ids belong to one `AssetServer`.
+/// Two apps (parallel unit tests) loading the same path must each get their own texture: a
+/// handle from the other app never shows up in this app's `Assets<Image>`.
+#[test]
+fn processed_texture_is_not_shared_across_apps() {
+    let screen_opts = TextureLoad {
+        screen_to_alpha: true,
+        ..TextureLoad::atlas(false)
+    };
+    let mut first = texture_test_app();
+    let mut second = texture_test_app();
+    let first_server = first.world().resource::<AssetServer>().clone();
+    let second_server = second.world().resource::<AssetServer>().clone();
+    let first_handle = load_texture(&first_server, ODD_PNG, screen_opts);
+    let second_handle = load_texture(&second_server, ODD_PNG, screen_opts);
+
+    let loaded = |app: &App, handle: &Handle<Image>| {
+        app.world().resource::<Assets<Image>>().contains(handle)
+    };
+    for _ in 0..2000 {
+        first.update();
+        second.update();
+        if loaded(&first, &first_handle) && loaded(&second, &second_handle) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(loaded(&first, &first_handle), "first app texture loads");
+    assert!(
+        loaded(&second, &second_handle),
+        "second app must not receive the first app's handle"
+    );
+}
+
 #[test]
 fn helper_loads_gpu_only_with_load_time_sampler() {
     let mut app = App::new();

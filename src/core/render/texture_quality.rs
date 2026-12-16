@@ -34,7 +34,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use bevy::asset::{AssetPath, RenderAssetUsages, StrongHandle, UntypedAssetId};
+use bevy::asset::{AssetPath, RenderAssetUsages, StrongHandle};
 use bevy::image::{
     CompressedImageFormatSupport, CompressedImageFormats, ImageFilterMode, ImageLoaderSettings,
     ImageSampler, ImageType,
@@ -290,31 +290,12 @@ fn load_with_image_loader(
 type ProcessedKey = (String, TextureLoad, TextureEncoding);
 
 /// Live handles of textures created through `add_async`, so loading the same path twice shares
-/// one GPU texture like `AssetServer::load` does. Holds weak references only.
+/// one GPU texture like `AssetServer::load` does. Holds weak references only. The map is global
+/// but asset ids are per `AssetServer`: `load_processed` only reuses a handle that the calling
+/// server owns (several apps run side by side in the unit tests).
 fn processed_handles() -> &'static Mutex<HashMap<ProcessedKey, Weak<StrongHandle>>> {
     static MAP: OnceLock<Mutex<HashMap<ProcessedKey, Weak<StrongHandle>>>> = OnceLock::new();
     MAP.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn pending_processed() -> &'static Mutex<HashMap<UntypedAssetId, Arc<AtomicBool>>> {
-    static PENDING: OnceLock<Mutex<HashMap<UntypedAssetId, Arc<AtomicBool>>>> = OnceLock::new();
-    PENDING.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-/// Returns `true` while an async processed texture (`BC3` or `screen_to_alpha`) is still being
-/// decoded/encoded in the background, so `PlayPreloadTracker` can wait on it.
-pub(crate) fn is_processed_texture_pending(id: UntypedAssetId) -> bool {
-    let mut pending = pending_processed()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    match pending.get(&id) {
-        Some(flag) if !flag.load(Ordering::Acquire) => true,
-        Some(_) => {
-            pending.remove(&id);
-            false
-        }
-        None => false,
-    }
 }
 
 /// Forgets shared processed handles for `path` so the next load reads the file again (hot
@@ -336,7 +317,9 @@ fn load_processed(
     let mut map = processed_handles()
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    if let Some(strong) = map.get(&key).and_then(Weak::upgrade) {
+    if let Some(strong) = map.get(&key).and_then(Weak::upgrade)
+        && owned_by(asset_server, &strong)
+    {
         return Handle::Strong(strong);
     }
     let server = asset_server.clone();
@@ -344,16 +327,9 @@ fn load_processed(
         .then(default_cache_dir)
         .flatten();
     let job_path = path.clone();
-    let done = Arc::new(AtomicBool::new(false));
-    let done_for_task = Arc::clone(&done);
+    // `add_async` registers the handle with this server as `Loading`, so
+    // `PlayPreloadTracker` waits on it through `AssetServer::get_load_state`.
     let handle = asset_server.add_async(async move {
-        struct DoneGuard(Arc<AtomicBool>);
-        impl Drop for DoneGuard {
-            fn drop(&mut self) {
-                self.0.store(true, Ordering::Release);
-            }
-        }
-        let _guard = DoneGuard(done_for_task);
         let bytes = read_asset_bytes(&server, &job_path).await?;
         let job = move || {
             let started = std::time::Instant::now();
@@ -377,15 +353,6 @@ fn load_processed(
             None => job(),
         }
     });
-    if !done.load(Ordering::Acquire) {
-        let mut pending = pending_processed()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        pending.retain(|_, flag| !flag.load(Ordering::Acquire));
-        if !done.load(Ordering::Acquire) {
-            pending.insert(handle.id().untyped(), done);
-        }
-    }
     if let Handle::Strong(strong) = &handle {
         if map.len() > 256 {
             map.retain(|_, weak| weak.strong_count() > 0);
@@ -393,6 +360,16 @@ fn load_processed(
         map.insert(key, Arc::downgrade(strong));
     }
     handle
+}
+
+/// `true` when `strong` is the live handle `asset_server` holds for its id, i.e. it was created
+/// by this server and not by another app's server that happens to use the same asset index.
+fn owned_by(asset_server: &AssetServer, strong: &Arc<StrongHandle>) -> bool {
+    let id = Handle::<Image>::Strong(Arc::clone(strong)).id();
+    matches!(
+        asset_server.get_id_handle(id),
+        Some(Handle::Strong(own)) if Arc::ptr_eq(&own, strong)
+    )
 }
 
 fn default_cache_dir() -> Option<PathBuf> {

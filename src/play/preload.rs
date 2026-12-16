@@ -53,12 +53,8 @@ impl PlayPreloadTracker {
     pub fn register_handle(&mut self, handle: impl Into<UntypedHandle>) {
         let untyped = handle.into();
         let id = untyped.id();
-        if untyped.path().is_none()
-            && !crate::core::render::texture_quality::is_processed_texture_pending(id)
-        {
-            // In-memory/UUID handles (e.g. `Assets::add` baked textures) are already loaded and not tracked by `AssetServer`.
-            return;
-        }
+        // In-memory handles (`Assets::add` baked textures) are already loaded; `poll` drops them
+        // once it can ask the `AssetServer`, which only tracks path and `add_async` handles.
         if self.seen_ids.insert(id) {
             self.handles.push(untyped);
             self.progress.total_assets = self.handles.len();
@@ -150,15 +146,11 @@ impl PlayPreloadTracker {
     /// Evaluates current Bevy asset load states alongside audio mix readiness without panicking
     /// on missing optional assets (`Failed` resolves the barrier cleanly so playback is not hung).
     pub fn poll(&mut self, asset_server: &AssetServer, audio_ready: bool) -> PreloadProgress {
+        self.handles
+            .retain(|handle| handle.path().is_some() || asset_server.is_managed(handle.id()));
         let mut loaded = 0usize;
         for handle in &self.handles {
             let id = handle.id();
-            if handle.path().is_none() {
-                if !crate::core::render::texture_quality::is_processed_texture_pending(id) {
-                    loaded += 1;
-                }
-                continue;
-            }
             if asset_server.is_loaded_with_dependencies(id)
                 || matches!(
                     asset_server.get_load_state(id),

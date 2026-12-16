@@ -116,6 +116,12 @@ History before this file exists only in `git log`.
   scenarios are `#[ignore]`d.
 
 ### Fixed
+- Processed textures (BC3 / `screen_to_alpha`, loaded through `add_async`) no longer mix up
+  state between Bevy apps: the shared-handle cache only reuses a handle owned by the calling
+  `AssetServer`, and `PlayPreloadTracker` asks that server whether a path-less handle is still
+  loading instead of a process-wide map keyed by asset id (ids are per app, so they collided).
+  This made `in_memory_handles_do_not_stall_preload_barrier` and the play/menu leak tests fail
+  intermittently in CI, where parallel tests encode textures without a warm cache.
 - Pico Mix and Erect cutscenes (`stress-pico`, `eggnog-erect`) now play from Freeplay: those
   variations are only reachable there, and the original scripts do not check Story Mode. The
   Story Mode rule still applies to the default variations.

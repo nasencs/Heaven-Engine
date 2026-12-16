@@ -30,6 +30,35 @@ fn in_memory_handles_do_not_stall_preload_barrier() {
     assert!(prog.is_complete());
 }
 
+/// `add_async` textures (BC3 / `screen_to_alpha`) have no path; the barrier must still wait for
+/// them, using this app's `AssetServer` and no process-wide state shared with other apps.
+#[test]
+fn add_async_handles_hold_the_preload_barrier_until_loaded() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Image>();
+    let server = app.world().resource::<AssetServer>().clone();
+    let never: Handle<Image> =
+        server.add_async(std::future::pending::<Result<Image, std::io::Error>>());
+    let ready: Handle<Image> =
+        server.add_async(async { Ok::<_, std::io::Error>(Image::default()) });
+
+    let mut tracker = PlayPreloadTracker::default();
+    tracker.register_handle(never);
+    tracker.register_handle(ready.clone());
+    for _ in 0..200 {
+        app.update();
+        if app.world().resource::<Assets<Image>>().contains(&ready) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let prog = tracker.poll(&server, true);
+    assert_eq!(prog.total_assets, 2);
+    assert_eq!(prog.loaded_assets, 1);
+    assert!(!prog.is_complete());
+}
+
 /// A song stem whose file is missing fails to load and never reaches `Assets<AudioSource>`.
 /// The mix must drop it instead of waiting for it, or PlayState never leaves the loading screen.
 #[test]
