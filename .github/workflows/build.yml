@@ -43,13 +43,24 @@ jobs:
             artifact: heaven-linux
 
     steps:
-      - name: Checkout repository
+      # Release builds are packaged with the game's assets, so they need the full tree.
+      - name: Checkout repository (sources only)
+        if: ${{ inputs.profile != 'release' }}
         uses: actions/checkout@v4
         with:
           sparse-checkout: |
             src
             crates
             .github
+
+      - name: Checkout repository (full, for the release package)
+        if: ${{ inputs.profile == 'release' }}
+        uses: actions/checkout@v4
+
+      # One UTC date for the binary's watermark (`build.rs`) and the package name.
+      - name: Set build date
+        shell: bash
+        run: echo "HEAVEN_BUILD_DATE=$(date -u +%Y-%m-%d)" >> "$GITHUB_ENV"
 
       - name: Install Linux system dependencies
         if: matrix.platform == 'linux'
@@ -111,8 +122,56 @@ jobs:
           chmod +x "dist/heaven"
 
       - name: Upload ${{ matrix.artifact }} artifact
+        if: ${{ inputs.profile != 'release' }}
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           path: dist/
+          retention-days: 7
+
+      # Same label as the in-game watermark (`src/build_info.rs`): `Prototype-<date>` while
+      # RELEASE_CHANNEL is Prototype, `v<Cargo version>` once it is Stable.
+      - name: Release label
+        if: ${{ inputs.profile == 'release' }}
+        shell: bash
+        run: |
+          if grep -q 'RELEASE_CHANNEL: ReleaseChannel = ReleaseChannel::Prototype' src/build_info.rs; then
+            label="Prototype-${HEAVEN_BUILD_DATE}"
+          else
+            label="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          fi
+          echo "RELEASE_LABEL=$label" >> "$GITHUB_ENV"
+
+      # Release package: HeavenEngine-<label>-<platform>.zip with the executable,
+      # assets/ (week JSON, stage shaders, ...), an empty mods/ folder, LICENSE and README.md,
+      # ready to unzip and run.
+      - name: Package release zip (Linux)
+        if: ${{ inputs.profile == 'release' && matrix.platform == 'linux' }}
+        shell: bash
+        run: |
+          name="HeavenEngine-${RELEASE_LABEL}-linux"
+          mkdir -p "package/$name/mods"
+          cp dist/heaven "package/$name/"
+          cp -r assets LICENSE README.md "package/$name/"
+          (cd package && zip -qr -9 "$name.zip" "$name")
+          echo "PACKAGE=package/$name.zip" >> "$GITHUB_ENV"
+
+      - name: Package release zip (Windows)
+        if: ${{ inputs.profile == 'release' && matrix.platform == 'windows' }}
+        shell: pwsh
+        run: |
+          $name = "HeavenEngine-$env:RELEASE_LABEL-windows"
+          New-Item -ItemType Directory -Force -Path "package/$name/mods" | Out-Null
+          Copy-Item dist/heaven.exe "package/$name/"
+          Copy-Item -Recurse assets, LICENSE, README.md "package/$name/"
+          Compress-Archive -Path "package/$name" -DestinationPath "package/$name.zip" -CompressionLevel Optimal
+          "PACKAGE=package/$name.zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload release package
+        if: ${{ inputs.profile == 'release' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}-release
+          path: ${{ env.PACKAGE }}
+          compression-level: 0
           retention-days: 7

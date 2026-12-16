@@ -95,4 +95,9 @@ The `test` profile is optimized (see `Cargo.toml`), so its numbers are close to 
 - **fmt**: formatting check.
 - **verify** (Linux and Windows): `cargo lint` and `cargo test --locked`.
 
-`.github/workflows/build.yml` builds the downloadable binaries separately.
+`.github/workflows/build.yml` builds the downloadable binaries separately. Run by hand with
+the `release` profile, it checks out the full tree and also uploads a release package per
+platform (`HeavenEngine-<label>-<platform>.zip`: executable, `assets/`, empty `mods/`,
+`LICENSE`, `README.md`). The label follows `RELEASE_CHANNEL` in `src/build_info.rs`
+(`Prototype-<UTC date>` or `v<Cargo version>`), and the same date is passed to `build.rs` as
+`HEAVEN_BUILD_DATE`, so the zip name and the in-game watermark agree.

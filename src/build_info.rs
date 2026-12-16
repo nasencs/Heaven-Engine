@@ -16,6 +16,8 @@ pub(crate) enum ReleaseChannel {
 }
 
 /// The channel of this build. Change it here to declare the engine out of the prototype stage.
+/// `.github/workflows/build.yml` names release packages after this exact line; keep it on one
+/// line.
 pub(crate) const RELEASE_CHANNEL: ReleaseChannel = ReleaseChannel::Prototype;
 
 /// UTC build date, `YYYY-MM-DD`, set by `build.rs`.

@@ -15,6 +15,11 @@ History before this file exists only in `git log`.
   and setting it to `Stable` removes the prototype texts. The texts are spans of the watermark,
   so they stay when a script replaces the engine name; the watermark has a black outline so the
   yellow and blue stay readable on the (yellow) menu background.
+- Release packages: the `Build Heaven Engine` workflow, run with the `release` profile, also
+  uploads `HeavenEngine-<label>-<platform>.zip` for Windows and Linux with the executable,
+  `assets/` (week JSON, stage shaders, ...), an empty `mods/` folder, `LICENSE` and
+  `README.md`. The label is `Prototype-<UTC build date>` until `RELEASE_CHANNEL` is `Stable`,
+  then `v<Cargo version>`; the date matches the watermark's.
 - Ogg Opus playback (`.opus`, or Opus inside `.ogg`/`.oga`): the codec is detected from the
   file's content, so songs, stems, sound effects, looping music and script sounds can be Opus.
   Decoded with `opus-pure` 0.2.6 (BSD-3-Clause, pure Rust, no dependencies; about 4 s to
@@ -123,6 +128,9 @@ History before this file exists only in `git log`.
   scenarios are `#[ignore]`d.
 
 ### Fixed
+- Tests: the `play_plugin` leak tests no longer count resource entities. Bevy 0.20 stores each
+  resource as an entity (`IsResource`), and a resource inserted or removed while loads settle
+  changed the count by 1–2 on CI without any scene entity leaking.
 - Tests: the `play_plugin` leak tests also wait for one-shot sounds (`PlaybackMode::Despawn` /
   `Remove`) to end before reading counts. A menu sound was still playing when counts were read
   (2 or 4 extra entities and 1 audio source on CI, where the timing differs from a local run).

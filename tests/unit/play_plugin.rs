@@ -227,9 +227,13 @@ struct AssetCounts {
 
 impl AssetCounts {
     fn read(app: &mut App) -> Self {
+        // Bevy 0.20 stores resources as entities (`IsResource`); a resource inserted or removed
+        // while loads settle is not a scene entity leak, so only real entities are counted.
         let entities = {
             let w = app.world_mut();
-            w.query::<Entity>().iter(w).count()
+            w.query_filtered::<Entity, Without<bevy::ecs::resource::IsResource>>()
+                .iter(w)
+                .count()
         };
         let w = app.world();
         Self {
@@ -253,7 +257,10 @@ fn entity_kinds(app: &mut App) -> EntityKinds {
     use bevy::ecs::system::SystemIdMarker;
 
     let world = app.world_mut();
-    let entities: Vec<Entity> = world.query::<Entity>().iter(world).collect();
+    let entities: Vec<Entity> = world
+        .query_filtered::<Entity, Without<bevy::ecs::resource::IsResource>>()
+        .iter(world)
+        .collect();
     let world = app.world();
     let mut kinds = EntityKinds::new();
     for entity in entities {
