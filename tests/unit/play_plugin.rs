@@ -95,7 +95,17 @@ fn run_on_audio_thread(body: impl FnOnce() + Send + 'static) {
         .expect("receive result from play_plugin audio test thread")
     {
         Ok(()) => {}
-        Err(payload) => std::panic::resume_unwind(payload),
+        // Panic again on the test's own thread: the worker thread was spawned by whichever test
+        // ran first, so its panic message is captured there (or lost) and `resume_unwind` prints
+        // nothing. Re-panicking with the message shows the failed assertion in this test's output.
+        Err(payload) => {
+            let message = payload
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| payload.downcast_ref::<&str>().copied())
+                .unwrap_or("non-string panic payload");
+            panic!("play_plugin audio test thread panicked: {message}");
+        }
     }
 }
 

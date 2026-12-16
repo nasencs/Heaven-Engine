@@ -54,7 +54,10 @@ jobs:
       - name: Install Linux system dependencies
         if: matrix.platform == 'linux'
         run: |
-          sudo apt-get update
+          # A third-party repository preinstalled on the runner (e.g. packages.microsoft.com)
+          # can be down or unsigned; the Ubuntu archive is enough for these packages, and
+          # apt-get install below still fails if they cannot be found.
+          sudo apt-get update || echo "::warning::apt-get update reported errors; continuing"
           sudo apt-get install -y \
             pkg-config \
             libudev-dev \

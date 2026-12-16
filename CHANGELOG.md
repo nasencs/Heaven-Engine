@@ -116,6 +116,13 @@ History before this file exists only in `git log`.
   scenarios are `#[ignore]`d.
 
 ### Fixed
+- Tests: a failure inside `play_plugin`'s shared audio test thread now shows its assertion
+  message in the failing test's output (`resume_unwind` printed nothing, so CI showed only
+  `FAILED`).
+- CI: the Linux "Install Linux system dependencies" step no longer fails when a third-party
+  apt repository preinstalled on the runner errors (`packages.microsoft.com` answered 403);
+  a failed `apt-get update` is a warning, and `apt-get install` still fails if a package is
+  missing.
 - Processed textures (BC3 / `screen_to_alpha`, loaded through `add_async`) no longer mix up
   state between Bevy apps: the shared-handle cache only reuses a handle owned by the calling
   `AssetServer`, and `PlayPreloadTracker` asks that server whether a path-less handle is still
