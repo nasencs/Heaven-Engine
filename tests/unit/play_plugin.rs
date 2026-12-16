@@ -167,7 +167,7 @@ fn menu_navigation_does_not_leak_entities_or_assets() {
             app.update();
         }
 
-        let mut baseline: Option<AssetCounts> = None;
+        let mut baseline: Option<(AssetCounts, EntityKinds)> = None;
         for cycle in 0..10 {
             app.world_mut().resource_mut::<AppScene>().current = ActiveScene::MainMenu;
             for _ in 0..4 {
@@ -197,12 +197,18 @@ fn menu_navigation_does_not_leak_entities_or_assets() {
             }
 
             let counts = settled_counts(&mut app);
+            let kinds = entity_kinds(&mut app);
             if cycle == 1 {
-                baseline = Some(counts);
+                baseline = Some((counts, kinds));
             } else if cycle > 1
-                && let Some(base) = baseline
+                && let Some((base, base_kinds)) = &baseline
             {
-                assert_eq!(counts, base, "entity/asset leak on menu cycle {cycle}");
+                assert_eq!(
+                    counts,
+                    *base,
+                    "entity/asset leak on menu cycle {cycle}; entity kinds (+new/-gone): {}",
+                    kinds_diff(base_kinds, &kinds)
+                );
             }
         }
     });
@@ -234,6 +240,77 @@ impl AssetCounts {
             synced_songs: w.resource::<Assets<SyncedSongAudio>>().len(),
             pcm_sfx: w.resource::<Assets<PcmSfxAudio>>().len(),
         }
+    }
+}
+
+/// Live entities grouped by `Name` (when present) and a few well-known components, for leak
+/// messages. Bevy is built without its `debug` feature, so component type names are not
+/// available at run time: the probe list stands in for them, plus the component count.
+type EntityKinds = std::collections::BTreeMap<String, usize>;
+
+fn entity_kinds(app: &mut App) -> EntityKinds {
+    use bevy::ecs::observer::Observer;
+    use bevy::ecs::system::SystemIdMarker;
+
+    let world = app.world_mut();
+    let entities: Vec<Entity> = world.query::<Entity>().iter(world).collect();
+    let world = app.world();
+    let mut kinds = EntityKinds::new();
+    for entity in entities {
+        let Ok(entity_ref) = world.get_entity(entity) else {
+            continue;
+        };
+        let probes = [
+            ("Observer", entity_ref.contains::<Observer>()),
+            ("SystemIdMarker", entity_ref.contains::<SystemIdMarker>()),
+            ("Camera", entity_ref.contains::<Camera>()),
+            ("Sprite", entity_ref.contains::<Sprite>()),
+            ("Text2d", entity_ref.contains::<Text2d>()),
+            ("Text", entity_ref.contains::<Text>()),
+            ("Node", entity_ref.contains::<Node>()),
+            ("Mesh2d", entity_ref.contains::<Mesh2d>()),
+            ("Transform", entity_ref.contains::<Transform>()),
+            ("ChildOf", entity_ref.contains::<ChildOf>()),
+            ("Children", entity_ref.contains::<Children>()),
+        ];
+        let found: Vec<&str> = probes
+            .iter()
+            .filter(|(_, has)| *has)
+            .map(|(name, _)| *name)
+            .collect();
+        let components = world
+            .inspect_entity(entity)
+            .map(Iterator::count)
+            .unwrap_or(0);
+        let label = entity_ref
+            .get::<Name>()
+            .map(|n| format!("\"{n}\" "))
+            .unwrap_or_default();
+        let key = format!("{label}[{}] ({components} components)", found.join(", "));
+        *kinds.entry(key).or_default() += 1;
+    }
+    kinds
+}
+
+/// Entity kinds whose count changed between `base` and `now`, as `+n kind` / `-n kind`.
+fn kinds_diff(base: &EntityKinds, now: &EntityKinds) -> String {
+    let mut out = Vec::new();
+    for key in base
+        .keys()
+        .chain(now.keys())
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        let before = base.get(key).copied().unwrap_or(0);
+        let after = now.get(key).copied().unwrap_or(0);
+        if before != after {
+            let delta = after as i64 - before as i64;
+            out.push(format!("{delta:+} {key}"));
+        }
+    }
+    if out.is_empty() {
+        "none".to_string()
+    } else {
+        out.join("; ")
     }
 }
 
@@ -285,7 +362,7 @@ fn play_menu_play_cycles_do_not_leak_entities_or_assets() {
         let (mut app, _) = build_portable_test_app(ActiveScene::MainMenu);
         settle(&mut app, 20);
 
-        let mut baseline: Option<AssetCounts> = None;
+        let mut baseline: Option<(AssetCounts, EntityKinds)> = None;
         for cycle in 0..4 {
             // Menu -> play through the same path as confirming a freeplay entry.
             {
@@ -342,9 +419,15 @@ fn play_menu_play_cycles_do_not_leak_entities_or_assets() {
                 counts.synced_songs, 0,
                 "cycle {cycle}: song mix kept in menu"
             );
-            match baseline {
-                None => baseline = Some(counts),
-                Some(base) => assert_eq!(counts, base, "entity/asset leak on play cycle {cycle}"),
+            let kinds = entity_kinds(&mut app);
+            match &baseline {
+                None => baseline = Some((counts, kinds)),
+                Some((base, base_kinds)) => assert_eq!(
+                    counts,
+                    *base,
+                    "entity/asset leak on play cycle {cycle}; entity kinds (+new/-gone): {}",
+                    kinds_diff(base_kinds, &kinds)
+                ),
             }
         }
     });

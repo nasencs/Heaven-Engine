@@ -116,6 +116,9 @@ History before this file exists only in `git log`.
   scenarios are `#[ignore]`d.
 
 ### Fixed
+- Tests: when a `play_plugin` leak test fails, its message lists which kinds of entity
+  appeared or disappeared (by `Name`, a few known components and component count), so a CI
+  failure says what leaked.
 - Tests: the `play_plugin` leak tests read entity/asset counts only once they stop changing
   (300 ms without a change, at most 15 s). On slow CI runners textures were still loading
   when a fixed number of frames had passed, so the baseline and later cycles saw different
