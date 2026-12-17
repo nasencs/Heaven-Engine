@@ -83,6 +83,10 @@ pub enum ShaderScriptCommand {
         target: String,
         alpha_shit: f32,
     },
+    SetFilter {
+        target: String,
+        filter: super::defs::SpriteFilter,
+    },
     SetBlendMode {
         target: String,
         mode: String,

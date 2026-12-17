@@ -4,7 +4,9 @@ Source of truth: `src/cli.rs` (`LaunchFlags::parse`, `LaunchFlags::print_help`).
 file in the same change whenever a flag is added, renamed or removed.
 
 Without play flags the game opens the title screen. `--song`, `--capture-ms` or
-`--editor-bridge` launch PlayState directly.
+`--editor-bridge` launch PlayState directly. When a song started with `--song` ends, the
+results screen opens and leaving it goes to Freeplay (not with `--loop`, `--capture-ms` or
+`--editor-bridge`).
 
 ## Syntax
 
@@ -17,7 +19,7 @@ explicitly. Unknown flags are ignored.
 | Flag | Aliases | Type | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `--song:<id>` | | string | `blammed` | Song id under `assets/gameplay/songs/<id>/`. |
-| `--difficulty:<diff>` | `--diff` | string | `hard` | Difficulty (`easy`, `normal`, `hard`, `erect`, `nightmare`, …). |
+| `--difficulty:<diff>` | `--diff` | string | `hard` | Difficulty: `easy`, `normal`, `hard`, `erect` or `nightmare`, optionally after a character variation (`pico-hard`). Any other id fails to load. |
 | `--variation:<var>` | | string | `default` | Chart variation. |
 | `--botplay` | `--bot-play`, `--wb` | bool | `false` | Botplay on the player strumline. |
 | `--practice` | | bool | `false` | Practice mode (no game over at zero health). |
@@ -58,8 +60,8 @@ Read by `build.rs` when the engine is compiled, not when it runs.
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `HEAVEN_BUILD_DATE` | the UTC date of the build | Build date shown in the main menu watermark (`Prototype <date>`), used as is. |
-| `SOURCE_DATE_EPOCH` | | Standard reproducible-build timestamp (seconds since the Unix epoch); its UTC day is the build date when `HEAVEN_BUILD_DATE` is not set. |
+| `HEAVEN_BUILD_ID` | UTC date and time of the build | Build id shown in the main menu watermark (`Prototype <id>`), used as is. Generated as `YYYYMMDD.SSSSS`: the date, then the seconds since midnight (`hh*3600 + mm*60 + ss`) in upper-case hexadecimal, e.g. `20261216.0A8C0` for 12:00:00. |
+| `SOURCE_DATE_EPOCH` | | Standard reproducible-build timestamp (seconds since the Unix epoch); the build id is made from it when `HEAVEN_BUILD_ID` is not set. |
 
 ## Examples
 

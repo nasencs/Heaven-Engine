@@ -1,7 +1,7 @@
 use serde::Deserialize;
 
 use super::animate_atlas::{
-    AnimateBitmapFallback, AnimateElement, AnimateLayerType, AnimateTimelineFrame,
+    AnimateBitmapFallback, AnimateElement, AnimateFilters, AnimateLayerType, AnimateTimelineFrame,
     AnimateTimelineLayer,
 };
 
@@ -47,6 +47,7 @@ pub(super) fn convert_layer(raw: LayerRaw) -> AnimateTimelineLayer {
                             last_frame: si.last_frame,
                             loop_mode: si.loop_mode,
                             color,
+                            filters: si.filters.and_then(FiltersRaw::convert),
                         })
                     } else {
                         e.atlas_sprite_instance.map(|asi| AnimateElement {
@@ -58,6 +59,7 @@ pub(super) fn convert_layer(raw: LayerRaw) -> AnimateTimelineLayer {
                             last_frame: -1,
                             loop_mode: "LP".to_string(),
                             color: [1.0; 4],
+                            filters: None,
                         })
                     }
                 })
@@ -313,6 +315,58 @@ pub(super) struct SymbolInstanceRaw {
     pub color: Option<ColorRaw>,
     #[serde(rename = "BM", alias = "bitmap")]
     pub bitmap: Option<AtlasSpriteInstanceRaw>,
+    #[serde(rename = "F", alias = "filters")]
+    pub filters: Option<FiltersRaw>,
+}
+
+/// Filters of a symbol instance. Only the blur and adjust-colour filters are read; others
+/// (glow, drop shadow, …) are ignored.
+#[derive(Deserialize)]
+pub(super) struct FiltersRaw {
+    #[serde(rename = "BLF", alias = "BlurFilter")]
+    blur: Option<BlurFilterRaw>,
+    #[serde(rename = "ACF", alias = "AdjustColorFilter")]
+    adjust: Option<AdjustColorFilterRaw>,
+}
+
+#[derive(Deserialize)]
+struct BlurFilterRaw {
+    #[serde(rename = "BLX", alias = "blurX", default)]
+    x: f32,
+    #[serde(rename = "BLY", alias = "blurY", default)]
+    y: f32,
+    #[serde(rename = "Q", alias = "quality", default = "default_quality")]
+    quality: u8,
+}
+
+fn default_quality() -> u8 {
+    1
+}
+
+#[derive(Deserialize)]
+struct AdjustColorFilterRaw {
+    #[serde(rename = "BRT", alias = "brightness", default)]
+    brightness: f32,
+    #[serde(rename = "CT", alias = "contrast", default)]
+    contrast: f32,
+    #[serde(rename = "SAT", alias = "saturation", default)]
+    saturation: f32,
+    #[serde(rename = "H", alias = "hue", default)]
+    hue: f32,
+}
+
+impl FiltersRaw {
+    fn convert(self) -> Option<AnimateFilters> {
+        let blur = self
+            .blur
+            .filter(|b| b.x > 0.0 || b.y > 0.0)
+            .map(|b| ([b.x.max(0.0), b.y.max(0.0)], b.quality.clamp(1, 3)));
+        let adjust = self
+            .adjust
+            .map(|a| [a.brightness, a.contrast, a.saturation, a.hue])
+            .filter(|a| a.iter().any(|v| *v != 0.0));
+        (blur.is_some() || adjust.is_some()).then_some(AnimateFilters { blur, adjust })
+    }
 }
 
 fn default_last_frame() -> isize {

@@ -3,16 +3,47 @@ use crate::utils::constants::{
     COMBO_POPUP_THRESHOLD, HEALTH_GHOST_MISS_PENALTY, HEALTH_HOLD_BONUS_PER_SECOND,
     HEALTH_HOLD_DROP_PENALTY_MAX, HEALTH_HOLD_DROP_PENALTY_PER_SECOND, HEALTH_MAX, HEALTH_MIN,
     HEALTH_MISS_BONUS, HOLD_DROP_PENALTY_THRESHOLD_MS, KEY_COUNT, LAZER_TAIL_MEH_WINDOW_MS,
-    MS_PER_SEC, SCORE_GHOST_MISS_PENALTY, SCORE_HOLD_BONUS_PER_SECOND,
+    LAZER_TAIL_RELEASE_LENIENCE, MS_PER_SEC, SCORE_GHOST_MISS_PENALTY, SCORE_HOLD_BONUS_PER_SECOND,
     SCORE_HOLD_DROP_PENALTY_PER_SECOND, SUSTAIN_MIN_REMAINING_MS,
 };
 
-use crate::play::hud::judgement::{Judgement, LazerJudgement, judge_lazer_tail, miss_score};
+use crate::play::hud::judgement::{
+    Judgement, JudgementTier, LazerJudgement, judge_custom, judge_lazer_tail, miss_score,
+};
 use crate::play::hud::popups::PopupEvent;
 use crate::play::notes::data::{ActiveHold, NoteDirection, process_note_window};
 use crate::play::notes::strum::{CharNoteSignal, HoldCoverCmd};
 use crate::play::scene::PlayState;
 use crate::play::types::PreciseInputEvent;
+
+/// Judgement of a long-note tail released `tail_diff_ms` from its end. Script windows
+/// (`set_judgements`), when set, decide the tier like they do for heads, with osu!lazer's
+/// release leniency (`None` = outside every window, a miss); osu!lazer's own judgement keeps
+/// score and accuracy.
+pub(crate) fn judge_tail_release(
+    tiers: &[JudgementTier],
+    tail_diff_ms: f64,
+) -> (LazerJudgement, Option<Option<JudgementTier>>) {
+    let lazer = judge_lazer_tail(tail_diff_ms);
+    if tiers.is_empty() {
+        return (lazer, None);
+    }
+    let tier = judge_custom(tiers, tail_diff_ms / LAZER_TAIL_RELEASE_LENIENCE).cloned();
+    let lazer = super::gameplay::lazer_judgement_with_tiers(lazer, Some(&tier));
+    (lazer, Some(tier))
+}
+
+/// How far from a long note's end its release is still judged: the widest script window with
+/// the release leniency when `set_judgements` is in use, else osu!lazer's tail Meh window.
+pub(crate) fn tail_release_window_ms(tiers: &[JudgementTier]) -> f64 {
+    tiers
+        .iter()
+        .map(|t| t.window_ms)
+        .reduce(f64::max)
+        .map_or(LAZER_TAIL_MEH_WINDOW_MS, |w| {
+            w * LAZER_TAIL_RELEASE_LENIENCE
+        })
+}
 
 fn compute_hold_remaining_ms(hold: &ActiveHold, pos_ms: f64) -> f64 {
     if pos_ms > hold.strum_time_ms {
@@ -444,10 +475,13 @@ impl PlayState {
             });
     }
 
+    /// Scores a long-note tail. `tier` is the script judgement of the release (`None` without
+    /// `set_judgements`, and for misses).
     pub(super) fn apply_lazer_tail_result(
         &mut self,
         hold: &ActiveHold,
         judgement: LazerJudgement,
+        tier: Option<JudgementTier>,
         tail_diff_ms: f64,
     ) {
         let prev_combo = self.tallies.combo;
@@ -494,11 +528,25 @@ impl PlayState {
             return;
         }
 
-        let popup_judgement = judgement.to_popup_judgement();
+        let popup_judgement = tier
+            .as_ref()
+            .map_or_else(|| judgement.to_popup_judgement(), |t| t.base);
+        let health = tier
+            .as_ref()
+            .map_or_else(|| judgement.health_change(), |t| t.health_change());
+        let combo_break = tier
+            .as_ref()
+            .map_or_else(|| judgement.is_combo_break(), |t| t.is_combo_break());
+        let splash = tier
+            .as_ref()
+            .map_or_else(|| judgement.spawns_splash(), |t| t.spawns_splash());
         self.tallies.total_notes_hit += 1;
-        let score_delta = self.record_lazer_tally(judgement, judgement.health_change());
+        let score_delta = self.record_lazer_tally_with(judgement, health, combo_break);
+        if let Some(t) = &tier {
+            *self.judgement_counts.entry(t.name.clone()).or_insert(0) += 1;
+        }
         self.player_vocals_volume = 1.0;
-        let does_notesplash = judgement.spawns_splash() && self.player_strumline.show_notesplash;
+        let does_notesplash = splash && self.player_strumline.show_notesplash;
         if does_notesplash {
             self.player_strumline.pending_splashes.push(hold.lane);
         }
@@ -507,16 +555,15 @@ impl PlayState {
             self.pending_popups.push(PopupEvent {
                 judgement: Some(popup_judgement),
                 combo,
-                tier: None,
+                tier: tier.as_ref().map(|t| t.name.clone()),
             });
         }
         let health_delta = self.health - prev_health;
         self.player_strumline
             .pending_char_events
-            .push(CharNoteSignal::Hit {
+            .push(CharNoteSignal::TailHit {
                 direction: hold.lane,
-                note_kind: note_kind.clone(),
-                good_judgement: Some(true),
+                good_judgement: !combo_break,
                 combo: self.tallies.combo,
             });
         self.pending_hooks.push((
@@ -528,7 +575,12 @@ impl PlayState {
                 .with_field("time", hold.end_ms)
                 .with_field("length", 0.0_f64)
                 .with_field("kind", note_kind.unwrap_or_default())
-                .with_field("judgement", popup_judgement.as_str())
+                .with_field(
+                    "judgement",
+                    tier.as_ref()
+                        .map_or(popup_judgement.as_str(), |t| t.name.as_str()),
+                )
+                .with_field("base_judgement", popup_judgement.as_str())
                 .with_field("lazer_judgement", judgement.as_str())
                 .with_field("score", score_delta)
                 .with_field("health_change", health_delta)
@@ -552,7 +604,7 @@ impl PlayState {
         };
         let release_ms = input.song_position_ms - input.latency_ms;
         let tail_diff_ms = release_ms - hold.end_ms;
-        if tail_diff_ms.abs() > LAZER_TAIL_MEH_WINDOW_MS {
+        if tail_diff_ms.abs() > tail_release_window_ms(&self.judgement_tiers) {
             return;
         }
         self.player_strumline.active_holds[lane_idx] = None;
@@ -565,12 +617,20 @@ impl PlayState {
             .push(HoldCoverCmd::End(hold.lane));
 
         if hold.scoreable {
-            let judgement = judge_lazer_tail(tail_diff_ms);
-            self.apply_lazer_tail_result(&hold, judgement, tail_diff_ms);
+            match judge_tail_release(&self.judgement_tiers, tail_diff_ms) {
+                // Inside the tail window but outside every script window: a miss.
+                (_, Some(None)) => {
+                    self.apply_lazer_tail_result(&hold, LazerJudgement::Miss, None, tail_diff_ms)
+                }
+                (judgement, tier) => {
+                    self.apply_lazer_tail_result(&hold, judgement, tier.flatten(), tail_diff_ms);
+                }
+            }
         }
     }
 
     fn process_lazer_player_holds(&mut self, elapsed_s: f64, pos_ms: f64) {
+        let tail_window_ms = tail_release_window_ms(&self.judgement_tiers);
         for lane_idx in 0..KEY_COUNT {
             let Some(mut hold) = self.player_strumline.active_holds[lane_idx] else {
                 continue;
@@ -578,9 +638,8 @@ impl PlayState {
             hold.remaining_ms = compute_hold_remaining_ms(&hold, pos_ms);
 
             let held = self.player_strumline.is_key_held(hold.lane);
-            let tail_window_start_ms =
-                (hold.end_ms - LAZER_TAIL_MEH_WINDOW_MS).max(hold.strum_time_ms);
-            let tail_window_end_ms = hold.end_ms + LAZER_TAIL_MEH_WINDOW_MS;
+            let tail_window_start_ms = (hold.end_ms - tail_window_ms).max(hold.strum_time_ms);
+            let tail_window_end_ms = hold.end_ms + tail_window_ms;
 
             if let Some(note) = self.player_strumline.notes.get_mut(hold.note_idx) {
                 note.hold_remaining_ms = hold.remaining_ms;
@@ -595,7 +654,12 @@ impl PlayState {
                     .pending_hold_covers
                     .push(HoldCoverCmd::Kill(hold.lane));
                 if hold.scoreable {
-                    self.apply_lazer_tail_result(&hold, LazerJudgement::Miss, pos_ms - hold.end_ms);
+                    self.apply_lazer_tail_result(
+                        &hold,
+                        LazerJudgement::Miss,
+                        None,
+                        pos_ms - hold.end_ms,
+                    );
                 }
                 self.player_strumline.active_holds[lane_idx] = None;
                 continue;

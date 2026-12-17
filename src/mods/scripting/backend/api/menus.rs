@@ -7,7 +7,7 @@ use crate::mods::ModRegistry;
 use crate::scripting::api::ScriptCommand;
 use crate::scripting::value::ScriptValue;
 
-use super::bindings::{ScriptApiEntry, arg_f32, arg_str};
+use super::bindings::{ScriptApiEntry, arg_bool, arg_f32, arg_str};
 use super::context::ScriptContext;
 
 /// Default main menu background scale (1.2x, as in V-Slice's `MainMenuState`).
@@ -72,9 +72,15 @@ fn api_set_story_diff_image(
         )
     };
     let wildcard = |s: String| if s.is_empty() { "*".to_string() } else { s };
+    // Only the image of an engine difficulty can change; new difficulty ids are not allowed.
+    let difficulty = match wildcard(difficulty) {
+        any if any == "*" => any,
+        id => crate::play::song::difficulty::canonical_difficulty(&id)
+            .ok_or_else(|| crate::play::song::difficulty::unsupported_difficulty_message(&id))?,
+    };
     ctx.commands.push(ScriptCommand::SetStoryDiffImage {
         level: wildcard(level),
-        difficulty: wildcard(difficulty),
+        difficulty,
         path: image_path(path)?,
     });
     Ok(ScriptValue::Null)
@@ -141,6 +147,43 @@ fn api_set_menu_flash_bg(
     Ok(ScriptValue::Null)
 }
 
+/// Validates a sticker pack or playable character id: a single folder name.
+fn plain_id(raw: &str, what: &str) -> Result<String, String> {
+    let id = raw.trim();
+    if id.contains(['/', '\\']) || id == "." || id == ".." {
+        return Err(format!("invalid {what} id '{raw}'"));
+    }
+    Ok(id.to_string())
+}
+
+fn api_set_sticker_pack(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let id = plain_id(arg_str(args, 0)?, "sticker pack")?;
+    ctx.commands.push(ScriptCommand::SetStickerPack(id));
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_results_character(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let id = plain_id(arg_str(args, 0)?, "playable character")?;
+    ctx.commands.push(ScriptCommand::SetResultsCharacter(id));
+    Ok(ScriptValue::Null)
+}
+
+fn api_skip_results(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    let skip = if args.is_empty() {
+        true
+    } else {
+        arg_bool(args, 0)?
+    };
+    ctx.commands.push(ScriptCommand::SkipResults(skip));
+    Ok(ScriptValue::Null)
+}
+
 pub fn api_entries() -> Vec<ScriptApiEntry> {
     vec![
         ScriptApiEntry::new(&["menu_state"], &[0], api_menu_state),
@@ -155,5 +198,8 @@ pub fn api_entries() -> Vec<ScriptApiEntry> {
             &[1, 2],
             api_set_menu_flash_bg,
         ),
+        ScriptApiEntry::new(&["set_sticker_pack"], &[1], api_set_sticker_pack),
+        ScriptApiEntry::new(&["set_results_character"], &[1], api_set_results_character),
+        ScriptApiEntry::new(&["skip_results"], &[0, 1], api_skip_results),
     ]
 }

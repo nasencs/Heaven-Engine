@@ -30,6 +30,10 @@ pub struct FunkinSpriteUniform {
     pub custom_1: Vec4,
     pub custom_2: Vec4,
     pub custom_3: Vec4,
+    /// .x = grayscale amount, .y = gaussian blur amount, .zw = mosaic block size (texels)
+    pub filter_0: Vec4,
+    /// .xyz = HSV multipliers, .w = inverse-dots amount
+    pub filter_1: Vec4,
 }
 
 impl Default for FunkinSpriteUniform {
@@ -50,6 +54,8 @@ impl Default for FunkinSpriteUniform {
             custom_1: Vec4::ZERO,
             custom_2: Vec4::ZERO,
             custom_3: Vec4::ZERO,
+            filter_0: Vec4::new(0.0, 0.0, 1.0, 1.0),
+            filter_1: Vec4::new(1.0, 1.0, 1.0, 0.0),
         }
     }
 }
@@ -113,6 +119,18 @@ impl FunkinSpriteUniform {
             custom_1: Vec4::from_array(cfg.custom_params[1]),
             custom_2: Vec4::from_array(cfg.custom_params[2]),
             custom_3: Vec4::from_array(cfg.custom_params[3]),
+            filter_0: Vec4::new(
+                cfg.filter.grayscale_amount,
+                cfg.filter.blur_amount,
+                cfg.filter.mosaic_block_px[0],
+                cfg.filter.mosaic_block_px[1],
+            ),
+            filter_1: Vec4::new(
+                cfg.filter.hsv[0],
+                cfg.filter.hsv[1],
+                cfg.filter.hsv[2],
+                cfg.filter.inverse_dots_amount,
+            ),
         }
     }
 }

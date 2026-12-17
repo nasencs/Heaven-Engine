@@ -1,6 +1,7 @@
 {
   "songName": "Lit Up",
   "base": {
+    "stickerPack": "bonus-weekend1",
     "stage": "phillyStreets",
     "scrollSpeed": 1,
     "lanes": 4,
@@ -59,6 +60,7 @@
       "scrollSpeed": 2.4
     },
     "bf-easy": {
+      "stickerPack": "",
       "scrollSpeed": 2.4,
       "stage": "phillyStreetsErect",
       "characters": {
@@ -102,6 +104,7 @@
       }
     },
     "bf-normal": {
+      "stickerPack": "",
       "scrollSpeed": 2.8,
       "stage": "phillyStreetsErect",
       "characters": {
@@ -145,6 +148,7 @@
       }
     },
     "bf-hard": {
+      "stickerPack": "",
       "scrollSpeed": 3,
       "stage": "phillyStreetsErect",
       "characters": {

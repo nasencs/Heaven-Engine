@@ -69,6 +69,96 @@ fn freeplay_defaults_to_normal_without_difficulties() {
 }
 
 #[test]
+fn story_levels_offer_only_difficulties_every_song_has() {
+    use crate::ui::main_menu::level_difficulties;
+
+    let diffs = |list: &[&str]| Some(list.iter().map(|d| (*d).to_string()).collect::<Vec<_>>());
+    let full = diffs(&[
+        "easy",
+        "normal",
+        "hard",
+        "erect",
+        "nightmare",
+        "pico-easy",
+        "pico-hard",
+    ]);
+    // Erect, nightmare and variation keys are not offered; the order is easy, normal, hard.
+    assert_eq!(
+        level_difficulties(&[full.clone(), diffs(&["hard", "normal", "easy"])]),
+        ["easy", "normal", "hard"]
+    );
+    // A week whose songs only chart hard (feat. Bad Bunny) offers hard alone.
+    let hard = diffs(&["hard"]);
+    assert_eq!(
+        level_difficulties(&[hard.clone(), hard.clone(), hard]),
+        ["hard"]
+    );
+    // Only what every song has; unreadable songs are skipped.
+    assert_eq!(
+        level_difficulties(&[full, None, diffs(&["normal", "hard"])]),
+        ["normal", "hard"]
+    );
+    // Nothing left (or nothing readable): normal.
+    assert_eq!(level_difficulties(&[diffs(&["erect"])]), ["normal"]);
+    assert_eq!(level_difficulties(&[None]), ["normal"]);
+}
+
+#[test]
+fn story_difficulty_cycles_within_the_week_and_survives_week_changes() {
+    use crate::ui::main_menu::StoryWeekEntry;
+
+    let week = |id: &str, list: &[&str]| StoryWeekEntry {
+        id: id.to_string(),
+        name: id.to_string(),
+        songs: vec![format!("{id}-song")],
+        track_names: Vec::new(),
+        title_asset: String::new(),
+        background: String::new(),
+        props: Vec::new(),
+        difficulties: list.iter().map(|d| (*d).to_string()).collect(),
+    };
+    let mut menu = MainMenuState {
+        weeks: vec![
+            week("week1", &["easy", "normal", "hard"]),
+            week("ftbb", &["hard"]),
+            week("two", &["normal", "hard"]),
+        ],
+        ..MainMenuState::default()
+    };
+    menu.settle_story_difficulty();
+    assert_eq!(menu.story_diff(), "normal");
+    assert!(menu.step_story_difficulty(-1));
+    assert_eq!(menu.story_diff(), "easy");
+    assert!(menu.step_story_difficulty(-1));
+    assert_eq!(menu.story_diff(), "hard");
+
+    // One difficulty: left/right change nothing.
+    menu.week_idx = 1;
+    menu.settle_story_difficulty();
+    assert_eq!(menu.story_diff(), "hard");
+    assert!(!menu.step_story_difficulty(1));
+    assert!(!menu.step_story_difficulty(-1));
+    assert_eq!(menu.story_diff(), "hard");
+
+    // Two difficulties: cycles between them only.
+    menu.week_idx = 2;
+    menu.settle_story_difficulty();
+    assert_eq!(menu.story_diff(), "hard");
+    assert!(menu.step_story_difficulty(1));
+    assert_eq!(menu.story_diff(), "normal");
+    assert!(menu.step_story_difficulty(1));
+    assert_eq!(menu.story_diff(), "hard");
+
+    // A week without the selected difficulty shows its last one, which is then kept.
+    menu.story_difficulty = "easy".to_string();
+    menu.week_idx = 2;
+    assert_eq!(menu.story_diff(), "hard");
+    menu.settle_story_difficulty();
+    menu.week_idx = 0;
+    assert_eq!(menu.story_diff(), "hard");
+}
+
+#[test]
 fn options_tabs_jump_between_categories() {
     let items = build_options_items(&AppScene::default(), None);
     assert!(items.len() > 2);
@@ -147,6 +237,43 @@ fn story_props_scale_around_their_frame_centre() {
     let top_left = Vec2::new(100.0, 40.0);
     let size = Vec2::new(400.0, 300.0);
     assert_eq!(prop_center(top_left, size), Vec2::new(300.0, 190.0));
+}
+
+#[test]
+fn story_prop_slots_keep_equal_props_across_weeks() {
+    use crate::animations::BaseAnimationData;
+    use crate::ui::main_menu::LevelPropData;
+    use crate::ui::story_menu::{PropSlotChange, prop_slot_change};
+
+    let prop = |path: &str, x: f32| LevelPropData {
+        asset_path: path.to_string(),
+        offsets: [x, 80.0],
+        animations: vec![BaseAnimationData {
+            name: "idle".to_string(),
+            prefix: "idle".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let bf = prop("ui/story-mode/props/bf", 150.0);
+
+    // Same data in the same slot (bf from week 1 to week 2): the sprite and its animation stay.
+    assert_eq!(
+        prop_slot_change(&bf, Some(&bf.clone())),
+        PropSlotChange::Keep
+    );
+    // Another character, or the same one at other offsets (tutorial's bf), is rebuilt.
+    let pico = prop("ui/story-mode/props/pico-player", 150.0);
+    assert_eq!(prop_slot_change(&bf, Some(&pico)), PropSlotChange::Rebuild);
+    let moved = prop("ui/story-mode/props/bf", 100.0);
+    assert_eq!(prop_slot_change(&bf, Some(&moved)), PropSlotChange::Rebuild);
+    // A slot the week does not use, or cannot draw, is hidden.
+    assert_eq!(prop_slot_change(&bf, None), PropSlotChange::Hide);
+    let no_anims = LevelPropData {
+        animations: Vec::new(),
+        ..bf.clone()
+    };
+    assert_eq!(prop_slot_change(&bf, Some(&no_anims)), PropSlotChange::Hide);
 }
 
 #[test]

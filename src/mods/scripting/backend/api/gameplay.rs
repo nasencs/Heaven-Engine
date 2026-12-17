@@ -932,7 +932,10 @@ fn api_set_campaign_score(
 fn api_load_song(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
     let song_id = arg_str(args, 0)?.to_string();
     let difficulty = if args.len() >= 2 {
-        Some(arg_str(args, 1)?.to_string())
+        let raw = arg_str(args, 1)?;
+        let id = crate::play::song::difficulty::canonical_difficulty(raw)
+            .ok_or_else(|| crate::play::song::difficulty::unsupported_difficulty_message(raw))?;
+        Some(id)
     } else {
         None
     };

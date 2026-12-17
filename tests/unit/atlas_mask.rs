@@ -91,6 +91,7 @@ fn clipped_layer_masks_out_pixels_outside_clipper_and_skips_empty_masker() {
                             last_frame: -1,
                             loop_mode: "LP".to_string(),
                             color: [1.0; 4],
+                            filters: None,
                         }],
                     },
                     AnimateTimelineFrame {
@@ -121,6 +122,7 @@ fn clipped_layer_masks_out_pixels_outside_clipper_and_skips_empty_masker() {
                         last_frame: -1,
                         loop_mode: "LP".to_string(),
                         color: [1.0; 4],
+                        filters: None,
                     }],
                 }],
             },

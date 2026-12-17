@@ -838,3 +838,201 @@ fn note_splashes_preference_is_the_default_that_scripts_can_override() {
     assert!(state.player_strumline.show_notesplash);
     assert!(!state.note_splashes_default);
 }
+
+#[test]
+fn lazer_ln_tails_are_judged_by_script_windows() {
+    use crate::play::notes::data::{NoteDirection, SongNoteData};
+    use crate::play::playlist::PlayStatePlaylist;
+    use crate::play::types::SongChart;
+    use crate::scripting::api::{ScriptCommand, ScriptJudgementTier};
+
+    let tier = |name: &str, window_ms: f64, base: &str| ScriptJudgementTier {
+        name: name.to_string(),
+        window_ms,
+        base: base.to_string(),
+        health: None,
+        score: None,
+        combo_break: None,
+        splash: None,
+    };
+    let ln = |id: usize, time_ms: f64| SongNoteData {
+        id,
+        time_ms,
+        direction: 1,
+        sustain_length_ms: 500.0,
+        kind: None,
+        low_priority: false,
+        scoreable: true,
+    };
+    // Head at `start`, released `release_late_ms` after the tail (end = start + 500).
+    let play_ln = |state: &mut PlayState, start: f64, release_late_ms: f64| {
+        state.conductor.update(start);
+        state.player_strumline.update_notes(0.016, start, 0.0);
+        state.process_notes(0.016);
+        state.on_key_press_precise(NoteDirection::Down, None, start, 0.0);
+        state.process_input_queue();
+        state.process_notes(0.016);
+        let release = start + 500.0 + release_late_ms;
+        state.conductor.update(release);
+        state.player_strumline.update_notes(0.016, release, 0.0);
+        state.process_notes(0.016);
+        state.on_key_release_precise(NoteDirection::Down, None, release, 0.0);
+        state.process_input_queue();
+        state.process_notes(0.016);
+    };
+
+    let mut state = PlayState::new(PlayStateParams {
+        chart: SongChart {
+            player_notes: vec![ln(1, 1000.0), ln(2, 3000.0), ln(3, 5000.0), ln(4, 7000.0)],
+            ..Default::default()
+        },
+        lazer_scoring: true,
+        ..Default::default()
+    });
+    // vs-camellia's windows; tails get osu!lazer's 1.5x release leniency.
+    assert!(state.apply_state_script_command(
+        &ScriptCommand::SetJudgements(vec![
+            tier("marvelous", 22.5, "sick"),
+            tier("sick", 45.0, "sick"),
+            tier("good", 90.0, "good"),
+            tier("shit", 160.0, "shit"),
+        ]),
+        &mut PlayStatePlaylist::default(),
+    ));
+    state.is_in_countdown = false;
+    state.generate_song();
+
+    play_ln(&mut state, 1000.0, 10.0); // 10 / 1.5 = 6.7 ms -> marvelous
+    play_ln(&mut state, 3000.0, 60.0); // 40 ms -> sick
+    play_ln(&mut state, 5000.0, -120.0); // 80 ms early -> good
+    play_ln(&mut state, 7000.0, 200.0); // 133 ms -> shit (past osu!lazer's tail Ok window)
+
+    let tail_tiers: Vec<String> = state
+        .pending_popups
+        .iter()
+        .filter_map(|p| p.tier.clone())
+        .collect();
+    // Heads (all on time) and tails alternate.
+    assert_eq!(
+        tail_tiers,
+        [
+            "marvelous",
+            "marvelous",
+            "marvelous",
+            "sick",
+            "marvelous",
+            "good",
+            "marvelous",
+            "shit"
+        ]
+    );
+    let counts = state.judgement_count_map();
+    assert_eq!(counts.get("marvelous"), Some(&5));
+    assert_eq!(counts.get("sick"), Some(&1));
+    assert_eq!(counts.get("good"), Some(&1));
+    assert_eq!(counts.get("shit"), Some(&1));
+    assert_eq!(state.tallies.missed, 0);
+}
+
+#[test]
+fn tail_release_window_follows_script_windows() {
+    use crate::play::hud::judgement::{Judgement, JudgementTier, LazerJudgement};
+    use crate::play::notes::gameplay::hold_logic::{judge_tail_release, tail_release_window_ms};
+    use crate::utils::constants::LAZER_TAIL_MEH_WINDOW_MS;
+
+    let tier = |name: &str, window_ms: f64, base: Judgement| JudgementTier {
+        name: name.to_string(),
+        window_ms,
+        base,
+        health: None,
+        score: None,
+        combo_break: None,
+        splash: None,
+    };
+    // Without script windows nothing changes: osu!lazer's tail window and judgement.
+    assert_eq!(tail_release_window_ms(&[]), LAZER_TAIL_MEH_WINDOW_MS);
+    assert_eq!(
+        judge_tail_release(&[], 10.0),
+        (LazerJudgement::Perfect, None)
+    );
+
+    let tiers = vec![
+        tier("marvelous", 22.5, Judgement::Sick),
+        tier("shit", 250.0, Judgement::Shit),
+    ];
+    assert_eq!(tail_release_window_ms(&tiers), 375.0);
+    // 30 ms: marvelous by the script (30 / 1.5 = 20 ms), while osu!lazer, which keeps score
+    // and accuracy, rates it Great (its tail Perfect is 16 * 1.5 = 24 ms).
+    let (lazer, judged) = judge_tail_release(&tiers, 30.0);
+    assert_eq!(
+        judged.flatten().map(|t| t.name),
+        Some("marvelous".to_string())
+    );
+    assert_eq!(lazer, LazerJudgement::Great);
+    // Wider than osu!lazer's tail Meh: the script accepts it, so osu!lazer scores a Meh.
+    let (lazer, judged) = judge_tail_release(&tiers, 300.0);
+    assert_eq!(judged.flatten().map(|t| t.name), Some("shit".to_string()));
+    assert_eq!(lazer, LazerJudgement::Meh);
+    // Outside every script window: rejected.
+    let (_, judged) = judge_tail_release(&tiers, 380.0);
+    assert_eq!(judged, Some(None));
+}
+
+/// A judged long-note tail must not restart the singer's sing animation: the character keeps
+/// its hold pose and returns to idle on its own. Spectators still get the tail for combos.
+#[test]
+fn lazer_ln_tail_does_not_send_a_sing_hit() {
+    use crate::play::notes::SongNoteData;
+    use crate::play::notes::data::NoteDirection;
+    use crate::play::notes::strum::CharNoteSignal;
+    use crate::play::types::{PlayStateParams, SongChart};
+
+    let chart = SongChart {
+        player_notes: vec![SongNoteData {
+            id: 1,
+            time_ms: 1000.0,
+            direction: 1,
+            sustain_length_ms: 500.0,
+            kind: None,
+            low_priority: false,
+            scoreable: true,
+        }],
+        ..Default::default()
+    };
+    let mut state = PlayState::new(PlayStateParams {
+        chart,
+        lazer_scoring: true,
+        ..Default::default()
+    });
+    state.is_in_countdown = false;
+    state.generate_song();
+
+    state.conductor.update(1000.0);
+    state.player_strumline.update_notes(0.016, 1000.0, 0.0);
+    state.process_notes(0.016);
+    state.on_key_press_precise(NoteDirection::Down, None, 1000.0, 0.0);
+    state.process_input_queue();
+    state.process_notes(0.016);
+    state.player_strumline.pending_char_events.clear();
+
+    state.conductor.update(1500.0);
+    state.on_key_release_precise(NoteDirection::Down, None, 1500.0, 0.0);
+    state.process_input_queue();
+    state.process_notes(0.016);
+
+    let events = &state.player_strumline.pending_char_events;
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, CharNoteSignal::Hit { .. })),
+        "tail sent a sing hit: {events:?}"
+    );
+    assert!(events.iter().any(|e| matches!(
+        e,
+        CharNoteSignal::TailHit {
+            good_judgement: true,
+            combo: 2,
+            ..
+        }
+    )));
+}

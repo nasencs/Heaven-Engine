@@ -8,18 +8,42 @@ History before this file exists only in `git log`.
 ## [Unreleased]
 
 ### Added
-- Build version in the main menu watermark: after the engine name, `(Prototype <build date>,
+- Results screen after a story level, a Freeplay song and a song launched from flags
+  (`--song:`): the song fades out, then the rank, score, tallies, clear percent, song title and
+  difficulty count in with the playable character's animation and music for the rank, using the
+  assets in `assets/ui/results/` and `gameplay/playable-characters/`. Story mode shows the
+  level name and the tallies of all its songs. Pico mixes and Weekend 1 songs show Pico's
+  animations (the stage character is matched against each playable character's `ownedChars`).
+  The editor bridge, `--capture-ms` and `--loop` sessions skip it. Accept or Pause leaves it.
+- Sticker transition out of the results screen into Story Mode or Freeplay, with sticker packs
+  from `ui/loading/stickers/stickerpacks/<id>.json`. The pack is, in order: a script's
+  `set_sticker_pack`, the song's `stickerPack` metadata, the playable character's
+  `stickerPack`, then `default`.
+- Modding for both: song metadata `stickerPack` (in `base` or per difficulty; `""` uses the
+  character's pack); playable character `results` entries may use `startFrameLabel` as a list
+  of `{label, chance}` (rolled in order), `symbolScales` (`{symbol, scale, offset}`, for flash
+  symbols drawn small in the atlas), `filter` (`naughty`/`safe`), `renderType: "sparrow"` and
+  library prefixes (`shared:`) in paths; a rank without animations or music uses the nearest
+  worse rank, then the nearest better one. Sticker packs may list folders (every PNG inside)
+  and their own `sounds`. Scripts (Rhai and Lua): `set_sticker_pack(id)` (gameplay: this
+  song/level; menus: every results exit), `set_results_character(id)` and
+  `skip_results([skip])`; menu scripts get `state_change_end` with state `results` and the
+  rank, score, clear percent, song, difficulty, character and tallies as fields.
+- Sprite filters for menu and UI sprites in the sprite shader (`funkin_sprite.wesl`):
+  grayscale, HSV, mosaic, gaussian blur and inverse dots, ported from the GLSL sources that used
+  to be vendored in `assets/ui/shaders/` (now removed). Rust code builds them with `SpriteShaderConfig::filter(SpriteFilter)`;
+  scripts use `set_grayscale(target[, amount])`, `set_hsv(target, hue, sat, val)`,
+  `set_mosaic(target, w[, h])`, `set_gaussian_blur(target[, amount])` and
+  `set_inverse_dots(target[, amount])` (Rhai and Lua; short aliases without `set_`). Blur and
+  inverse dots work on premultiplied colour so transparent edges do not darken.
+- Build version in the main menu watermark: after the engine name, `(Prototype <build id>,
   everything is subject to change!)` in yellow, and below it a blue notice that the build is a
-  working prototype. `build.rs` records the UTC build date at compile time (override with
-  `HEAVEN_BUILD_DATE` or `SOURCE_DATE_EPOCH`); `src/build_info.rs` holds the release channel,
+  working prototype. `build.rs` records the build id at compile time: the UTC date without
+  separators and the seconds since midnight in hexadecimal (`20261216.0A8C0`), so builds of the
+  same day are told apart (override with `HEAVEN_BUILD_ID` or `SOURCE_DATE_EPOCH`); `src/build_info.rs` holds the release channel,
   and setting it to `Stable` removes the prototype texts. The texts are spans of the watermark,
   so they stay when a script replaces the engine name; the watermark has a black outline so the
   yellow and blue stay readable on the (yellow) menu background.
-- Release packages: the `Build Heaven Engine` workflow, run with the `release` profile, also
-  uploads `HeavenEngine-<label>-<platform>.zip` for Windows and Linux with the executable,
-  `assets/` (week JSON, stage shaders, ...), an empty `mods/` folder, `LICENSE` and
-  `README.md`. The label is `Prototype-<UTC build date>` until `RELEASE_CHANNEL` is `Stable`,
-  then `v<Cargo version>`; the date matches the watermark's.
 - Ogg Opus playback (`.opus`, or Opus inside `.ogg`/`.oga`): the codec is detected from the
   file's content, so songs, stems, sound effects, looping music and script sounds can be Opus.
   Decoded with `opus-pure` 0.2.6 (BSD-3-Clause, pure Rust, no dependencies; about 4 s to
@@ -128,6 +152,31 @@ History before this file exists only in `git log`.
   scenarios are `#[ignore]`d.
 
 ### Fixed
+- osu!lazer scoring: releasing a long note no longer replays the player's sing animation as
+  if a new note was hit; the character holds its pose and returns to idle, like with the
+  default scoring. The tail still counts for the spectator's combo and drop animations.
+- Adobe Animate atlases: blur and adjust-colour filters on static symbols (`"F"`: `BLF`,
+  `ACF`) are baked into soft sprites at load time (`core/render/animations/atlas_filter`).
+  Pico's loss results animation showed its cigarette glow as a hard red oval.
+- osu!lazer scoring: long-note tails now follow script judgement windows (`set_judgements`)
+  like heads do. A release is judged with the script windows times osu!lazer's 1.5x release
+  leniency, so it can be any script tier (e.g. `marvelous`) with that tier's popup, health,
+  combo break, splash and count; outside every window it is a miss, and the tail window is the
+  widest script window times 1.5. Before, tails always used osu!lazer's fixed windows and
+  showed `sick` for any good release. Without script windows nothing changes; osu!lazer still
+  scores the tail by its own windows.
+- Story Mode offers each week only the difficulties all its songs have (easy, normal and hard,
+  in that order) instead of always easy/normal/hard. A week with one difficulty hides the
+  arrows and left/right do nothing; with two, they cycle between those two. The chosen
+  difficulty is kept across weeks that have it; a week without it shows its last one.
+  Before, a week charted only in hard (feat. Bad Bunny) offered easy and normal, which
+  launched nothing.
+- Story Mode: changing week no longer restarts the dance of props that stay the same (bf and gf
+  in most weeks) nor makes them blink. Prop slots are reused: an equal entry in the next week
+  keeps its sprite and animation, a different one is swapped in once its texture has loaded
+  (the old sprite stays meanwhile), and unused slots are hidden. Prop textures of every week are
+  loaded when the screen opens and held until it closes, so they are not unloaded and reloaded
+  on each change.
 - Tests: the `play_plugin` leak tests no longer count resource entities. Bevy 0.20 stores each
   resource as an entity (`IsResource`), and a resource inserted or removed while loads settle
   changed the count by 1–2 on CI without any scene entity leaking.
@@ -227,6 +276,19 @@ History before this file exists only in `git log`.
   chart and could re-emit already spawned notes because `next_note_index` was not adjusted.
 
 ### Changed
+- `pico.json`: Pico's Good results animation starts on `intro`, `intro cass` (20%) or
+  `intro fat gf` (5%) and loops on `loop`; its Good, Great and Excellent animations scale the
+  flash symbols up. `bf.json`: the safe-mode Perfect animation names its atlas (`bed`).
+  `2hot`, `blazin`, `darnell` and `lit-up` use the `bonus-weekend1` sticker pack (the `bf-*`
+  difficulties keep Boyfriend's), `tutorial` the `bonus-tutorial` pack.
+- Difficulties are a fixed set: `easy`, `normal`, `hard`, `erect` and `nightmare`, optionally
+  under a character variation (`pico-hard`); see `play/song/difficulty.rs`. Loading a chart in
+  any other difficulty fails (command line, `load_song`, editor bridge, hot reload); Freeplay,
+  Story Mode and the pause menu offer only these and log the chart keys they ignore; scripts
+  get an error from `load_song` and `set_story_diff_image` with another id. A mod that wants a
+  difficulty of its own changes the image of one of these, as before. Difficulty keys are
+  matched case-insensitively. Freeplay and the pause menu sort difficulties easiest first,
+  then by variation.
 - `TextOutline` also outlines the coloured parts of a text (`TextSpan` children, mirrored as
   spans of every outline copy and kept in sync) and follows its `TextBounds` wrap width.
 - Engine code is now licensed under GPL-3.0-or-later instead of MIT OR Apache-2.0
@@ -426,6 +488,12 @@ History before this file exists only in `git log`.
   (enable with `git config core.hooksPath scripts/hooks`).
 
 ### Removed
+- Release packages from the `Build Heaven Engine` workflow: the `release` profile no longer checks
+  out the full tree or uploads `HeavenEngine-<label>-<platform>.zip` with `assets/`, `mods/`,
+  `LICENSE` and `README.md`; the workflow only builds and uploads the bare executable artifacts.
+- `assets/ui/shaders/`: the add, darken, multiply, subtract, invert and replace colour shaders
+  and their `*ColorShader.hxc` wrappers. Nothing loads them and they do not come from the base
+  game's assets.
 - rodio and lewton (and through them cpal, alsa-sys, `ogg`, `dasp_sample` and `bevy_audio`):
   replaced by miniaudio and the engine's own mixer (see Changed). Bevy's `audio` feature is
   off, and the CI no longer installs `libasound2-dev` (miniaudio loads PulseAudio/PipeWire/ALSA

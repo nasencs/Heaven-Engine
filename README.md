@@ -24,13 +24,6 @@ cargo run                               # title screen
 cargo run -- --song:bopeebo --diff:hard # straight into a song (see docs/CLI-FLAGS.md)
 ```
 
-## Release packages
-
-Releases are zips named after the build (`HeavenEngine-Prototype-<date>-<platform>.zip` while
-the engine is a prototype): the executable, `assets/`, an empty `mods/` folder, `LICENSE` and
-this README. Unzip and run `heaven` / `heaven.exe` from that folder. They are produced by
-running the `Build Heaven Engine` workflow by hand with the `release` profile.
-
 ## Tests and checks
 
 ```sh

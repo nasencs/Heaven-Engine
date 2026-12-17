@@ -506,6 +506,17 @@ impl CharacterActor {
                     }
                 }
             }
+            CharNoteSignal::TailHit {
+                good_judgement,
+                combo,
+                ..
+            } if self.sing_role == CharacterRole::Spectator => {
+                if *good_judgement {
+                    self.play_combo(*combo);
+                } else {
+                    self.play_drop(*combo);
+                }
+            }
             CharNoteSignal::HoldTick if self.sing_role == CharacterRole::Player => {
                 self.hold_timer = 0.0;
             }

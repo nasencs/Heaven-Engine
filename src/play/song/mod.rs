@@ -1,3 +1,4 @@
+pub mod difficulty;
 mod metadata;
 mod scripts;
 
@@ -64,21 +65,14 @@ pub fn song_asset_path_in(mods: &ModRegistry, song_id: &str, file: &str) -> Stri
     song_asset_path(song_id, file)
 }
 
+/// Difficulties of a song for switching from the pause menu: the meta's keys that are engine
+/// difficulties (see [`difficulty::DIFFICULTIES`]), of the current one's variation, easiest
+/// first. Falls back to `current_difficulty` when the meta cannot be read.
 pub fn list_song_difficulties_in(
     mods: &ModRegistry,
     song_id: &str,
     current_difficulty: &str,
 ) -> Vec<String> {
-    const STANDARD_ORDER: &[&str] = &[
-        "easy",
-        "normal",
-        "hard",
-        "erect",
-        "nightmare",
-        "pico-easy",
-        "pico-normal",
-        "pico-hard",
-    ];
     let meta_path = mods
         .resolve_file(&format!("gameplay/songs/{song_id}/chart/meta.json"))
         .or_else(|| mods.resolve_file(&format!("songs/{song_id}/chart/meta.json")))
@@ -91,42 +85,34 @@ pub fn list_song_difficulties_in(
     let Ok(meta) = serde_json::from_str::<SongMetaFile>(&meta_raw) else {
         return vec![current_difficulty.to_string()];
     };
+    song_difficulties_for_switch(meta.difficulties.keys(), current_difficulty)
+}
 
-    let want_pico = current_difficulty.to_ascii_lowercase().starts_with("pico-");
-    let mut keys: Vec<String> = meta
-        .difficulties
-        .keys()
-        .filter(|k| {
-            let lower = k.to_ascii_lowercase();
-            if want_pico {
-                lower.starts_with("pico-")
-            } else {
-                !lower.starts_with("pico-")
-            }
-        })
+/// Engine difficulties among `keys` with the same variation prefix as `current` (any when none
+/// has it), lowercase and easiest first; `current` alone when none is left.
+pub(crate) fn song_difficulties_for_switch<'a>(
+    keys: impl IntoIterator<Item = &'a String>,
+    current: &str,
+) -> Vec<String> {
+    let all: Vec<String> = keys
+        .into_iter()
+        .filter_map(|k| difficulty::canonical_difficulty(k))
+        .collect();
+    let want_pico = current.to_ascii_lowercase().starts_with("pico-");
+    let mut out: Vec<String> = all
+        .iter()
+        .filter(|k| k.starts_with("pico-") == want_pico)
         .cloned()
         .collect();
-
-    if keys.is_empty() {
-        keys = meta.difficulties.keys().cloned().collect();
+    if out.is_empty() {
+        out = all;
     }
-    if keys.is_empty() {
-        keys.push(current_difficulty.to_string());
+    if out.is_empty() {
+        out.push(current.to_string());
     }
-
-    keys.sort_by(|a, b| {
-        let al = a.to_ascii_lowercase();
-        let bl = b.to_ascii_lowercase();
-        let ai = STANDARD_ORDER.iter().position(|&d| d == al);
-        let bi = STANDARD_ORDER.iter().position(|&d| d == bl);
-        match (ai, bi) {
-            (Some(ia), Some(ib)) => ia.cmp(&ib),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => al.cmp(&bl),
-        }
-    });
-    keys
+    out.sort_by(|a, b| difficulty::compare_difficulties(a, b));
+    out.dedup();
+    out
 }
 
 pub fn load_song_chart_in(
@@ -159,7 +145,8 @@ pub fn load_song_chart_in(
     let notes_raw = fs::read_to_string(&notes_path)
         .map_err(|e| format!("failed to read {}: {e}", notes_path.display()))?;
 
-    let diff_key = difficulty.to_ascii_lowercase();
+    let diff_key = difficulty::canonical_difficulty(difficulty)
+        .ok_or_else(|| difficulty::unsupported_difficulty_message(difficulty))?;
     let notes = chart_notes_from_json(&notes_raw, &diff_key)
         .map_err(|e| format!("failed to parse {}: {e}", notes_path.display()))?
         .ok_or_else(|| {

@@ -130,6 +130,7 @@ fn main() {
                 .insert_resource(hot_reload)
                 // Audio output (miniaudio) and the `AudioSource` asset; Bevy's own audio is off.
                 .add_plugins(core::audio::backend::AudioPlugin::default())
+                .add_plugins(ui::results::ResultsPlugin)
                 .add_plugins((
                     AnimationsPlugin,
                     AlphabetPlugin,

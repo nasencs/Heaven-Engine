@@ -166,6 +166,18 @@ impl PlayState {
         playlist: &mut PlayStatePlaylist,
     ) -> bool {
         match cmd {
+            ScriptCommand::SetStickerPack(id) => {
+                playlist.sticker_pack = (!id.is_empty()).then(|| id.clone());
+                true
+            }
+            ScriptCommand::SetResultsCharacter(id) => {
+                playlist.results_character = (!id.is_empty()).then(|| id.clone());
+                true
+            }
+            ScriptCommand::SkipResults(skip) => {
+                playlist.skip_results = *skip;
+                true
+            }
             ScriptCommand::SetStatus(msg) => {
                 self.status_message = msg.clone();
                 true

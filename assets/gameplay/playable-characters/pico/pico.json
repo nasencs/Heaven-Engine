@@ -124,7 +124,11 @@
         "scale": 1.25,
         "offsets": [160, -265],
         "looped": true,
-        "loopFrame": 34
+        "loopFrame": 34,
+        "symbolScales": [
+          { "symbol": "white", "scale": 10, "offset": 500 },
+          { "symbol": "black", "scale": 15, "offset": 500 }
+        ]
       }
     ],
     "great": [
@@ -136,7 +140,11 @@
         "scale": 1.25,
         "offsets": [160, -265],
         "looped": true,
-        "loopFrame": 34
+        "loopFrame": 34,
+        "symbolScales": [
+          { "symbol": "white", "scale": 10, "offset": 500 },
+          { "symbol": "black", "scale": 15, "offset": 500 }
+        ]
       }
     ],
     "good": [
@@ -146,7 +154,17 @@
         "scriptClass": "PicoGoodResults",
         "zIndex": 500,
         "scale": 1.25,
-        "offsets": [-200, -120]
+        "offsets": [-200, -120],
+        "startFrameLabel": [
+          { "label": "intro fat gf", "chance": 5 },
+          { "label": "intro cass", "chance": 20 },
+          { "label": "intro" }
+        ],
+        "loopFrameLabel": "loop",
+        "symbolScales": [
+          { "symbol": "white small", "scale": 10, "offset": 500 },
+          { "symbol": "blacksmall", "scale": 15, "offset": 500 }
+        ]
       }
     ],
     "loss": [

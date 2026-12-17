@@ -1,6 +1,7 @@
 {
   "songName": "Darnell",
   "base": {
+    "stickerPack": "bonus-weekend1",
     "stage": "phillyStreets",
     "scrollSpeed": 1,
     "lanes": 4,
@@ -115,6 +116,7 @@
       }
     },
     "bf-easy": {
+      "stickerPack": "",
       "scrollSpeed": 2,
       "stage": "phillyStreetsErect",
       "characters": {
@@ -158,6 +160,7 @@
       }
     },
     "bf-normal": {
+      "stickerPack": "",
       "scrollSpeed": 2.3,
       "stage": "phillyStreetsErect",
       "characters": {
@@ -201,6 +204,7 @@
       }
     },
     "bf-hard": {
+      "stickerPack": "",
       "scrollSpeed": 2.6,
       "stage": "phillyStreetsErect",
       "characters": {

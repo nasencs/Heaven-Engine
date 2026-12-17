@@ -1,0 +1,425 @@
+//! Data of the results screen: playable characters
+//! (`gameplay/playable-characters/<id>/<id>.json`), the rank of a play and what each rank shows
+//! and plays.
+
+use std::collections::HashMap;
+
+use serde::Deserialize;
+
+use crate::mods::ModRegistry;
+use crate::play::hud::judgement::{ClearRank, Tallies};
+
+pub const PLAYABLE_CHARACTERS_DIR: &str = "gameplay/playable-characters";
+pub const DEFAULT_PLAYABLE_CHARACTER: &str = "bf";
+
+/// The parts of a playable character file the results screen reads. Other fields (Freeplay
+/// DJ, character select, …) are kept in the file and ignored here.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayableCharacterData {
+    /// Stage characters (chart `players`) this playable character owns.
+    #[serde(default)]
+    pub owned_chars: Vec<String>,
+    #[serde(default)]
+    pub sticker_pack: Option<String>,
+    #[serde(default)]
+    pub results: Option<PlayerResultsData>,
+}
+
+/// `results` of a playable character: music and animations per rank.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerResultsData {
+    /// Music folder per rank (`PERFECT_GOLD`, `PERFECT`, `EXCELLENT`, `GREAT`, `GOOD`, `SHIT`).
+    #[serde(default)]
+    pub music: HashMap<String, String>,
+    pub perfect_gold: Option<Vec<ResultsAnimationData>>,
+    pub perfect: Option<Vec<ResultsAnimationData>>,
+    pub excellent: Option<Vec<ResultsAnimationData>>,
+    pub great: Option<Vec<ResultsAnimationData>>,
+    pub good: Option<Vec<ResultsAnimationData>>,
+    pub loss: Option<Vec<ResultsAnimationData>>,
+}
+
+/// One animation of a rank on the results screen.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResultsAnimationData {
+    /// `animateatlas` (Adobe Animate texture atlas folder) or `sparrow` (PNG + XML).
+    #[serde(default = "default_render_type")]
+    pub render_type: String,
+    pub asset_path: Option<String>,
+    #[serde(default)]
+    pub start_frame_label: StartFrameLabel,
+    /// `both` (default), `naughty` (only with the naughtyness preference on) or `safe`.
+    #[serde(default)]
+    pub filter: Option<String>,
+    pub z_index: Option<i32>,
+    pub offsets: Option<[f32; 2]>,
+    /// Seconds after the character's cue.
+    pub delay: Option<f32>,
+    pub scale: Option<f32>,
+    pub looped: Option<bool>,
+    pub loop_frame: Option<usize>,
+    pub loop_frame_label: Option<String>,
+    /// Sound played when the animation starts.
+    pub sound: Option<String>,
+    pub apply_stage_matrix: Option<bool>,
+    /// Engine addition: scales the first element of atlas symbols (flash symbols drawn tiny in
+    /// the source file).
+    #[serde(default)]
+    pub symbol_scales: Vec<SymbolScale>,
+}
+
+fn default_render_type() -> String {
+    "animateatlas".to_string()
+}
+
+/// `startFrameLabel`: one label, or (engine addition) a list of labels tried in order, each
+/// taken with its `chance` in percent; an entry without `chance` always matches.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum StartFrameLabel {
+    One(String),
+    Choices(Vec<LabelChoice>),
+}
+
+impl Default for StartFrameLabel {
+    fn default() -> Self {
+        Self::One(String::new())
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct LabelChoice {
+    pub label: String,
+    #[serde(default)]
+    pub chance: Option<f64>,
+}
+
+impl StartFrameLabel {
+    /// Picks the label to start with; `roll` returns a number in `[0, 100)`. An empty label
+    /// plays the whole timeline.
+    pub fn pick(&self, mut roll: impl FnMut() -> f64) -> String {
+        match self {
+            Self::One(label) => label.clone(),
+            Self::Choices(choices) => choices
+                .iter()
+                .find(|c| c.chance.is_none_or(|chance| roll() < chance))
+                .map(|c| c.label.clone())
+                .unwrap_or_default(),
+        }
+    }
+}
+
+/// `symbolScales` entry: like the original game's `scaleElement(element, scale, offset)`.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct SymbolScale {
+    pub symbol: String,
+    pub scale: f32,
+    #[serde(default)]
+    pub offset: f32,
+}
+
+impl ResultsAnimationData {
+    /// Whether the animation is shown with the given naughtyness preference.
+    pub fn passes_filter(&self, naughty: bool) -> bool {
+        match self.filter.as_deref().map(str::trim) {
+            Some(f) if f.eq_ignore_ascii_case("naughty") => naughty,
+            Some(f) if f.eq_ignore_ascii_case("safe") => !naughty,
+            _ => true,
+        }
+    }
+
+    pub fn is_sparrow(&self) -> bool {
+        self.render_type.trim().eq_ignore_ascii_case("sparrow")
+    }
+
+    /// `assetPath` without the original game's `library:` prefix.
+    pub fn asset_path(&self) -> Option<&str> {
+        self.asset_path
+            .as_deref()
+            .map(strip_library)
+            .filter(|p| !p.is_empty())
+    }
+}
+
+/// Drops an asset library prefix (`shared:path` → `path`).
+pub fn strip_library(path: &str) -> &str {
+    path.split_once(':').map_or(path, |(_, rest)| rest).trim()
+}
+
+/// Ranks from best to worst, the order the per-rank fallbacks walk.
+const RANK_ORDER: [ClearRank; 6] = ClearRank::ALL;
+
+fn rank_music_key(rank: ClearRank) -> &'static str {
+    match rank {
+        ClearRank::Marvelous => "PERFECT_GOLD",
+        ClearRank::Perfect => "PERFECT",
+        ClearRank::Excellent => "EXCELLENT",
+        ClearRank::Great => "GREAT",
+        ClearRank::Good => "GOOD",
+        ClearRank::Loss => "SHIT",
+    }
+}
+
+/// Rank as menu scripts see it: `perfect_gold`, `perfect`, `excellent`, `great`, `good` or
+/// `shit` (the names of the playable character's `results` keys).
+pub fn rank_script_id(rank: ClearRank) -> String {
+    rank_music_key(rank).to_ascii_lowercase()
+}
+
+/// Ranks to try for `rank`: itself, then worse ranks, then better ones.
+fn rank_fallbacks(rank: ClearRank) -> impl Iterator<Item = ClearRank> {
+    let idx = rank.index();
+    RANK_ORDER[idx..]
+        .iter()
+        .copied()
+        .chain(RANK_ORDER[..idx].iter().rev().copied())
+}
+
+impl PlayerResultsData {
+    fn rank_list(&self, rank: ClearRank) -> Option<&Vec<ResultsAnimationData>> {
+        match rank {
+            ClearRank::Marvelous => self.perfect_gold.as_ref(),
+            ClearRank::Perfect => self.perfect.as_ref(),
+            ClearRank::Excellent => self.excellent.as_ref(),
+            ClearRank::Great => self.great.as_ref(),
+            ClearRank::Good => self.good.as_ref(),
+            ClearRank::Loss => self.loss.as_ref(),
+        }
+    }
+
+    /// Animations of `rank`. A rank the file leaves out uses the nearest rank it has (worse
+    /// ranks first), so a character can define only the ranks it changes.
+    pub fn animations(&self, rank: ClearRank) -> &[ResultsAnimationData] {
+        rank_fallbacks(rank)
+            .find_map(|r| self.rank_list(r))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// Music folder of `rank`, with the same fallback as [`Self::animations`].
+    pub fn music(&self, rank: ClearRank) -> Option<&str> {
+        rank_fallbacks(rank)
+            .find_map(|r| self.music.get(rank_music_key(r)))
+            .map(|p| strip_library(p))
+            .filter(|p| !p.is_empty())
+    }
+}
+
+/// Music the base game plays for `rank` when a character sets none.
+pub fn default_results_music(rank: ClearRank) -> &'static str {
+    match rank {
+        ClearRank::Marvelous | ClearRank::Perfect => {
+            "gameplay/playable-characters/bf/results/music/results-perfect"
+        }
+        ClearRank::Excellent => "gameplay/playable-characters/bf/results/music/results-excellent",
+        ClearRank::Great | ClearRank::Good => {
+            "gameplay/playable-characters/bf/results/music/results-normal"
+        }
+        ClearRank::Loss => "gameplay/playable-characters/bf/results/music/results-shit",
+    }
+}
+
+/// Intro and loop files of a results music folder: `<dir>/<name>-intro.ogg` and
+/// `<dir>/<name>.ogg`, `<name>` being the folder's last component.
+pub fn music_files(music_dir: &str) -> (String, String) {
+    let dir = music_dir.trim().trim_end_matches('/');
+    let name = dir.rsplit('/').next().unwrap_or(dir);
+    (
+        format!("{dir}/{name}-intro.ogg"),
+        format!("{dir}/{name}.ogg"),
+    )
+}
+
+/// Reads `gameplay/playable-characters/<id>/<id>.json`.
+pub fn load_playable_character(mods: &ModRegistry, id: &str) -> Option<PlayableCharacterData> {
+    let id = id.trim();
+    if id.is_empty() || id.contains(['/', '\\']) || id.contains("..") {
+        return None;
+    }
+    let raw = mods
+        .read_to_string(&format!("{PLAYABLE_CHARACTERS_DIR}/{id}/{id}.json"))
+        .ok()?;
+    match serde_json::from_str(raw.trim_start_matches('\u{feff}')) {
+        Ok(data) => Some(data),
+        Err(err) => {
+            bevy::log::warn!("[Results] playable character '{id}': {err}");
+            None
+        }
+    }
+}
+
+/// Playable character whose results a stage character uses: the one that lists it in
+/// `ownedChars`, else a playable character with that exact id, else `bf`.
+pub fn results_character_id(mods: &ModRegistry, stage_character: &str) -> String {
+    let wanted = stage_character.trim();
+    let ids = mods.list_dir_entries(PLAYABLE_CHARACTERS_DIR);
+    let owners: Vec<(String, Vec<String>)> = ids
+        .iter()
+        .filter_map(|id| load_playable_character(mods, id).map(|d| (id.clone(), d.owned_chars)))
+        .collect();
+    owner_of(&owners, wanted).unwrap_or_else(|| DEFAULT_PLAYABLE_CHARACTER.to_string())
+}
+
+/// [`results_character_id`] over already read `(id, ownedChars)` pairs.
+pub fn owner_of(owners: &[(String, Vec<String>)], stage_character: &str) -> Option<String> {
+    if stage_character.is_empty() {
+        return None;
+    }
+    owners
+        .iter()
+        .find(|(_, owned)| owned.iter().any(|c| c == stage_character))
+        .or_else(|| owners.iter().find(|(id, _)| id == stage_character))
+        .map(|(id, _)| id.clone())
+}
+
+/// The original game's `Scoring.calculateRank`: gold perfect when every note was a sick,
+/// otherwise by completion `(sick + good - missed) / totalNotes`. A play without notes is a
+/// loss.
+pub fn results_rank(tallies: &Tallies) -> ClearRank {
+    if tallies.total_notes == 0 {
+        return ClearRank::Loss;
+    }
+    if tallies.sick == tallies.total_notes {
+        return ClearRank::Marvelous;
+    }
+    let completion = completion(tallies);
+    if completion >= 1.0 {
+        ClearRank::Perfect
+    } else if completion >= 0.90 {
+        ClearRank::Excellent
+    } else if completion >= 0.80 {
+        ClearRank::Great
+    } else if completion >= 0.60 {
+        ClearRank::Good
+    } else {
+        ClearRank::Loss
+    }
+}
+
+fn completion(tallies: &Tallies) -> f64 {
+    if tallies.total_notes == 0 {
+        return 0.0;
+    }
+    ((f64::from(tallies.sick) + f64::from(tallies.good) - f64::from(tallies.missed))
+        / f64::from(tallies.total_notes))
+    .clamp(0.0, 1.0)
+}
+
+/// Clear percent the screen counts up to (floored).
+pub fn clear_percent(tallies: &Tallies) -> u32 {
+    (completion(tallies) * 100.0).floor() as u32
+}
+
+/// Sums the tallies of a story level's songs (the original game's `combineTallies`).
+pub fn combine_tallies(level: &Tallies, song: &Tallies) -> Tallies {
+    Tallies {
+        sick: level.sick + song.sick,
+        good: level.good + song.good,
+        bad: level.bad + song.bad,
+        shit: level.shit + song.shit,
+        missed: level.missed + song.missed,
+        combo: song.combo,
+        max_combo: level.max_combo.max(song.max_combo),
+        total_notes_hit: level.total_notes_hit + song.total_notes_hit,
+        total_notes: level.total_notes + song.total_notes,
+        combo_breaks: level.combo_breaks + song.combo_breaks,
+    }
+}
+
+/// When each part of the screen starts for a rank, in seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RankTiming {
+    pub music_s: f32,
+    pub character_s: f32,
+    pub flash_s: f32,
+    pub highscore_s: f32,
+}
+
+pub fn rank_timing(rank: ClearRank) -> RankTiming {
+    let f = |frames: f32| frames / 24.0;
+    match rank {
+        ClearRank::Marvelous | ClearRank::Perfect => RankTiming {
+            music_s: f(95.0),
+            character_s: f(95.0),
+            flash_s: f(129.0),
+            highscore_s: f(140.0),
+        },
+        ClearRank::Excellent => RankTiming {
+            music_s: 0.0,
+            character_s: f(97.0),
+            flash_s: f(122.0),
+            highscore_s: f(140.0),
+        },
+        ClearRank::Great => RankTiming {
+            music_s: f(5.0),
+            character_s: f(95.0),
+            flash_s: f(109.0),
+            highscore_s: f(129.0),
+        },
+        ClearRank::Good => RankTiming {
+            music_s: f(3.0),
+            character_s: f(95.0),
+            flash_s: f(107.0),
+            highscore_s: f(127.0),
+        },
+        ClearRank::Loss => RankTiming {
+            music_s: f(2.0),
+            character_s: f(95.0),
+            flash_s: f(186.0),
+            highscore_s: f(207.0),
+        },
+    }
+}
+
+/// Horizontal scrolling and vertical rank text images.
+pub fn rank_text_images(rank: ClearRank) -> (&'static str, &'static str) {
+    match rank {
+        ClearRank::Marvelous | ClearRank::Perfect => (
+            "ui/results/rank-text/scroll-perfect.png",
+            "ui/results/rank-text/text-perfect.png",
+        ),
+        ClearRank::Excellent => (
+            "ui/results/rank-text/scroll-excellent.png",
+            "ui/results/rank-text/text-excellent.png",
+        ),
+        ClearRank::Great => (
+            "ui/results/rank-text/scroll-great.png",
+            "ui/results/rank-text/text-great.png",
+        ),
+        ClearRank::Good => (
+            "ui/results/rank-text/scroll-good.png",
+            "ui/results/rank-text/text-good.png",
+        ),
+        ClearRank::Loss => (
+            "ui/results/rank-text/scroll-loss.png",
+            "ui/results/rank-text/text-loss.png",
+        ),
+    }
+}
+
+/// Artist from chart credits (`Artist: <name>`), for the `<song> by <artist>` title.
+pub fn credits_artist(credits: &[String]) -> Option<String> {
+    credits.iter().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        (key.trim().eq_ignore_ascii_case("artist") && !value.trim().is_empty())
+            .then(|| value.trim().to_string())
+    })
+}
+
+/// Sticker pack for the transition out of the results screen: a script's choice, then the
+/// song's `stickerPack`, then the playable character's, then `default`.
+pub fn resolve_sticker_pack(
+    script: Option<&str>,
+    song: Option<&str>,
+    character: Option<&str>,
+) -> String {
+    [script, song, character]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|id| !id.is_empty())
+        .unwrap_or(crate::ui::stickers::DEFAULT_STICKER_PACK)
+        .to_string()
+}

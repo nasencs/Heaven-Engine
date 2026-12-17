@@ -590,6 +590,7 @@ impl PlayState {
                 self.apply_lazer_tail_result(
                     &prev_hold,
                     crate::play::hud::judgement::LazerJudgement::Miss,
+                    None,
                     self.conductor.song_position_ms - prev_hold.end_ms,
                 );
             }

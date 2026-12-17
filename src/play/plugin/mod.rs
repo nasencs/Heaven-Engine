@@ -266,6 +266,8 @@ impl Plugin for PlayPlugin {
             .init_resource::<super::notes::NoteskinPreloadCache>()
             .init_resource::<load_pipeline::PlayLoadPipeline>()
             .init_resource::<ScriptErrorOverlay>()
+            .init_resource::<ResultsFade>()
+            .init_resource::<crate::ui::results::ResultsRequest>()
             .init_resource::<transition_freeze::TransitionFreeze>()
             .insert_resource(AudioSyncState {
                 was_countdown: state.is_in_countdown,
@@ -285,6 +287,7 @@ impl Plugin for PlayPlugin {
                 Update,
                 (
                     manage_play_scene_transitions,
+                    sync_results_fade_overlay,
                     update_script_error_overlay,
                     handle_play_input,
                     tick_play_state,
@@ -406,6 +409,7 @@ fn manage_play_scene_transitions(
             Without<super::stage::DynamicScriptText>,
         ),
     >,
+    mut results: ResultsHandoff,
 ) {
     if let Some(launch) = app_scene.pending_launch.take() {
         setup::ensure_play_hud_spawned(
@@ -420,6 +424,13 @@ fn manage_play_scene_transitions(
         playlist.is_story_mode = launch.story_mode;
         playlist.playlist_song_ids = launch.playlist_songs;
         playlist.campaign_score = 0;
+        playlist.campaign_tallies = Default::default();
+        playlist.campaign_title = launch.level_title.unwrap_or_default();
+        playlist.campaign_difficulty = launch.difficulty.clone();
+        playlist.sticker_pack = None;
+        playlist.results_character = None;
+        playlist.skip_results = false;
+        results.reset(&mut commands);
 
         state.is_bot_play_mode = app_scene.options.botplay;
         state.is_practice_mode = app_scene.options.practice_mode;
@@ -494,7 +505,15 @@ fn manage_play_scene_transitions(
             hud_texts.pending_reload.silent_transition = true;
             return;
         }
-        if !app_scene.started_from_cli {
+        if results.wanted(&playlist, &state) {
+            // Fade the song out before the results screen opens.
+            let dt = results.time.delta_secs();
+            if !results.fade_out(&mut commands, dt, &mut state) {
+                return;
+            }
+            results.request.pending = Some(results_params(&state, &playlist));
+            app_scene.exit_to_menu_requested = true;
+        } else if !app_scene.started_from_cli {
             app_scene.return_screen = if playlist.is_story_mode {
                 crate::ui::menu_shared::MenuReturnScreen::StorySelect
             } else {
@@ -504,8 +523,10 @@ fn manage_play_scene_transitions(
         }
     }
 
-    if app_scene.exit_to_menu_requested && !app_scene.started_from_cli {
+    let to_results = results.request.pending.is_some();
+    if app_scene.exit_to_menu_requested && (!app_scene.started_from_cli || to_results) {
         app_scene.exit_to_menu_requested = false;
+        results.reset(&mut commands);
         let _ = state.run_script_hooks(
             vec![(
                 crate::scripting::HookKind::Destroy,
@@ -595,7 +616,140 @@ fn manage_play_scene_transitions(
         if let Some(ref mut shared) = shared_menu {
             shared.request_heap_trim();
         }
-        app_scene.current = crate::ui::ActiveScene::MainMenu;
+        app_scene.current = if to_results {
+            // Leaving the results screen goes to the menus, also for a song launched from flags.
+            app_scene.started_from_cli = false;
+            crate::ui::ActiveScene::Results
+        } else {
+            crate::ui::ActiveScene::MainMenu
+        };
+    }
+}
+
+/// Seconds the HUD and the screen take to fade out before the results screen.
+const RESULTS_FADE_S: f32 = 0.6;
+
+/// Black screen over the song while it fades into the results screen.
+#[derive(Component)]
+struct ResultsFadeOverlay;
+
+/// Fade from the ended song to the results screen.
+#[derive(Resource, Default)]
+struct ResultsFade {
+    elapsed_s: Option<f32>,
+    overlay: Option<Entity>,
+}
+
+#[derive(SystemParam)]
+struct ResultsHandoff<'w> {
+    time: Res<'w, Time>,
+    request: ResMut<'w, crate::ui::results::ResultsRequest>,
+    fade: ResMut<'w, ResultsFade>,
+    bridge: Option<Res<'w, super::editor_bridge::EditorBridgeResource>>,
+    capture: Option<Res<'w, ParityCaptureState>>,
+}
+
+impl ResultsHandoff<'_> {
+    /// The results screen follows a song unless a tool drives the session (editor bridge,
+    /// frame capture), the song loops, or a script skipped it.
+    fn wanted(&self, playlist: &PlayStatePlaylist, state: &PlayState) -> bool {
+        !playlist.skip_results
+            && !state.loop_song
+            && self.bridge.is_none()
+            && self.capture.is_none()
+    }
+
+    /// Advances the fade; `true` once the screen is black.
+    fn fade_out(&mut self, commands: &mut Commands, dt: f32, state: &mut PlayState) -> bool {
+        let elapsed = match self.fade.elapsed_s {
+            None => {
+                state.set_hud_visible(false, false);
+                let overlay = commands
+                    .spawn((
+                        Sprite {
+                            color: Color::srgba(0.0, 0.0, 0.0, 0.0),
+                            custom_size: Some(Vec2::new(
+                                crate::utils::constants::SCREEN_WIDTH * 4.0,
+                                crate::utils::constants::SCREEN_HEIGHT * 4.0,
+                            )),
+                            ..default()
+                        },
+                        Transform::from_xyz(0.0, 0.0, 900.0),
+                        bevy::camera::visibility::RenderLayers::layer(
+                            super::camera::hud::OVERLAY_RENDER_LAYER,
+                        ),
+                        ResultsFadeOverlay,
+                    ))
+                    .id();
+                self.fade.overlay = Some(overlay);
+                0.0
+            }
+            Some(t) => t + dt,
+        };
+        self.fade.elapsed_s = Some(elapsed);
+        elapsed >= RESULTS_FADE_S
+    }
+
+    fn reset(&mut self, commands: &mut Commands) {
+        self.fade.elapsed_s = None;
+        if let Some(entity) = self.fade.overlay.take() {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+/// Darkens the fade overlay as the song fades into the results screen.
+fn sync_results_fade_overlay(
+    fade: Res<ResultsFade>,
+    mut overlay: Query<&mut Sprite, With<ResultsFadeOverlay>>,
+) {
+    let alpha = fade
+        .elapsed_s
+        .map_or(0.0, |t| (t / RESULTS_FADE_S).min(1.0));
+    for mut sprite in &mut overlay {
+        sprite.color = Color::srgba(0.0, 0.0, 0.0, alpha);
+    }
+}
+
+/// Results of the song (or the whole level in story mode) that just ended.
+fn results_params(
+    state: &PlayState,
+    playlist: &PlayStatePlaylist,
+) -> crate::ui::results::ResultsParams {
+    let chart = &state.chart;
+    let (score, tallies) = if playlist.is_story_mode {
+        (
+            i64::from(playlist.campaign_score),
+            playlist.campaign_tallies.clone(),
+        )
+    } else {
+        (state.song_score.round() as i64, state.tallies.clone())
+    };
+    let title = if playlist.is_story_mode && !playlist.campaign_title.trim().is_empty() {
+        playlist.campaign_title.clone()
+    } else {
+        match crate::ui::results::data::credits_artist(&chart.credits) {
+            Some(artist) => format!("{} by {artist}", chart.song_name),
+            None => chart.song_name.clone(),
+        }
+    };
+    crate::ui::results::ResultsParams {
+        story_mode: playlist.is_story_mode,
+        title,
+        song_id: chart.song_id.clone(),
+        difficulty: chart.difficulty.clone(),
+        variation: chart.variation.clone(),
+        character_id: chart
+            .characters
+            .players
+            .first()
+            .cloned()
+            .unwrap_or_default(),
+        results_character: playlist.results_character.clone(),
+        score,
+        tallies,
+        song_sticker_pack: chart.sticker_pack.clone(),
+        script_sticker_pack: playlist.sticker_pack.clone(),
     }
 }
 

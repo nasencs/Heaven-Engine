@@ -61,7 +61,7 @@ impl ShelfPacker {
         }
     }
 
-    fn alloc(&mut self, w: u32, h: u32, rgba: &[u8]) -> Option<(usize, u32, u32)> {
+    pub(super) fn alloc(&mut self, w: u32, h: u32, rgba: &[u8]) -> Option<(usize, u32, u32)> {
         if w == 0 || h == 0 || w > MAX_BAKED_SHEET_DIM || h > MAX_BAKED_SHEET_DIM {
             return None;
         }
@@ -124,7 +124,7 @@ fn any_clipped_layer(layers: &[AnimateTimelineLayer]) -> bool {
         .any(|l| l.layer_type == AnimateLayerType::Clipped)
 }
 
-fn load_spritemap_pixels(dir: &Path, count: usize) -> Option<Vec<LoadedSheetPixels>> {
+pub(super) fn load_spritemap_pixels(dir: &Path, count: usize) -> Option<Vec<LoadedSheetPixels>> {
     let mut out = Vec::with_capacity(count);
     for idx in 1..=count {
         let path = dir.join(format!("spritemap{idx}.png"));
@@ -156,7 +156,7 @@ fn load_spritemap_pixels(dir: &Path, count: usize) -> Option<Vec<LoadedSheetPixe
     Some(out)
 }
 
-fn pieces_aabb(pieces: &[CompositePiece]) -> Option<[i32; 4]> {
+pub(super) fn pieces_aabb(pieces: &[CompositePiece]) -> Option<[i32; 4]> {
     let mut min_x = f32::INFINITY;
     let mut min_y = f32::INFINITY;
     let mut max_x = f32::NEG_INFINITY;
@@ -264,7 +264,7 @@ fn sample_entry_bilinear(
     ]
 }
 
-fn rasterize_piece_to_region(
+pub(super) fn rasterize_piece_to_region(
     piece: &CompositePiece,
     bbox: [i32; 4],
     atlas: &AnimateAtlas,
@@ -543,6 +543,7 @@ pub(crate) fn bake_timeline_list(
                             last_frame: -1,
                             loop_mode: "LP".to_string(),
                             color: [1.0; 4],
+                            filters: None,
                         }],
                     }
                 } else {

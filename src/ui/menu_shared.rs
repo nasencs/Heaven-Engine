@@ -27,6 +27,8 @@ pub enum ActiveScene {
     Title,
     MainMenu,
     Play,
+    /// Results screen after a song or a story level.
+    Results,
 }
 
 #[derive(Debug, Clone)]
@@ -36,6 +38,8 @@ pub struct PendingSongLaunch {
     pub variation: String,
     pub story_mode: bool,
     pub playlist_songs: Vec<String>,
+    /// Level name for the results screen (story mode).
+    pub level_title: Option<String>,
 }
 
 use crate::play::hud::subtitles::{SubtitleConfig, SubtitleHighlightMode, SubtitleTemplate};
@@ -340,6 +344,31 @@ pub fn load_sparrow_sprite(
 
 /// Loads a Sparrow sprite along with its untrimmed `[frame_width, frame_height]` so callers
 /// using `Anchor::CENTER` + `current_frame_offset()` can position it from Flixel top-left coords.
+/// Starts loading the texture of the Sparrow atlas at `rel_path` (with or without `.png`),
+/// the same image [`load_sparrow_sprite_with_size`] uses; `None` when the file is missing.
+pub(crate) fn load_sparrow_texture(
+    mods: &ModRegistry,
+    asset_server: &AssetServer,
+    rel_path: &str,
+) -> Option<Handle<Image>> {
+    let img_path = mods
+        .resolve_file(rel_path)
+        .or_else(|| mods.resolve_file(&format!("{rel_path}.png")))?;
+    Some(load_atlas_texture(mods, asset_server, &img_path))
+}
+
+fn load_atlas_texture(
+    mods: &ModRegistry,
+    asset_server: &AssetServer,
+    img_path: &std::path::Path,
+) -> Handle<Image> {
+    crate::core::render::texture_quality::load_texture(
+        asset_server,
+        mods.to_asset_server_path(img_path),
+        crate::core::render::texture_quality::TextureLoad::atlas(false),
+    )
+}
+
 pub fn load_sparrow_sprite_with_size(
     mods: &ModRegistry,
     asset_server: &AssetServer,
@@ -373,11 +402,7 @@ pub fn load_sparrow_sprite_with_size(
         controller.play(&first.name, true, false, 0);
     }
     let initial_idx = controller.current_atlas_index().unwrap_or(0);
-    let tex = crate::core::render::texture_quality::load_texture(
-        asset_server,
-        mods.to_asset_server_path(&img_path),
-        crate::core::render::texture_quality::TextureLoad::atlas(false),
-    );
+    let tex = load_atlas_texture(mods, asset_server, &img_path);
     let sprite = Sprite::from_atlas_image(
         tex,
         TextureAtlas {

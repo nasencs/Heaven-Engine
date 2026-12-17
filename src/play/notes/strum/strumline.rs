@@ -31,6 +31,13 @@ pub enum CharNoteSignal {
         good_judgement: Option<bool>,
         combo: u32,
     },
+    /// A long note's tail was judged (osu!lazer scoring). The singer keeps its hold pose and
+    /// returns to idle on its own; only spectators react (combo / drop).
+    TailHit {
+        direction: NoteDirection,
+        good_judgement: bool,
+        combo: u32,
+    },
     HoldTick,
     Miss {
         direction: NoteDirection,

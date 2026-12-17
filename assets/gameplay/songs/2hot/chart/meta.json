@@ -1,6 +1,7 @@
 {
   "songName": "2hot",
   "base": {
+    "stickerPack": "bonus-weekend1",
     "stage": "phillyStreets",
     "scrollSpeed": 1,
     "lanes": 4,

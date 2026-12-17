@@ -19,7 +19,7 @@ pub struct AtlasSettings {
 }
 
 /// Generic animation clip metadata matching Funkin's `AnimationData`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct BaseAnimationData {
     pub name: String,

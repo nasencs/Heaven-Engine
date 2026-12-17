@@ -12,6 +12,11 @@ story than HScript or Psych Engine Lua.
   effects reimplemented in WGSL/WESL.
 - **Data compatibility**: read V-Slice charts, metadata, stages, characters and events as
   they are. Do not rewrite input assets or silently drop unknown events.
+- **Fixed difficulties** (maintainer decision, 2026-12-16): the engine plays only `easy`,
+  `normal`, `hard`, `erect` and `nightmare`, optionally under a character variation
+  (`pico-hard`). Charts and scripts cannot add difficulty ids; a mod that wants a difficulty
+  of its own changes the image of one of these (`set_story_diff_image`). Chart keys outside
+  the set are reported in the log and not offered.
 - **Modding**: own mod format (`mod.toml`), layered assets, hot reload.
   - **Rhai** is the primary language: pure Rust, fast, and simple enough to write reliably.
   - **Lua** (LuaJIT) is offered for people who prefer writing scripts by hand.

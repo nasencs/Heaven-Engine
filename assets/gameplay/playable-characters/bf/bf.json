@@ -123,6 +123,7 @@
       },
       {
         "renderType": "animateatlas",
+        "assetPath": "gameplay/playable-characters/bf/results/graphics/results-perfect/bed",
         "scriptClass": "BFBedPerfectResults",
         "startFrameLabel": "INTRO 2",
         "filter": "safe",
@@ -164,6 +165,7 @@
       },
       {
         "renderType": "animateatlas",
+        "assetPath": "gameplay/playable-characters/bf/results/graphics/results-perfect/bed",
         "scriptClass": "BFBedPerfectResults",
         "startFrameLabel": "INTRO 2",
         "filter": "safe",

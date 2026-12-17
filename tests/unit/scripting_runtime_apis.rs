@@ -28,7 +28,11 @@ fn temp_registry(tag: &str) -> (PathBuf, ModRegistry) {
 }
 
 /// Loads `code` as `<name>.<ext>`, runs its `create` hook and returns the queued commands.
-fn run_create(ext: &str, code: &str, snapshot: ScriptStateSnapshot) -> Vec<ScriptCommand> {
+pub(super) fn run_create(
+    ext: &str,
+    code: &str,
+    snapshot: ScriptStateSnapshot,
+) -> Vec<ScriptCommand> {
     let (dir, mods) = temp_registry(&format!("rt-api-{ext}"));
     let mut host = ScriptHost::with_registry(mods.clone());
     host.load_source(
@@ -425,6 +429,7 @@ end
             story: None,
             story_changed: false,
             dt_s: 1.0 / 60.0,
+            results: None,
         };
         let cmds = run_menu_hooks(&mut host, &mods, &mut store, &look, frame);
         assert!(
@@ -459,6 +464,7 @@ end
             story: Some(("week9", "hard")),
             story_changed: true,
             dt_s: 1.0 / 60.0,
+            results: None,
         };
         for cmd in run_menu_hooks(&mut host, &mods, &mut store, &look, frame) {
             look.apply(&cmd);
@@ -503,6 +509,7 @@ fn menu_image_paths_must_stay_inside_the_asset_tree() {
         story: None,
         story_changed: false,
         dt_s: 0.0,
+        results: None,
     };
     let cmds = run_menu_hooks(
         &mut host,
@@ -1100,4 +1107,87 @@ fn botplay_text_layout_maps_screen_pixels_to_the_hud() {
     }));
     assert_eq!(anchor, Anchor::BOTTOM_RIGHT);
     assert_eq!(pos, [622.0, -346.0]);
+}
+
+#[test]
+fn sprite_filters_work_in_rhai_and_lua() {
+    use crate::play::shaders::defs::SpriteFilter;
+
+    let calls = [
+        r#"set_grayscale("capsule")"#,
+        r#"grayscale("capsule", 0.8)"#,
+        r#"set_hsv("notes", 1.0, 0.2, 1.0)"#,
+        r#"set_mosaic("nametag", 4)"#,
+        r#"mosaic("nametag", 4, 8)"#,
+        r#"set_gaussian_blur("rank", 1.2)"#,
+        r#"set_inverse_dots("selected")"#,
+    ];
+    let rhai = format!("fn create() {{\n{};\n}}", calls.join(";\n"));
+    let lua = format!("function create()\n{}\nend", calls.join("\n"));
+    let expected = [
+        ("capsule", SpriteFilter::Grayscale { amount: 1.0 }),
+        ("capsule", SpriteFilter::Grayscale { amount: 0.8 }),
+        (
+            "notes",
+            SpriteFilter::Hsv {
+                hue: 1.0,
+                saturation: 0.2,
+                value: 1.0,
+            },
+        ),
+        (
+            "nametag",
+            SpriteFilter::Mosaic {
+                block_px: [4.0, 4.0],
+            },
+        ),
+        (
+            "nametag",
+            SpriteFilter::Mosaic {
+                block_px: [4.0, 8.0],
+            },
+        ),
+        ("rank", SpriteFilter::GaussianBlur { amount: 1.2 }),
+        ("selected", SpriteFilter::InverseDots { amount: 1.0 }),
+    ];
+    for (ext, code) in [("rhai", rhai.as_str()), ("lua", lua.as_str())] {
+        let cmds = run_create(ext, code, ScriptStateSnapshot::default());
+        let filters: Vec<(String, SpriteFilter)> = cmds
+            .iter()
+            .filter_map(|c| match c {
+                ScriptCommand::SetShaderFilter { target, filter } => {
+                    Some((target.clone(), *filter))
+                }
+                _ => None,
+            })
+            .collect();
+        let expected: Vec<(String, SpriteFilter)> = expected
+            .iter()
+            .map(|(t, f)| ((*t).to_string(), *f))
+            .collect();
+        assert_eq!(filters, expected, "{ext}");
+    }
+}
+
+#[test]
+fn sprite_filter_config_sets_one_mode_and_safe_params() {
+    use crate::play::shaders::defs::{
+        SHADER_MODE_GRAYSCALE, SHADER_MODE_MOSAIC, SpriteFilter, SpriteShaderConfig,
+    };
+    use crate::play::shaders::material::FunkinSpriteUniform;
+
+    let gray = SpriteShaderConfig::filter(SpriteFilter::Grayscale { amount: 0.8 });
+    assert_eq!(gray.mode_flags, SHADER_MODE_GRAYSCALE);
+    let uniform = FunkinSpriteUniform::from_config(&gray, 0.0, false, false);
+    assert_eq!(uniform.flags.x, SHADER_MODE_GRAYSCALE);
+    assert_eq!(uniform.filter_0.x, 0.8);
+    // Untouched filters keep neutral values (HSV x1, 1-texel mosaic blocks).
+    assert_eq!(uniform.filter_1.truncate(), bevy::math::Vec3::ONE);
+
+    // A zero block size would divide by zero in the shader: it is raised to one texel.
+    let mosaic = SpriteShaderConfig::filter(SpriteFilter::Mosaic {
+        block_px: [0.0, 6.0],
+    });
+    assert_eq!(mosaic.mode_flags, SHADER_MODE_MOSAIC);
+    assert_eq!(mosaic.filter.mosaic_block_px, [1.0, 6.0]);
 }

@@ -39,6 +39,18 @@ pub struct AnimateElement {
     pub last_frame: isize,
     pub loop_mode: String,
     pub color: [f32; 4],
+    /// Blur / adjust-colour filters of a symbol instance; baked into a sprite at load time
+    /// (`atlas_filter`) and `None` afterwards.
+    pub filters: Option<AnimateFilters>,
+}
+
+/// Filters of a symbol instance, in Adobe Animate's units.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AnimateFilters {
+    /// Blur size in pixels (`[x, y]`) and quality (passes, 1 to 3).
+    pub blur: Option<([f32; 2], u8)>,
+    /// Adjust colour: brightness, contrast, saturation (each -100 to 100) and hue (degrees).
+    pub adjust: Option<[f32; 4]>,
 }
 
 #[derive(Debug, Clone)]
@@ -184,6 +196,7 @@ impl AnimateAtlas {
             baked_sheets: Vec::new(),
         };
         super::atlas_mask::bake_clipped_layers(&mut atlas, dir);
+        super::atlas_filter::bake_filtered_symbols(&mut atlas, dir);
         Ok(atlas)
     }
 

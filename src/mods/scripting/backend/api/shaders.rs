@@ -1,3 +1,4 @@
+use crate::play::shaders::defs::SpriteFilter;
 use crate::scripting::api::{ScriptCommand, parse_hex_rgba};
 use crate::scripting::value::ScriptValue;
 
@@ -133,6 +134,70 @@ fn api_building(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptV
     Ok(ScriptValue::Null)
 }
 
+fn push_filter(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+    filter: SpriteFilter,
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetShaderFilter {
+        target: arg_str(args, 0)?.to_string(),
+        filter,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_grayscale(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    let amount = if args.len() >= 2 {
+        arg_f32(args, 1)?
+    } else {
+        1.0
+    };
+    push_filter(ctx, args, SpriteFilter::Grayscale { amount })
+}
+
+fn api_hsv(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    let filter = SpriteFilter::Hsv {
+        hue: arg_f32(args, 1)?,
+        saturation: arg_f32(args, 2)?,
+        value: arg_f32(args, 3)?,
+    };
+    push_filter(ctx, args, filter)
+}
+
+fn api_mosaic(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    let width = arg_f32(args, 1)?;
+    let height = if args.len() >= 3 {
+        arg_f32(args, 2)?
+    } else {
+        width
+    };
+    push_filter(
+        ctx,
+        args,
+        SpriteFilter::Mosaic {
+            block_px: [width, height],
+        },
+    )
+}
+
+fn api_gaussian_blur(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    let amount = if args.len() >= 2 {
+        arg_f32(args, 1)?
+    } else {
+        1.0
+    };
+    push_filter(ctx, args, SpriteFilter::GaussianBlur { amount })
+}
+
+fn api_inverse_dots(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    let amount = if args.len() >= 2 {
+        arg_f32(args, 1)?
+    } else {
+        1.0
+    };
+    push_filter(ctx, args, SpriteFilter::InverseDots { amount })
+}
+
 fn api_blend(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
     ctx.commands.push(ScriptCommand::SetBlendMode {
         target: arg_str(args, 0)?.to_string(),
@@ -209,6 +274,19 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ),
         ScriptApiEntry::new(&["set_rain_sprite", "rain_sprite"], &[4], api_rain_sprite),
         ScriptApiEntry::new(&["set_building", "building"], &[1, 2], api_building),
+        ScriptApiEntry::new(&["set_grayscale", "grayscale"], &[1, 2], api_grayscale),
+        ScriptApiEntry::new(&["set_hsv", "hsv"], &[4], api_hsv),
+        ScriptApiEntry::new(&["set_mosaic", "mosaic"], &[2, 3], api_mosaic),
+        ScriptApiEntry::new(
+            &["set_gaussian_blur", "gaussian_blur"],
+            &[1, 2],
+            api_gaussian_blur,
+        ),
+        ScriptApiEntry::new(
+            &["set_inverse_dots", "inverse_dots"],
+            &[1, 2],
+            api_inverse_dots,
+        ),
         ScriptApiEntry::new(&["blend", "set_blend"], &[2], api_blend),
         ScriptApiEntry::new(&["shader", "set_shader"], &[2], api_shader),
         ScriptApiEntry::new(&["shader_val"], &[3], api_shader_val),

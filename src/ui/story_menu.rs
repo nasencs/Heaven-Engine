@@ -18,9 +18,11 @@ use super::genesis_style::{
     TRACKS_PINK, flx, lerp_factor, lerp_rgb, load_menu_image, pixel_snapped_center, png_size,
     rect_tl, vcr_font, vcr_text, week_rgb,
 };
-use super::main_menu::{MainMenuState, MainMenuSubScreen, StoryWeekEntry};
+use super::main_menu::{LevelPropData, MainMenuState, MainMenuSubScreen, StoryWeekEntry};
 use super::menu_scripts::MenuScriptLook;
-use super::menu_shared::{ActiveScene, AppScene, MENU_BPM, load_sparrow_sprite_with_size};
+use super::menu_shared::{
+    ActiveScene, AppScene, MENU_BPM, load_sparrow_sprite_with_size, load_sparrow_texture,
+};
 
 const ARROWS_PATH: &str = "ui/story-mode/arrows";
 
@@ -56,7 +58,8 @@ struct StoryView {
     title_y: Vec<f32>,
     title_h: Vec<f32>,
     band_color: [f32; 3],
-    diff_shown: usize,
+    /// Difficulty id the difficulty sprite shows.
+    diff_shown: String,
     /// Image of the difficulty sprite (scripts can pick per level, see `MenuScriptLook`).
     diff_path: String,
     diff_tween_s: f32,
@@ -65,6 +68,9 @@ struct StoryView {
     flash_timer_s: f32,
     flash_on: bool,
     confirm_played: bool,
+    /// Prop textures of every week, held while the screen is open so switching weeks never
+    /// waits for (or unloads) a texture.
+    prop_textures: Vec<Handle<Image>>,
 }
 
 #[derive(Component)]
@@ -91,9 +97,16 @@ enum StoryText {
     Tracks,
 }
 
-/// A dancing character of the selected week.
+/// A dancing character in one prop slot of the selected week.
+///
+/// Slots are reused across weeks: when the next week has an equal entry in the same slot the
+/// sprite is kept as is, so it neither restarts its animation nor blinks.
 #[derive(Component)]
 struct StoryProp {
+    /// Index in the level's `props` list.
+    slot: usize,
+    /// Level data the sprite was built from.
+    data: LevelPropData,
     /// Flixel top-left corner.
     top_left: Vec2,
     /// Untrimmed frame size.
@@ -104,6 +117,11 @@ struct StoryProp {
     dances_lr: bool,
     dance_left: bool,
 }
+
+/// Replacement for a slot whose prop differs in the newly selected week. It is applied once its
+/// texture has loaded, so the old sprite stays on screen instead of an empty frame.
+#[derive(Component)]
+struct PendingStoryProp(Option<(Sprite, AnimationController, StoryProp)>);
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct StoryAssets<'w> {
@@ -152,6 +170,7 @@ struct StoryQueries<'w, 's> {
             &'static mut AnimationController,
             &'static mut Transform,
             &'static mut Sprite,
+            &'static mut Visibility,
         ),
         (
             Without<StoryTitle>,
@@ -167,6 +186,7 @@ struct StoryQueries<'w, 's> {
             &'static StoryArrow,
             &'static mut AnimationController,
             &'static mut Sprite,
+            &'static mut Visibility,
         ),
         Without<StoryProp>,
     >,
@@ -262,15 +282,10 @@ fn draw_story_system(
     let week_idx = menu.week_idx.min(menu.weeks.len().saturating_sub(1));
     let week = menu.weeks.get(week_idx);
 
-    // Week changed: new props, track list and week name.
+    // Week changed: props, track list and week name.
     if view.week_shown != week_idx {
         view.week_shown = week_idx;
-        for (entity, ..) in &q.props {
-            commands.entity(entity).despawn();
-        }
-        if let Some(w) = week {
-            spawn_props(&mut commands, w, &mut assets);
-        }
+        sync_props(&mut commands, week, &mut assets, &mut q);
         for (kind, mut text) in &mut q.texts {
             match kind {
                 StoryText::WeekName => **text = week.map_or(String::new(), |w| w.name.clone()),
@@ -318,8 +333,8 @@ fn draw_story_system(
 
     // Difficulty image: swap and drop in when the difficulty (or its image) changes.
     let diff_path = selected_difficulty_image(&menu, &look);
-    if view.diff_shown != menu.week_diff_idx || view.diff_path != diff_path {
-        view.diff_shown = menu.week_diff_idx;
+    if view.diff_shown != menu.story_diff() || view.diff_path != diff_path {
+        view.diff_shown = menu.story_diff().to_string();
         view.diff_tween_s = 0.0;
         let image = load_menu_image(&assets.mods, &assets.asset_server, &diff_path);
         view.diff_path = diff_path;
@@ -349,10 +364,17 @@ fn draw_story_system(
         tf.translation = flx(center.x, center.y, Z_UI);
     }
 
-    // Arrows show their pressed frame while left/right is held.
+    // Arrows show their pressed frame while left/right is held, and hide when the week has a
+    // single difficulty (there is nothing to choose).
     let left_held = controls.pressed(&keys, Action::UiLeft) || keys.pressed(KeyCode::ArrowLeft);
     let right_held = controls.pressed(&keys, Action::UiRight) || keys.pressed(KeyCode::ArrowRight);
-    for (arrow, mut ctrl, mut sprite) in &mut q.arrows {
+    let arrows_visible = menu.story_difficulties().len() > 1;
+    for (arrow, mut ctrl, mut sprite, mut visibility) in &mut q.arrows {
+        visibility.set_if_neq(if arrows_visible {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        });
         let held = match arrow {
             StoryArrow::Left => left_held,
             StoryArrow::Right => right_held,
@@ -384,7 +406,7 @@ fn step_props(dt: f32, menu: &MainMenuState, view: &mut StoryView, q: &mut Story
         view.confirm_played = true;
     }
 
-    for (_, mut prop, mut ctrl, mut tf, mut sprite) in &mut q.props {
+    for (_, mut prop, mut ctrl, mut tf, mut sprite, _) in &mut q.props {
         let confirming = ctrl.current_name() == Some("confirm");
         if start_confirm && ctrl.has_animation("confirm") {
             ctrl.play("confirm", true, false, 0);
@@ -430,42 +452,173 @@ pub(crate) fn prop_center(top_left: Vec2, size: Vec2) -> Vec2 {
     top_left + size * 0.5
 }
 
+/// Whether a level prop entry can be drawn as an animated sprite.
+fn prop_is_drawable(data: &LevelPropData) -> bool {
+    !data.asset_path.is_empty() && !data.animations.is_empty()
+}
+
+/// What a week change does to a prop slot that already has a sprite.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PropSlotChange {
+    /// Same prop: keep the sprite and its running animation.
+    Keep,
+    /// Different prop: build a new sprite for the slot.
+    Rebuild,
+    /// The new week has no drawable prop in this slot.
+    Hide,
+}
+
+/// Decides what happens to a slot showing `current` when the selected week wants `wanted`.
+pub(crate) fn prop_slot_change(
+    current: &LevelPropData,
+    wanted: Option<&LevelPropData>,
+) -> PropSlotChange {
+    match wanted {
+        Some(data) if !prop_is_drawable(data) => PropSlotChange::Hide,
+        Some(data) if data == current => PropSlotChange::Keep,
+        Some(_) => PropSlotChange::Rebuild,
+        None => PropSlotChange::Hide,
+    }
+}
+
+/// Builds the sprite of `data` for prop slot `slot`.
+fn build_prop(
+    slot: usize,
+    data: &LevelPropData,
+    assets: &mut StoryAssets,
+) -> Option<(Sprite, AnimationController, StoryProp)> {
+    if !prop_is_drawable(data) {
+        return None;
+    }
+    let (sprite, ctrl, size) = load_sparrow_sprite_with_size(
+        &assets.mods,
+        &assets.asset_server,
+        &mut assets.layouts,
+        &data.asset_path,
+        &data.animations,
+    )?;
+    let dances_lr = ctrl.has_animation("danceLeft") && ctrl.has_animation("danceRight");
+    let prop = StoryProp {
+        slot,
+        data: data.clone(),
+        top_left: Vec2::new(
+            data.offsets[0] + SCREEN_WIDTH * 0.25 * slot as f32,
+            data.offsets[1],
+        ),
+        size: Vec2::new(size[0], size[1]),
+        scale: data.scale.unwrap_or(1.0).max(0.01),
+        dance_every: data.dance_every.unwrap_or(1.0).round().max(1.0) as u32,
+        dances_lr,
+        dance_left: false,
+    };
+    Some((sprite, ctrl, prop))
+}
+
+/// Components of a prop entity; it starts off screen and `step_props` places it.
+fn prop_bundle(sprite: Sprite, ctrl: AnimationController, prop: StoryProp) -> impl Bundle {
+    let scale = prop.scale;
+    (
+        sprite,
+        Anchor::CENTER,
+        Transform::from_translation(flx(-2000.0, 0.0, Z_PROPS)).with_scale(Vec3::splat(scale)),
+        Visibility::Visible,
+        ctrl,
+        prop,
+    )
+}
+
+/// Spawns the props of the first week shown.
 fn spawn_props(commands: &mut Commands, week: &StoryWeekEntry, assets: &mut StoryAssets) {
-    for (index, data) in week.props.iter().enumerate() {
-        if data.asset_path.is_empty() || data.animations.is_empty() {
+    for (slot, data) in week.props.iter().enumerate() {
+        if let Some((sprite, ctrl, prop)) = build_prop(slot, data, assets) {
+            commands.spawn((prop_bundle(sprite, ctrl, prop), StoryEntity));
+        }
+    }
+}
+
+/// Brings the prop slots to `week`: an equal entry keeps its sprite and animation, a different
+/// one is rebuilt (see [`PendingStoryProp`]), and slots the week does not use are hidden.
+fn sync_props(
+    commands: &mut Commands,
+    week: Option<&StoryWeekEntry>,
+    assets: &mut StoryAssets,
+    q: &mut StoryQueries,
+) {
+    let wanted = week.map_or(&[][..], |w| w.props.as_slice());
+    let mut has_entity = vec![false; wanted.len()];
+    for (entity, prop, _, _, _, mut visibility) in &mut q.props {
+        let data = wanted.get(prop.slot);
+        if let Some(flag) = has_entity.get_mut(prop.slot) {
+            *flag = true;
+        }
+        let change = prop_slot_change(&prop.data, data);
+        let built = match (change, data) {
+            (PropSlotChange::Rebuild, Some(data)) => build_prop(prop.slot, data, assets),
+            _ => None,
+        };
+        // A pending swap from an earlier week change is dropped: it is no longer wanted.
+        let mut entity_commands = commands.entity(entity);
+        entity_commands.remove::<PendingStoryProp>();
+        match (change, built) {
+            (PropSlotChange::Keep, _) => *visibility = Visibility::Visible,
+            (PropSlotChange::Rebuild, Some(built)) => {
+                entity_commands.insert(PendingStoryProp(Some(built)));
+            }
+            _ => *visibility = Visibility::Hidden,
+        }
+    }
+    for (slot, data) in wanted.iter().enumerate() {
+        if has_entity.get(slot).copied().unwrap_or(true) {
             continue;
         }
-        let Some((sprite, ctrl, size)) = load_sparrow_sprite_with_size(
-            &assets.mods,
-            &assets.asset_server,
-            &mut assets.layouts,
-            &data.asset_path,
-            &data.animations,
-        ) else {
-            continue;
-        };
-        let scale = data.scale.unwrap_or(1.0).max(0.01);
-        let dances_lr = ctrl.has_animation("danceLeft") && ctrl.has_animation("danceRight");
-        commands.spawn((
-            sprite,
-            Anchor::CENTER,
-            Transform::from_translation(flx(-2000.0, 0.0, Z_PROPS)).with_scale(Vec3::splat(scale)),
-            Visibility::Visible,
-            ctrl,
-            StoryProp {
-                top_left: Vec2::new(
-                    data.offsets[0] + SCREEN_WIDTH * 0.25 * index as f32,
-                    data.offsets[1],
-                ),
-                size: Vec2::new(size[0], size[1]),
-                scale,
-                dance_every: data.dance_every.unwrap_or(1.0).round().max(1.0) as u32,
-                dances_lr,
-                dance_left: false,
-            },
-            StoryEntity,
-        ));
+        if let Some((sprite, ctrl, prop)) = build_prop(slot, data, assets) {
+            commands.spawn((prop_bundle(sprite, ctrl, prop), StoryEntity));
+        }
     }
+}
+
+/// Swaps in each pending prop once its texture is ready (or failed, so it never waits forever).
+///
+/// Runs before [`draw_story_system`], which then places the new frame in the same update.
+fn apply_pending_props_system(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    mut pending: Query<(Entity, &mut PendingStoryProp)>,
+) {
+    for (entity, mut slot) in &mut pending {
+        let ready = slot.0.as_ref().is_none_or(|(sprite, ..)| {
+            let id = sprite.image.id();
+            asset_server.is_loaded_with_dependencies(id)
+                || matches!(
+                    asset_server.get_load_state(id),
+                    Some(bevy::asset::LoadState::Failed(_))
+                )
+        });
+        if !ready {
+            continue;
+        }
+        let mut entity_commands = commands.entity(entity);
+        entity_commands.remove::<PendingStoryProp>();
+        if let Some((sprite, ctrl, prop)) = slot.0.take() {
+            entity_commands.insert(prop_bundle(sprite, ctrl, prop));
+        }
+    }
+}
+
+/// Starts loading the prop textures of every week (see [`StoryView::prop_textures`]).
+fn preload_prop_textures(weeks: &[StoryWeekEntry], assets: &StoryAssets) -> Vec<Handle<Image>> {
+    let mut paths: Vec<&str> = weeks
+        .iter()
+        .flat_map(|w| w.props.iter())
+        .filter(|p| prop_is_drawable(p))
+        .map(|p| p.asset_path.as_str())
+        .collect();
+    paths.sort_unstable();
+    paths.dedup();
+    paths
+        .into_iter()
+        .filter_map(|path| load_sparrow_texture(&assets.mods, &assets.asset_server, path))
+        .collect()
 }
 
 fn spawn_screen(
@@ -479,7 +632,7 @@ fn spawn_screen(
     let week = menu.weeks.get(week_idx);
     view.open = true;
     view.week_shown = week_idx;
-    view.diff_shown = menu.week_diff_idx;
+    view.diff_shown = menu.story_diff().to_string();
     view.diff_tween_s = DIFF_TWEEN_S;
     view.band_color = week_rgb(week.map_or("", |w| w.background.as_str()));
 
@@ -638,6 +791,7 @@ fn spawn_screen(
         StoryEntity,
     ));
 
+    view.prop_textures = preload_prop_textures(&menu.weeks, assets);
     if let Some(w) = week {
         spawn_props(commands, w, assets);
     }
@@ -650,7 +804,8 @@ impl Plugin for StoryMenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<StoryView>().add_systems(
             Update,
-            draw_story_system
+            (apply_pending_props_system, draw_story_system)
+                .chain()
                 .after(super::main_menu::tick_main_menu_system)
                 .after(crate::animations::sprite::step_animations)
                 .after(super::menu_scripts::tick_menu_scripts_system),

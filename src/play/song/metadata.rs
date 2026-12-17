@@ -30,6 +30,8 @@ pub(super) struct SongMetaLayer {
     pub(super) lanes: Option<usize>,
     pub(super) characters: Option<CharactersMetaRaw>,
     pub(super) credits: Option<Vec<String>>,
+    /// Sticker pack of the transition out of the results screen (`""` = the character's).
+    pub(super) sticker_pack: Option<String>,
     pub(super) skins: Option<SkinsMetaRaw>,
     pub(super) audio: Option<AudioMetaLayer>,
     #[serde(default)]
@@ -135,6 +137,7 @@ pub(super) fn merge_metadata(
         scroll_speed: base.scroll_speed.unwrap_or(1.0),
         lanes: base.lanes.unwrap_or(4),
         credits: base.credits.clone().unwrap_or_default(),
+        sticker_pack: base.sticker_pack.clone(),
         characters: apply_characters(CharactersMeta::default(), base.characters.as_ref()),
         skins: apply_skins(SkinsMeta::default(), base.skins.as_ref()),
         audio: apply_audio(ResolvedAudioConfig::default(), base.audio.as_ref()),
@@ -153,6 +156,9 @@ pub(super) fn merge_metadata(
         }
         if let Some(credits) = &ov.credits {
             chart.credits = credits.clone();
+        }
+        if let Some(pack) = &ov.sticker_pack {
+            chart.sticker_pack = Some(pack.clone());
         }
         chart.characters = apply_characters(chart.characters, ov.characters.as_ref());
         chart.skins = apply_skins(chart.skins, ov.skins.as_ref());

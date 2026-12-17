@@ -771,7 +771,7 @@ pub fn handle_menu_request(
                         shared.transition_to(ActiveScene::Title, 0.35);
                         return EditorResponse::ok(id, json!({ "screen": "Title" }));
                     }
-                    ActiveScene::Play => {
+                    ActiveScene::Play | ActiveScene::Results => {
                         return EditorResponse::err(id, "open_menu needs the title or main menu");
                     }
                 }
@@ -805,7 +805,7 @@ pub fn handle_menu_request(
                         app_scene.return_screen = return_screen;
                     }
                 },
-                ActiveScene::Play => {
+                ActiveScene::Play | ActiveScene::Results => {
                     return EditorResponse::err(id, "open_menu needs the title or main menu");
                 }
             }
@@ -839,6 +839,7 @@ pub fn handle_menu_request(
                 variation: variation.clone(),
                 story_mode: false,
                 playlist_songs: Vec::new(),
+                level_title: None,
             });
             shared.transition_to(ActiveScene::Play, 0.35);
             EditorResponse::ok(

@@ -670,6 +670,7 @@ fn story_mode_advances_through_week_playlist() {
                     "fresh".to_string(),
                     "dadbattle".to_string(),
                 ],
+                level_title: Some("Daddy Dearest".to_string()),
             });
         }
 
@@ -780,24 +781,46 @@ fn story_mode_advances_through_week_playlist() {
                 .is_empty()
         );
 
-        // Next two frames: exit_to_menu_requested -> MainMenu opens on StorySelect.
-        app.update();
-        app.update();
-        assert_eq!(
-            app.world().resource::<AppScene>().current,
-            ActiveScene::MainMenu
-        );
-        assert_eq!(
+        // The level's results: the song fades out, then the results screen opens with the
+        // tallies of all three songs.
+        let results = finish_fade_into_results(&mut app);
+        assert!(results.story_mode);
+        assert_eq!(results.difficulty, "hard");
+        assert_eq!(results.title, "Daddy Dearest");
+        assert!(
             app.world()
-                .resource::<crate::ui::main_menu::MainMenuState>()
-                .sub_screen,
-            MainMenuSubScreen::StorySelect
+                .resource::<PlayStatePlaylist>()
+                .playlist_song_ids
+                .is_empty()
         );
     });
 }
 
+/// Steps the app through the fade after a song until the results screen opens and returns
+/// what it shows.
+fn finish_fade_into_results(app: &mut App) -> crate::ui::results::ResultsParams {
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(100),
+    ));
+    for _ in 0..20 {
+        app.update();
+        if app.world().resource::<AppScene>().current == ActiveScene::Results {
+            break;
+        }
+    }
+    assert_eq!(
+        app.world().resource::<AppScene>().current,
+        ActiveScene::Results
+    );
+    app.world_mut()
+        .resource_mut::<crate::ui::results::ResultsRequest>()
+        .pending
+        .take()
+        .expect("results waiting for the screen")
+}
+
 #[test]
-fn freeplay_song_end_returns_to_freeplay_select() {
+fn freeplay_song_end_with_skip_results_returns_to_freeplay_select() {
     run_on_audio_thread(|| {
         let (mut app, _) = build_portable_test_app(ActiveScene::Play);
         {
@@ -809,9 +832,14 @@ fn freeplay_song_end_returns_to_freeplay_select() {
                 variation: "default".to_string(),
                 story_mode: false,
                 playlist_songs: Vec::new(),
+                level_title: None,
             });
         }
         app.update();
+        // A script's `skip_results()` returns straight to Freeplay.
+        app.world_mut()
+            .resource_mut::<PlayStatePlaylist>()
+            .skip_results = true;
         {
             let mut st = app.world_mut().resource_mut::<PlayState>();
             st.is_practice_mode = true;
@@ -837,6 +865,46 @@ fn freeplay_song_end_returns_to_freeplay_select() {
                 .sub_screen,
             MainMenuSubScreen::FreeplaySelect
         );
+    });
+}
+
+#[test]
+fn freeplay_song_end_opens_results() {
+    run_on_audio_thread(|| {
+        let (mut app, _) = build_portable_test_app(ActiveScene::Play);
+        {
+            let mut scene = app.world_mut().resource_mut::<AppScene>();
+            scene.return_screen = crate::ui::menu_shared::MenuReturnScreen::FreeplaySelect;
+            scene.pending_launch = Some(crate::ui::menu_shared::PendingSongLaunch {
+                song_id: "bopeebo".to_string(),
+                difficulty: "hard".to_string(),
+                variation: "default".to_string(),
+                story_mode: false,
+                playlist_songs: Vec::new(),
+                level_title: None,
+            });
+        }
+        app.update();
+        {
+            let mut st = app.world_mut().resource_mut::<PlayState>();
+            st.is_practice_mode = true;
+            st.phase = crate::play::types::PlayPhase::Playing;
+            st.is_in_countdown = false;
+            st.conductor.song_position_ms = st.chart.length_ms + 500.0;
+        }
+        app.update();
+        assert_eq!(
+            app.world().resource::<PlayState>().phase,
+            crate::play::types::PlayPhase::Ended
+        );
+
+        let results = finish_fade_into_results(&mut app);
+        assert!(!results.story_mode);
+        assert_eq!(results.song_id, "bopeebo");
+        assert_eq!(results.title, "Bopeebo by Kawai Sprite");
+        assert_eq!(results.character_id, "bf");
+        // The play scene was torn down like any exit to the menu.
+        assert!(!app.world().resource::<AppScene>().exit_to_menu_requested);
     });
 }
 

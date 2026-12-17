@@ -419,6 +419,13 @@ pub enum ScriptCommand {
         path: String,
         scale: f32,
     },
+    /// Sticker pack of the transition out of the results screen (`""` = the default
+    /// choice). Gameplay scripts set it for this song or level; menu scripts for every exit.
+    SetStickerPack(String),
+    /// Gameplay: playable character whose results animations show (`""` = from the chart).
+    SetResultsCharacter(String),
+    /// Gameplay: return straight to the menu (`true`) instead of opening the results screen.
+    SkipResults(bool),
     RegisterNoteKind {
         id: String,
         description: String,
@@ -576,6 +583,10 @@ pub enum ScriptCommand {
     SetShaderBuilding {
         target: String,
         alpha_shit: f32,
+    },
+    SetShaderFilter {
+        target: String,
+        filter: crate::play::shaders::defs::SpriteFilter,
     },
     ClearShader {
         target: String,

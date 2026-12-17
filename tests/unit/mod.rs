@@ -2,6 +2,7 @@
 
 mod alphabet;
 mod atlas_composite;
+mod atlas_filter;
 mod atlas_mask;
 mod audio_backend;
 mod audio_streaming;
@@ -30,6 +31,7 @@ mod play_preload;
 mod play_scene;
 mod preferences;
 mod quick_panel;
+mod results_screen;
 mod runtime_perf;
 mod script_commands_text;
 mod script_errors;
@@ -42,6 +44,7 @@ mod settings_registry;
 mod shaders_attach;
 mod shaders_commands;
 mod shaders_update;
+mod song_difficulty;
 mod song_lyrics;
 mod stage_blend_post;
 mod strumline;

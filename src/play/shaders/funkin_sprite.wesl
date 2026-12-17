@@ -41,6 +41,10 @@ struct FunkinSpriteUniform {
     custom_1: vec4<f32>,
     custom_2: vec4<f32>,
     custom_3: vec4<f32>,
+    // .x = grayscale amount, .y = gaussian blur amount, .zw = mosaic block size (texels)
+    filter_0: vec4<f32>,
+    // .xyz = HSV multipliers, .w = inverse-dots amount
+    filter_1: vec4<f32>,
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(20) var<uniform> fx: FunkinSpriteUniform;
@@ -54,6 +58,11 @@ const MODE_WIGGLE: u32       = 8u;
 const MODE_OVERLAY_BLEND: u32 = 16u;
 const MODE_RAIN_SPRITE: u32  = 32u;
 const MODE_TEXTURE_SWAP: u32 = 128u;
+const MODE_GRAYSCALE: u32 = 4096u;
+const MODE_HSV: u32 = 8192u;
+const MODE_MOSAIC: u32 = 16384u;
+const MODE_GAUSSIAN_BLUR: u32 = 32768u;
+const MODE_INVERSE_DOTS: u32 = 65536u;
 
 const FLAG_USE_ALT_MASK: u32 = 256u;
 const FLAG_HAS_AUX_TEX: u32  = 1024u;
@@ -177,6 +186,89 @@ fn rain_dist(p_in: vec2<f32>, scale: f32, intensity: f32, u_time: f32) -> f32 {
     return res;
 }
 
+// --- Sprite filters (`assets/ui/shaders/*.frag`) -------------------------------------------
+// They work on sRGB values like the GLSL originals. Blur and inverse dots run on premultiplied
+// colour, as OpenFL textures are, so transparent texels do not bleed or change the result.
+
+fn premultiply(c: vec4<f32>, input_premultiplied: bool) -> vec4<f32> {
+    return select(vec4<f32>(c.rgb * c.a, c.a), c, input_premultiplied);
+}
+
+fn unpremultiply(c: vec4<f32>, input_premultiplied: bool) -> vec4<f32> {
+    if input_premultiplied || c.a <= 0.0 {
+        return c;
+    }
+    return vec4<f32>(clamp(c.rgb / c.a, vec3<f32>(0.0), vec3<f32>(1.0)), c.a);
+}
+
+// `grayscale.frag`: the CSS filter-effects grayscale matrix.
+fn apply_grayscale(c: vec3<f32>, amount: f32) -> vec3<f32> {
+    let k = 1.0 - amount;
+    return vec3<f32>(
+        (0.2126 + 0.7874 * k) * c.r + (0.7152 - 0.7152 * k) * c.g + (0.0722 - 0.0722 * k) * c.b,
+        (0.2126 - 0.2126 * k) * c.r + (0.7152 + 0.2848 * k) * c.g + (0.0722 - 0.0722 * k) * c.b,
+        (0.2126 - 0.2126 * k) * c.r + (0.7152 - 0.7152 * k) * c.g + (0.0722 + 0.9278 * k) * c.b,
+    );
+}
+
+fn rgb_to_hsv(c: vec3<f32>) -> vec3<f32> {
+    let k = vec4<f32>(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    let p = mix(vec4<f32>(c.bg, k.wz), vec4<f32>(c.gb, k.xy), step(c.b, c.g));
+    let q = mix(vec4<f32>(p.xyw, c.r), vec4<f32>(c.r, p.yzx), step(p.x, c.r));
+    let d = q.x - min(q.w, q.y);
+    let e = 1.0e-10;
+    return vec3<f32>(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+fn hsv_to_rgb(c: vec3<f32>) -> vec3<f32> {
+    let k = vec4<f32>(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+    let p = abs(fract(c.xxx + k.xyz) * 6.0 - k.www);
+    return c.z * mix(k.xxx, clamp(p - k.xxx, vec3<f32>(0.0), vec3<f32>(1.0)), c.y);
+}
+
+// `hsv.frag`: multiplies H, S and V; the hue factor also scales lightness.
+fn apply_hsv(c: vec3<f32>, factors: vec3<f32>) -> vec3<f32> {
+    var hsv = rgb_to_hsv(c) * factors;
+    hsv.z *= factors.x * 0.5 + 0.5;
+    return hsv_to_rgb(hsv);
+}
+
+// `gaussian-blur.frag` `blur13`, on premultiplied colour.
+fn blur13(uv: vec2<f32>, resolution: vec2<f32>, direction: vec2<f32>, input_premultiplied: bool) -> vec4<f32> {
+    let off1 = vec2<f32>(1.411764705882353) * direction / resolution;
+    let off2 = vec2<f32>(3.2941176470588234) * direction / resolution;
+    let off3 = vec2<f32>(5.176470588235294) * direction / resolution;
+    var color = premultiply(sample_tex_srgb(uv), input_premultiplied) * 0.1964825501511404;
+    color += premultiply(sample_tex_srgb(uv + off1), input_premultiplied) * 0.2969069646728344;
+    color += premultiply(sample_tex_srgb(uv - off1), input_premultiplied) * 0.2969069646728344;
+    color += premultiply(sample_tex_srgb(uv + off2), input_premultiplied) * 0.09447039785044732;
+    color += premultiply(sample_tex_srgb(uv - off2), input_premultiplied) * 0.09447039785044732;
+    color += premultiply(sample_tex_srgb(uv + off3), input_premultiplied) * 0.010381362401148057;
+    color += premultiply(sample_tex_srgb(uv - off3), input_premultiplied) * 0.010381362401148057;
+    return color;
+}
+
+// `gaussian-blur.frag`: vertical and horizontal passes mixed half and half.
+fn sample_gaussian_blur(uv: vec2<f32>, resolution: vec2<f32>, amount: f32, input_premultiplied: bool) -> vec4<f32> {
+    let vertical = blur13(uv, resolution, vec2<f32>(0.0, amount * 2.0), input_premultiplied);
+    let horizontal = blur13(uv, resolution, vec2<f32>(amount * 2.0, 0.0), input_premultiplied);
+    return unpremultiply(mix(horizontal, vertical, 0.5), input_premultiplied);
+}
+
+// `inverse-dots.frag`: inverts one texel of each 4x4 cell diagonal (every other one).
+fn apply_inverse_dots(c: vec4<f32>, uv: vec2<f32>, tex_size: vec2<f32>, amount: f32, input_premultiplied: bool) -> vec4<f32> {
+    if amount <= 0.0 || c.a == 0.0 {
+        return c;
+    }
+    let texel = floor(glsl_mod_vec2(uv * tex_size, 4.0));
+    if texel.x != texel.y || glsl_mod_f32(texel.x, 2.0) != 0.0 {
+        return c;
+    }
+    let p = premultiply(c, input_premultiplied);
+    let inverted = p.rgb - (2.0 * p.rgb - 1.0) * min(amount * p.a, 1.0);
+    return unpremultiply(vec4<f32>(inverted, p.a), input_premultiplied);
+}
+
 fn blend_overlay(base: vec4<f32>, blend: vec4<f32>) -> vec4<f32> {
     return mix(
         vec4<f32>(1.0) - 2.0 * (vec4<f32>(1.0) - base) * (vec4<f32>(1.0) - blend),
@@ -201,12 +293,21 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let tex_size = max(vec2<f32>(textureDimensions(texture)), vec2<f32>(1.0));
     let tex_ratio = 1.0 / tex_size;
 
+    let input_premultiplied = (extra_flags & FLAG_PREMULTIPLIED_INPUT) != 0u;
+
     var sample_uv = base_uv;
+    if (mode_flags & MODE_MOSAIC) != 0u {
+        let blocks = tex_size / max(fx.filter_0.zw, vec2<f32>(1.0));
+        sample_uv = floor(sample_uv * blocks) / blocks;
+    }
     if (mode_flags & MODE_WIGGLE) != 0u {
         sample_uv = apply_wiggle_uv(sample_uv, tex_size);
     }
 
     var srgb_col = sample_tex_srgb(sample_uv);
+    if (mode_flags & MODE_GAUSSIAN_BLUR) != 0u {
+        srgb_col = sample_gaussian_blur(sample_uv, tex_size, fx.filter_0.y, input_premultiplied);
+    }
 
     if (mode_flags & MODE_RAIN_SPRITE) != 0u {
         let u_scale = max(fx.wiggle_and_rain.y, 0.01);
@@ -292,6 +393,16 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         }
         let color3 = apply_hsbc_effect(base_rgb);
         srgb_col = vec4<f32>(clamp(color3, vec3<f32>(0.0), vec3<f32>(1.0)), srgb_col.a);
+    }
+
+    if (mode_flags & MODE_HSV) != 0u {
+        srgb_col = vec4<f32>(apply_hsv(srgb_col.rgb, fx.filter_1.xyz), srgb_col.a);
+    }
+    if (mode_flags & MODE_GRAYSCALE) != 0u {
+        srgb_col = vec4<f32>(apply_grayscale(srgb_col.rgb, fx.filter_0.x), srgb_col.a);
+    }
+    if (mode_flags & MODE_INVERSE_DOTS) != 0u {
+        srgb_col = apply_inverse_dots(srgb_col, base_uv, tex_size, fx.filter_1.w, input_premultiplied);
     }
 
     var lin_col = vec4<f32>(srgb_to_linear(max(srgb_col.rgb, vec3<f32>(0.0))), srgb_col.a);

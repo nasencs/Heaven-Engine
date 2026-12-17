@@ -179,6 +179,8 @@ pub struct SongChart {
     pub stage_id: String,
     pub characters: CharactersMeta,
     pub credits: Vec<String>,
+    /// `stickerPack` of the song's metadata; an empty id defers to the playable character.
+    pub sticker_pack: Option<String>,
     pub skins: SkinsMeta,
     pub audio: ResolvedAudioConfig,
     pub player_notes: Vec<SongNoteData>,
@@ -202,6 +204,7 @@ impl Default for SongChart {
             stage_id: "mainStage".to_string(),
             characters: CharactersMeta::default(),
             credits: Vec::new(),
+            sticker_pack: None,
             skins: SkinsMeta::default(),
             audio: ResolvedAudioConfig::default(),
             player_notes: Vec::new(),

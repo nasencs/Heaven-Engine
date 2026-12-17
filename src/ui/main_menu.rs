@@ -8,6 +8,9 @@ use crate::core::preferences::UserPreferences;
 use crate::core::preferences::registry::{SettingApply, SettingCategory, SettingKind};
 use crate::input::{Action, Controls};
 use crate::mods::ModRegistry;
+use crate::play::song::difficulty::{
+    canonical_difficulty, compare_difficulties, unsupported_difficulty_message,
+};
 use crate::utils::constants::{FONT_VCR_OSD_MONO, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::utils::ecs::set_atlas_index;
 
@@ -48,7 +51,7 @@ struct LevelData {
 }
 
 /// One character prop of a story level (`props` in `ui/story-mode/levels/<id>.json`).
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub(crate) struct LevelPropData {
     #[serde(rename = "assetPath")]
@@ -73,6 +76,8 @@ pub(crate) struct StoryWeekEntry {
     /// Week colour (`background`, `#RRGGBB`).
     pub(crate) background: String,
     pub(crate) props: Vec<LevelPropData>,
+    /// Difficulties Story Mode offers for this level (see [`level_difficulties`]).
+    pub(crate) difficulties: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -134,7 +139,8 @@ pub struct MainMenuState {
     pub sub_screen: MainMenuSubScreen,
     pub weeks: Vec<StoryWeekEntry>,
     pub week_idx: usize,
-    pub week_diff_idx: usize,
+    /// Selected Story Mode difficulty id; kept across weeks that have it.
+    pub story_difficulty: String,
     pub songs: Vec<FreeplaySongEntry>,
     pub song_idx: usize,
     /// Every difficulty found in Freeplay songs (lowercase); one is selected for all songs.
@@ -164,7 +170,7 @@ impl Default for MainMenuState {
             sub_screen: MainMenuSubScreen::Root,
             weeks: Vec::new(),
             week_idx: 0,
-            week_diff_idx: 1, // normal
+            story_difficulty: "normal".to_string(),
             songs: Vec::new(),
             song_idx: 0,
             freeplay_diffs: Vec::new(),
@@ -180,7 +186,7 @@ impl Default for MainMenuState {
 
 impl MainMenuState {
     /// Level id and difficulty selected in Story Mode.
-    pub(crate) fn story_selection(&self) -> (&str, &'static str) {
+    pub(crate) fn story_selection(&self) -> (&str, &str) {
         let level = self.weeks.get(self.week_idx).map_or("", |w| w.id.as_str());
         (level, self.story_diff())
     }
@@ -217,9 +223,44 @@ impl MainMenuState {
         }
     }
 
-    /// Story Mode difficulty (lowercase).
-    pub(crate) fn story_diff(&self) -> &'static str {
-        STORY_DIFFICULTIES[self.week_diff_idx.min(STORY_DIFFICULTIES.len() - 1)]
+    /// Difficulties the selected Story Mode week offers.
+    pub(crate) fn story_difficulties(&self) -> &[String] {
+        self.weeks
+            .get(self.week_idx)
+            .map_or(&[][..], |w| w.difficulties.as_slice())
+    }
+
+    /// Story Mode difficulty (lowercase): the selected one when the week has it, else the
+    /// week's last one.
+    pub(crate) fn story_diff(&self) -> &str {
+        let diffs = self.story_difficulties();
+        if diffs.is_empty() || diffs.contains(&self.story_difficulty) {
+            return &self.story_difficulty;
+        }
+        diffs.last().map_or("normal", String::as_str)
+    }
+
+    /// Moves the Story Mode difficulty by `step` within the week's own list, wrapping; a week
+    /// with one difficulty cannot change it. Returns whether the selection changed.
+    pub(crate) fn step_story_difficulty(&mut self, step: isize) -> bool {
+        let diffs = self.story_difficulties();
+        let current = self.story_diff();
+        let Some(idx) = diffs.iter().position(|d| d == current) else {
+            return false;
+        };
+        let n = diffs.len() as isize;
+        let next = (idx as isize + step).rem_euclid(n) as usize;
+        let Some(next) = diffs.get(next).cloned() else {
+            return false;
+        };
+        let changed = next != current;
+        self.story_difficulty = next;
+        changed
+    }
+
+    /// Adopts the difficulty the newly selected week shows, so it is kept from then on.
+    pub(crate) fn settle_story_difficulty(&mut self) {
+        self.story_difficulty = self.story_diff().to_string();
     }
 
     /// True while a selection flashes before the song starts.
@@ -239,7 +280,7 @@ pub(crate) fn collect_freeplay_difficulties(songs: &[FreeplaySongEntry]) -> Vec<
         .flat_map(|s| s.difficulties.iter().cloned())
         .filter(|d| !out.contains(d))
         .collect();
-    extra.sort();
+    extra.sort_by(|a, b| compare_difficulties(a, b));
     extra.dedup();
     out.extend(extra);
     out
@@ -266,6 +307,59 @@ const MENU_ITEM_DEFS: [(&str, &str, &str); 5] = [
     ("credits", "ui/main-menu/items/credits", "credits"),
 ];
 
+/// Engine difficulties among a song's meta keys (lowercase). Other keys cannot be played and
+/// are reported in the log.
+fn engine_difficulties<'a>(
+    song_id: &str,
+    keys: impl IntoIterator<Item = &'a String>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for key in keys {
+        match canonical_difficulty(key) {
+            Some(id) if !out.contains(&id) => out.push(id),
+            Some(_) => {}
+            None => warn!(
+                "song '{song_id}': ignoring difficulty '{key}': {}",
+                unsupported_difficulty_message(key)
+            ),
+        }
+    }
+    out
+}
+
+/// Engine difficulties in a song's `chart/meta.json`; `None` when it cannot be read.
+fn song_meta_difficulties(mods: &ModRegistry, id: &str) -> Option<Vec<String>> {
+    let raw = mods
+        .read_to_string_merged(&format!("gameplay/songs/{id}/chart/meta.json"))
+        .ok()?;
+    let val = serde_json::from_str::<serde_json::Value>(&raw).ok()?;
+    let obj = val.get("difficulties")?.as_object()?;
+    Some(engine_difficulties(id, obj.keys()))
+}
+
+/// Story Mode difficulties of a level from its songs' difficulties: those of the first readable
+/// song that every other readable song also has, limited to easy, normal and hard in that order
+/// (variation-prefixed keys like `pico-hard`, `erect` and `nightmare` are not offered).
+/// `normal` when none is left.
+pub(crate) fn level_difficulties(songs: &[Option<Vec<String>>]) -> Vec<String> {
+    let mut readable = songs.iter().flatten();
+    let Some(first) = readable.next() else {
+        return vec!["normal".to_string()];
+    };
+    let rest: Vec<&Vec<String>> = readable.collect();
+    let out: Vec<String> = STORY_DIFFICULTIES
+        .iter()
+        .filter(|d| first.iter().any(|f| f == *d))
+        .filter(|d| rest.iter().all(|song| song.iter().any(|s| s == *d)))
+        .map(|d| (*d).to_string())
+        .collect();
+    if out.is_empty() {
+        vec!["normal".to_string()]
+    } else {
+        out
+    }
+}
+
 fn load_story_weeks(mods: &ModRegistry) -> Vec<StoryWeekEntry> {
     let ordered_ids = [
         "tutorial", "week1", "week2", "week3", "week4", "week5", "week6", "week7", "weekend1",
@@ -291,6 +385,11 @@ fn load_story_weeks(mods: &ModRegistry) -> Vec<StoryWeekEntry> {
                 .iter()
                 .map(|s| song_display_name(mods, s))
                 .collect();
+            let song_diffs: Vec<Option<Vec<String>>> = parsed
+                .songs
+                .iter()
+                .map(|s| song_meta_difficulties(mods, s))
+                .collect();
             out.push(StoryWeekEntry {
                 id: id.clone(),
                 name: if parsed.name.is_empty() {
@@ -307,6 +406,7 @@ fn load_story_weeks(mods: &ModRegistry) -> Vec<StoryWeekEntry> {
                 },
                 background: parsed.background,
                 props: parsed.props,
+                difficulties: level_difficulties(&song_diffs),
             });
         }
     }
@@ -323,6 +423,10 @@ fn load_story_weeks(mods: &ModRegistry) -> Vec<StoryWeekEntry> {
             title_asset: "ui/story-mode/levels/week1".to_string(),
             background: String::new(),
             props: Vec::new(),
+            difficulties: STORY_DIFFICULTIES
+                .iter()
+                .map(|d| (*d).to_string())
+                .collect(),
         });
     }
     out
@@ -361,15 +465,13 @@ fn load_freeplay_songs(mods: &ModRegistry, weeks: &[StoryWeekEntry]) -> Vec<Free
                 display = s.to_string();
             }
             if let Some(obj) = val.get("difficulties").and_then(|v| v.as_object()) {
-                for key in obj.keys() {
-                    diffs.push(key.clone());
-                }
+                diffs = engine_difficulties(&id, obj.keys());
             }
         }
         if diffs.is_empty() {
             diffs = vec!["easy".to_string(), "normal".to_string(), "hard".to_string()];
         } else {
-            diffs.sort();
+            diffs.sort_by(|a, b| compare_difficulties(a, b));
         }
         entries.push(FreeplaySongEntry {
             id,
@@ -886,6 +988,7 @@ pub fn tick_main_menu_system(
         menu.weeks = load_story_weeks(&mods);
         menu.songs = load_freeplay_songs(&mods, &menu.weeks);
         menu.week_idx = menu.week_idx.min(menu.weeks.len().saturating_sub(1));
+        menu.settle_story_difficulty();
         let previous_diff = menu.freeplay_diffs.get(menu.freeplay_diff_idx).cloned();
         menu.freeplay_diffs = collect_freeplay_difficulties(&menu.songs);
         let wanted = previous_diff.unwrap_or_else(|| "normal".to_string());
@@ -1098,21 +1201,20 @@ pub fn tick_main_menu_system(
             let count = menu.weeks.len().max(1);
             if up_hit {
                 menu.week_idx = (menu.week_idx + count - 1) % count;
+                menu.settle_story_difficulty();
                 menu.overlay_dirty = true;
                 play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
             } else if down_hit {
                 menu.week_idx = (menu.week_idx + 1) % count;
+                menu.settle_story_difficulty();
                 menu.overlay_dirty = true;
                 play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
             } else if left_hit || right_hit {
-                let n = STORY_DIFFICULTIES.len();
-                menu.week_diff_idx = if left_hit {
-                    (menu.week_diff_idx + n - 1) % n
-                } else {
-                    (menu.week_diff_idx + 1) % n
-                };
-                menu.overlay_dirty = true;
-                play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
+                // Only the week's own difficulties cycle; with one there is nothing to change.
+                if menu.step_story_difficulty(if left_hit { -1 } else { 1 }) {
+                    menu.overlay_dirty = true;
+                    play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
+                }
             } else if accept_hit {
                 if let Some(week) = menu.weeks.get(menu.week_idx)
                     && let Some(first_song) = week.songs.first()
@@ -1123,6 +1225,7 @@ pub fn tick_main_menu_system(
                         variation: "default".to_string(),
                         story_mode: true,
                         playlist_songs: week.songs.clone(),
+                        level_title: Some(week.name.clone()),
                     };
                     play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.7);
                     menu.pending_confirm = Some((launch, MenuReturnScreen::StorySelect));
@@ -1179,6 +1282,7 @@ pub fn tick_main_menu_system(
                         variation: entry.variation.clone(),
                         story_mode: false,
                         playlist_songs: Vec::new(),
+                        level_title: None,
                     };
                     play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.7);
                     menu.pending_confirm = Some((launch, MenuReturnScreen::FreeplaySelect));
@@ -1297,7 +1401,7 @@ pub fn tick_main_menu_system(
 /// the lines below, as spans of the left watermark. Scripts replace only the engine name, so the
 /// build information stays. See `crate::build_info`.
 fn spawn_build_watermark(watermark: &mut EntityCommands, font: &Handle<Font>) {
-    use crate::build_info::{BUILD_DATE, RELEASE_CHANNEL, watermark_notice, watermark_version};
+    use crate::build_info::{BUILD_ID, RELEASE_CHANNEL, watermark_notice, watermark_version};
 
     const VERSION_COLOR: Color = Color::srgb(1.0, 0.9, 0.2);
     const NOTICE_COLOR: Color = Color::srgb(0.45, 0.75, 1.0);
@@ -1317,10 +1421,7 @@ fn spawn_build_watermark(watermark: &mut EntityCommands, font: &Handle<Font>) {
     ));
     watermark.with_children(|spans| {
         spans.spawn((
-            TextSpan::new(format!(
-                " {}",
-                watermark_version(RELEASE_CHANNEL, BUILD_DATE)
-            )),
+            TextSpan::new(format!(" {}", watermark_version(RELEASE_CHANNEL, BUILD_ID))),
             span_font(16.0),
             TextColor(VERSION_COLOR),
         ));

@@ -7,6 +7,11 @@ pub const SHADER_MODE_WIGGLE: u32 = 1 << 3;
 pub const SHADER_MODE_OVERLAY_BLEND: u32 = 1 << 4;
 pub const SHADER_MODE_RAIN_SPRITE: u32 = 1 << 5;
 pub const SHADER_MODE_TEXTURE_SWAP: u32 = 1 << 7;
+pub const SHADER_MODE_GRAYSCALE: u32 = 1 << 12;
+pub const SHADER_MODE_HSV: u32 = 1 << 13;
+pub const SHADER_MODE_MOSAIC: u32 = 1 << 14;
+pub const SHADER_MODE_GAUSSIAN_BLUR: u32 = 1 << 15;
+pub const SHADER_MODE_INVERSE_DOTS: u32 = 1 << 16;
 
 pub const SHADER_FLAG_USE_ALT_MASK: u32 = 1 << 8;
 pub const SHADER_FLAG_HAS_AUX_TEX: u32 = 1 << 10;
@@ -232,6 +237,48 @@ impl Default for RainSpriteParams {
     }
 }
 
+/// Colour and sampling filters for a single sprite, meant mostly for menu and UI sprites.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SpriteFilter {
+    /// Mixes towards grayscale (`amount` 0 = unchanged, 1 = fully gray).
+    Grayscale { amount: f32 },
+    /// Multiplies hue, saturation and value (1.0 each = unchanged); the hue factor also
+    /// scales lightness, as `hsv.frag` does.
+    Hsv {
+        hue: f32,
+        saturation: f32,
+        value: f32,
+    },
+    /// Pixelates the texture in blocks of `block_px` texture pixels.
+    Mosaic { block_px: [f32; 2] },
+    /// Horizontal + vertical 13-tap gaussian blur; `amount` scales the tap spacing in texels.
+    GaussianBlur { amount: f32 },
+    /// Inverts a 4x4 dot pattern, the look of a selected object in Adobe Flash.
+    InverseDots { amount: f32 },
+}
+
+/// Parameters of the [`SpriteFilter`] modes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpriteFilterParams {
+    pub grayscale_amount: f32,
+    pub blur_amount: f32,
+    pub mosaic_block_px: [f32; 2],
+    pub hsv: [f32; 3],
+    pub inverse_dots_amount: f32,
+}
+
+impl Default for SpriteFilterParams {
+    fn default() -> Self {
+        Self {
+            grayscale_amount: 0.0,
+            blur_amount: 0.0,
+            mosaic_block_px: [1.0, 1.0],
+            hsv: [1.0, 1.0, 1.0],
+            inverse_dots_amount: 0.0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SpriteShaderConfig {
     pub mode_flags: u32,
@@ -243,6 +290,7 @@ pub struct SpriteShaderConfig {
     pub overlay_path: Option<String>,
     pub rain_sprite: RainSpriteParams,
     pub custom_params: [[f32; 4]; 4],
+    pub filter: SpriteFilterParams,
 }
 
 impl SpriteShaderConfig {
@@ -300,6 +348,42 @@ impl SpriteShaderConfig {
         Self {
             mode_flags: SHADER_MODE_OVERLAY_BLEND,
             overlay_path: Some(overlay_path.into()),
+            ..Default::default()
+        }
+    }
+
+    pub fn filter(filter: SpriteFilter) -> Self {
+        let mut params = SpriteFilterParams::default();
+        let mode_flags = match filter {
+            SpriteFilter::Grayscale { amount } => {
+                params.grayscale_amount = amount;
+                SHADER_MODE_GRAYSCALE
+            }
+            SpriteFilter::Hsv {
+                hue,
+                saturation,
+                value,
+            } => {
+                params.hsv = [hue, saturation, value];
+                SHADER_MODE_HSV
+            }
+            SpriteFilter::Mosaic { block_px } => {
+                // A block under one texel would divide by zero in the shader.
+                params.mosaic_block_px = [block_px[0].max(1.0), block_px[1].max(1.0)];
+                SHADER_MODE_MOSAIC
+            }
+            SpriteFilter::GaussianBlur { amount } => {
+                params.blur_amount = amount;
+                SHADER_MODE_GAUSSIAN_BLUR
+            }
+            SpriteFilter::InverseDots { amount } => {
+                params.inverse_dots_amount = amount;
+                SHADER_MODE_INVERSE_DOTS
+            }
+        };
+        Self {
+            mode_flags,
+            filter: params,
             ..Default::default()
         }
     }

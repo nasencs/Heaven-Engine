@@ -271,6 +271,15 @@ pub(super) fn apply_ecs_script_commands(
                         alpha_shit: *alpha_shit,
                     });
             }
+            ScriptCommand::SetShaderFilter { target, filter } => {
+                scripts
+                    .pending_shaders
+                    .0
+                    .push(ShaderScriptCommand::SetFilter {
+                        target: target.clone(),
+                        filter: *filter,
+                    });
+            }
             ScriptCommand::SetBlendMode { target, mode } => {
                 scripts
                     .pending_shaders

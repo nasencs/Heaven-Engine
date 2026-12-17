@@ -37,11 +37,18 @@ pub struct MenuScriptLook {
     watermark: [Option<String>; 2],
     /// Main menu background and confirm flash background: image path and scale.
     menu_bg: [Option<(String, f32)>; 2],
+    /// Sticker pack a menu script chose for the next sticker transition.
+    sticker_pack: Option<String>,
     /// Bumped on every change so screens know to refresh.
     pub generation: u64,
 }
 
 impl MenuScriptLook {
+    /// Sticker pack a menu script chose (`set_sticker_pack`), if any.
+    pub fn sticker_pack(&self) -> Option<&str> {
+        self.sticker_pack.as_deref()
+    }
+
     /// Applies a menu command; returns `false` for commands that are not menu commands.
     pub fn apply(&mut self, cmd: &ScriptCommand) -> bool {
         match cmd {
@@ -63,6 +70,9 @@ impl MenuScriptLook {
             ScriptCommand::SetMenuBg { flash, path, scale } => {
                 self.menu_bg[usize::from(*flash)] =
                     (!path.is_empty()).then(|| (path.clone(), *scale));
+            }
+            ScriptCommand::SetStickerPack(id) => {
+                self.sticker_pack = (!id.is_empty()).then(|| id.clone());
             }
             _ => return false,
         }
@@ -113,6 +123,8 @@ pub struct MenuFrame<'a> {
     pub story: Option<(&'a str, &'a str)>,
     pub story_changed: bool,
     pub dt_s: f64,
+    /// The results screen's values, while it is open.
+    pub results: Option<&'a crate::ui::results::ResultsSummary>,
 }
 
 /// Dispatches the menu hooks of one frame and returns the commands the scripts queued.
@@ -140,6 +152,9 @@ pub fn run_menu_hooks(
     if frame.entered {
         let mut ev =
             ScriptEvent::new(HookKind::StateChangeEnd).with_field("state", frame.state.to_string());
+        if let Some(results) = frame.results {
+            ev = with_results_fields(ev, results);
+        }
         host.dispatch(&HookKind::StateChangeEnd, &mut ev, &mut ctx);
     }
     if frame.story_changed
@@ -162,11 +177,32 @@ pub fn run_menu_hooks(
     std::mem::take(&mut ctx.commands)
 }
 
+/// The results screen's values as `state_change_end` fields.
+fn with_results_fields(ev: ScriptEvent, r: &crate::ui::results::ResultsSummary) -> ScriptEvent {
+    let t = &r.params.tallies;
+    ev.with_field("rank", crate::ui::results::data::rank_script_id(r.rank))
+        .with_field("score", r.params.score)
+        .with_field("clear_percent", i64::from(r.clear_percent))
+        .with_field("song", r.params.song_id.clone())
+        .with_field("difficulty", r.params.difficulty.clone())
+        .with_field("variation", r.params.variation.clone())
+        .with_field("character", r.character.clone())
+        .with_field("story_mode", r.params.story_mode)
+        .with_field("sick", i64::from(t.sick))
+        .with_field("good", i64::from(t.good))
+        .with_field("bad", i64::from(t.bad))
+        .with_field("shit", i64::from(t.shit))
+        .with_field("missed", i64::from(t.missed))
+        .with_field("max_combo", i64::from(t.max_combo))
+        .with_field("total_notes", i64::from(t.total_notes))
+}
+
 /// Name of the open menu screen as scripts see it, or `None` outside the menus.
 pub(crate) fn menu_state_name(app_scene: &AppScene, menu: &MainMenuState) -> Option<&'static str> {
     match app_scene.current {
         ActiveScene::Title => Some("title"),
         ActiveScene::Play => None,
+        ActiveScene::Results => Some("results"),
         ActiveScene::MainMenu if !menu.active => None,
         ActiveScene::MainMenu => Some(match menu.sub_screen {
             MainMenuSubScreen::Root => "main_menu",
@@ -184,7 +220,7 @@ pub struct MenuScriptRuntime {
     host: Option<ScriptHost>,
     has_menu_hooks: bool,
     last_state: Option<&'static str>,
-    last_story: Option<(String, &'static str)>,
+    last_story: Option<(String, String)>,
 }
 
 fn load_menu_host(mods: &ModRegistry, preferences: Option<&UserPreferences>) -> ScriptHost {
@@ -214,6 +250,7 @@ pub(crate) fn tick_menu_scripts_system(
     store: Option<ResMut<ModStore>>,
     mut runtime: ResMut<MenuScriptRuntime>,
     mut look: ResMut<MenuScriptLook>,
+    results: Option<Res<crate::ui::results::ResultsScreen>>,
 ) {
     let Some(state) = menu_state_name(&app_scene, &menu) else {
         runtime.last_state = None;
@@ -232,7 +269,7 @@ pub(crate) fn tick_menu_scripts_system(
     let entered = runtime.last_state != Some(state);
     runtime.last_state = Some(state);
     let story = (state == "story_menu").then(|| menu.story_selection());
-    let story_key = story.map(|(level, diff)| (level.to_string(), diff));
+    let story_key = story.map(|(level, diff)| (level.to_string(), diff.to_string()));
     let story_changed = story_key.is_some() && runtime.last_story != story_key;
     runtime.last_story = story_key;
 
@@ -250,6 +287,7 @@ pub(crate) fn tick_menu_scripts_system(
         story,
         story_changed,
         dt_s: f64::from(time.delta_secs().min(0.1)),
+        results: results.as_deref().and_then(|r| r.summary()),
     };
     for cmd in run_menu_hooks(host, &mods, store_ref, &look, frame) {
         if look.apply(&cmd) {
@@ -280,7 +318,9 @@ impl Plugin for MenuScriptsPlugin {
             .init_resource::<MenuScriptLook>()
             .add_systems(
                 Update,
-                tick_menu_scripts_system.after(super::main_menu::tick_main_menu_system),
+                tick_menu_scripts_system
+                    .after(super::main_menu::tick_main_menu_system)
+                    .after(super::results::ResultsSystems),
             );
     }
 }

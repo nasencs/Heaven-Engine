@@ -122,6 +122,12 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
         summary: "Story difficulty images, menu watermarks and main menu backgrounds (menu screens only)",
     },
     ScriptApiDoc {
+        name: "results",
+        signature: "set_sticker_pack(id) / set_results_character(id) / skip_results([skip])",
+        category: "menus",
+        summary: "Results screen: sticker pack of the exit transition, playable character, or skip it",
+    },
+    ScriptApiDoc {
         name: "popups",
         signature: "popup(judge, combo) / popups_vis(b) / popups_off(x, y)",
         category: "hud",
@@ -222,6 +228,12 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
         signature: "shader(t, path) / shader_val(t, k, v) / shader_vec(...) / blend(t, m) / clear_shader(t)",
         category: "shader",
         summary: "Custom WGSL shaders, blend modes and presets",
+    },
+    ScriptApiDoc {
+        name: "sprite_filters",
+        signature: "set_grayscale(t[, amount]) / set_hsv(t, hue, sat, val) / set_mosaic(t, w[, h]) / set_gaussian_blur(t[, amount]) / set_inverse_dots(t[, amount])",
+        category: "shader",
+        summary: "Grayscale, HSV, mosaic, gaussian blur and inverse-dots sprite filters",
     },
     ScriptApiDoc {
         name: "judgements",

@@ -1006,6 +1006,10 @@ impl PlayState {
         if playlist.is_story_mode {
             let delta = self.song_score.round() as i32;
             playlist.campaign_score += delta;
+            playlist.campaign_tallies = crate::ui::results::data::combine_tallies(
+                &playlist.campaign_tallies,
+                &self.tallies,
+            );
             if !playlist.playlist_song_ids.is_empty() {
                 let removed = playlist.playlist_song_ids.remove(0);
                 self.last_song_end_popped = Some((removed, delta));

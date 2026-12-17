@@ -408,6 +408,23 @@ pub(super) fn apply_shader_script_command(
                 actors,
             );
         }
+        ShaderScriptCommand::SetFilter { target, filter } => {
+            apply_config_to_target(
+                &target,
+                SpriteShaderConfig::filter(filter),
+                commands,
+                mods,
+                asset_server,
+                images,
+                materials,
+                runtime,
+                managed,
+                pending_mats,
+                stage_props,
+                dynamic_props,
+                actors,
+            );
+        }
         ShaderScriptCommand::ClearShader { target } => {
             let lower = target.trim().to_ascii_lowercase();
             if matches!(lower.as_str(), "all" | "reload" | "__reload__") {

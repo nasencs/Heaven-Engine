@@ -1,6 +1,6 @@
 use crate::utils::constants::{
-    GHOST_TAP_DELAY_S, HIT_WINDOW_MS, KEY_COUNT, LAZER_TAIL_MEH_WINDOW_MS, SCREEN_HEIGHT,
-    VWOOSH_DURATION_S,
+    GHOST_TAP_DELAY_S, HIT_WINDOW_MS, KEY_COUNT, LAZER_TAIL_MEH_WINDOW_MS,
+    LAZER_TAIL_RELEASE_LENIENCE, SCREEN_HEIGHT, VWOOSH_DURATION_S,
 };
 use crate::utils::easing::EaseKind;
 
@@ -259,8 +259,8 @@ impl Strumline {
                 }
             }
             if note.is_hold_note() && !note.hold_killed && note.hold_dropped {
-                let tail_grace = self
-                    .hit_window_ms
+                // Script windows widen the tail release window by osu!lazer's leniency.
+                let tail_grace = (self.hit_window_ms * LAZER_TAIL_RELEASE_LENIENCE)
                     .max(HIT_WINDOW_MS)
                     .max(LAZER_TAIL_MEH_WINDOW_MS);
                 let window_end = note.data.time_ms

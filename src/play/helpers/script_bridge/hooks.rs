@@ -446,7 +446,7 @@ impl PlayState {
                     self.pending_popups.pop();
                     pop_matching_char_event(
                         &mut self.player_strumline,
-                        |sig| matches!(sig, CharNoteSignal::Hit { direction, .. } if direction.index() == dir_idx),
+                        |sig| matches!(sig, CharNoteSignal::Hit { direction, .. } | CharNoteSignal::TailHit { direction, .. } if direction.index() == dir_idx),
                     );
                 } else {
                     if let Some(new_score) = ev.get_f64("score")
@@ -483,7 +483,7 @@ impl PlayState {
                     if ev.get_bool("play_anim") == Some(false) {
                         pop_matching_char_event(
                             &mut self.player_strumline,
-                            |sig| matches!(sig, CharNoteSignal::Hit { direction, .. } if direction.index() == dir_idx),
+                            |sig| matches!(sig, CharNoteSignal::Hit { direction, .. } | CharNoteSignal::TailHit { direction, .. } if direction.index() == dir_idx),
                         );
                     }
                 }
