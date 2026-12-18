@@ -224,7 +224,9 @@ pub fn attach_stage_and_character_shaders(
         ),
     >,
 ) {
-    if state.phase == PlayPhase::Loading {
+    // Camera effects attach during the loading screen's warm-up so their pipelines compile
+    // under it.
+    if state.phase == PlayPhase::Loading && !state.shader_warmup {
         if runtime.attached || runtime.rain_spec.is_some() || !runtime.stage_id.is_empty() {
             runtime.attached = false;
             runtime.reset_for_stage("", "");

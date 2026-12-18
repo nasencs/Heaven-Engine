@@ -110,6 +110,12 @@ impl PlayState {
             in_cutscene: self.is_in_cutscene,
             in_dialogue: self.cutscene_dialogue_active,
             in_video: self.cutscene_video_active,
+            cutscene_id: self
+                .cutscenes
+                .playing
+                .as_ref()
+                .map(|p| p.cutscene.id.clone())
+                .unwrap_or_default(),
             dialogue_speaker: self.cutscene_dialogue_speaker.clone(),
             dialogue_box: self.cutscene_dialogue_box.clone(),
             paused,
@@ -118,6 +124,7 @@ impl PlayState {
             deaths: self.death_counter,
             inst_vol: self.instrumental_volume,
             master_volume: self.master_volume,
+            audio: self.audio_analyzer.clone(),
             p_vocal_vol: self.player_vocals_volume,
             o_vocal_vol: self.opponent_vocals_volume,
             cam_x: self.camera.follow_point[0],

@@ -19,7 +19,6 @@ use crate::play::scene::PlayState;
 use crate::play::types::PlayPhase;
 use crate::scripting::api::parse_hex_rgba;
 use crate::scripting::{HookKind, ScriptEvent};
-use crate::ui::SoundTrayState;
 use crate::utils::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::utils::ecs::{set_atlas_index, set_visibility};
 
@@ -780,7 +779,6 @@ pub fn tick_dialogue_system(
     mut images: ResMut<Assets<Image>>,
     keys: Res<ButtonInput<KeyCode>>,
     controls: Res<Controls>,
-    sound_tray: Option<Res<SoundTrayState>>,
     mut state: ResMut<PlayState>,
     mut playlist: ResMut<PlayStatePlaylist>,
     mut dlg: ResMut<DialogueRuntime>,
@@ -811,9 +809,6 @@ pub fn tick_dialogue_system(
         state.phase,
         PlayPhase::Loading | PlayPhase::Paused(_) | PlayPhase::GameOver | PlayPhase::Ended
     );
-    let master_vol = sound_tray
-        .as_deref()
-        .map_or(1.0_f32, |st| st.effective_volume_with_focus());
 
     // Process pending commands
     let cmds: Vec<DialogueRuntimeCmd> = dlg.pending_cmds.drain(..).collect();
@@ -846,7 +841,7 @@ pub fn tick_dialogue_system(
                 let Ok(raw) = mods.read_to_string_merged(&conv_rel) else {
                     warn!("start_dialogue('{conv_id}'): missing '{conv_rel}'");
                     state.is_in_cutscene = false;
-                    if state.is_in_countdown && state.countdown_paused {
+                    if state.may_resume_countdown() {
                         state.set_hud_visible(true, false);
                         state.start_countdown();
                     }
@@ -855,7 +850,7 @@ pub fn tick_dialogue_system(
                 let Ok(data) = serde_json::from_str::<ConversationData>(&raw) else {
                     warn!("start_dialogue('{conv_id}'): failed to parse JSON");
                     state.is_in_cutscene = false;
-                    if state.is_in_countdown && state.countdown_paused {
+                    if state.may_resume_countdown() {
                         state.set_hud_visible(true, false);
                         state.start_countdown();
                     }
@@ -909,7 +904,7 @@ pub fn tick_dialogue_system(
                     dlg.music_fade_dur_s = mus.fade_time.max(0.0);
                     dlg.music_fade_timer_s = 0.0;
                     let init_vol = if dlg.music_fade_dur_s > 0.0 { 0.0 } else { 1.0 };
-                    let volume = Volume::Linear(init_vol * master_vol);
+                    let volume = Volume::Linear(init_vol);
                     // Looped music uses `LoopingAudio` + `Once`: Bevy's `Loop` mode would buffer
                     // the whole decoded track in memory.
                     let mus_ent = if mus.looped {
@@ -928,6 +923,7 @@ pub fn tick_dialogue_system(
                                         volume,
                                         ..default()
                                     },
+                                    crate::core::audio::backend::AudioRoute::MUSIC,
                                     DialogueMusicAudio,
                                     crate::ui::soundtray::SelfManagedVolume,
                                 ))
@@ -945,6 +941,7 @@ pub fn tick_dialogue_system(
                                             volume,
                                             ..default()
                                         },
+                                        crate::core::audio::backend::AudioRoute::MUSIC,
                                         DialogueMusicAudio,
                                         crate::ui::soundtray::SelfManagedVolume,
                                     ))
@@ -1038,14 +1035,14 @@ pub fn tick_dialogue_system(
         if dlg.music_fade_dur_s > 0.0 && dlg.music_fade_timer_s < dlg.music_fade_dur_s {
             dlg.music_fade_timer_s = (dlg.music_fade_timer_s + dt).min(dlg.music_fade_dur_s);
             let frac = (dlg.music_fade_timer_s / dlg.music_fade_dur_s) as f32;
-            let desired = (frac * master_vol).max(0.0);
+            let desired = frac.max(0.0);
             for mut sink in &mut sinks {
                 if (sink.volume().to_linear() - desired).abs() > 1e-4 {
                     sink.set_volume(Volume::Linear(desired));
                 }
             }
         } else {
-            let desired = master_vol.max(0.0);
+            let desired = 1.0;
             for mut sink in &mut sinks {
                 if (sink.volume().to_linear() - desired).abs() > 1e-4 {
                     sink.set_volume(Volume::Linear(desired));
@@ -1101,7 +1098,7 @@ pub fn tick_dialogue_system(
                 {
                     **t2d = partial;
                 }
-                play_sfx_one_shot(&mut commands, &dlg.click_sound, 0.6 * master_vol);
+                play_sfx_one_shot(&mut commands, &dlg.click_sound, 0.6);
                 if dlg.visible_chars >= total_chars {
                     dlg.phase = DialoguePhase::Idle;
                     if let Some(box_ent) = dlg.box_entity
@@ -1140,7 +1137,7 @@ pub fn tick_dialogue_system(
             }
         } else {
             // Advance to next line / entry
-            play_sfx_one_shot(&mut commands, &dlg.click_advance_sound, 0.6 * master_vol);
+            play_sfx_one_shot(&mut commands, &dlg.click_advance_sound, 0.6);
             if let Some(box_ent) = dlg.box_entity
                 && let Ok((_, _, Some(mut ctrl), _, _, _, _)) = sprites.get_mut(box_ent)
                 && ctrl.has_animation("click")
@@ -1209,7 +1206,7 @@ pub fn tick_dialogue_system(
         if dlg.outro_dur_s <= 0.0 {
             cleanup_dialogue_entities(&mut commands, &mut dlg);
             state.is_in_cutscene = false;
-            if state.is_in_countdown && state.countdown_paused {
+            if state.may_resume_countdown() {
                 state.set_hud_visible(true, false);
                 state.start_countdown();
             }
@@ -1230,12 +1227,12 @@ pub fn tick_dialogue_system(
             tc.0 = tc.0.with_alpha(alpha);
         }
         for mut sink in &mut sinks {
-            sink.set_volume(Volume::Linear(alpha * master_vol));
+            sink.set_volume(Volume::Linear(alpha));
         }
         if dlg.outro_timer_s >= dlg.outro_dur_s {
             cleanup_dialogue_entities(&mut commands, &mut dlg);
             state.is_in_cutscene = false;
-            if state.is_in_countdown && state.countdown_paused {
+            if state.may_resume_countdown() {
                 state.set_hud_visible(true, false);
                 state.start_countdown();
             }

@@ -3,9 +3,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
-use bevy::prelude::{Resource, warn};
+use bevy::input::ButtonState;
+use bevy::input::gamepad::Gamepad;
+use bevy::input::keyboard::KeyboardInput;
+use bevy::input::mouse::{MouseButtonInput, MouseMotion, MouseWheel};
+use bevy::prelude::{
+    App, KeyCode, MessageReader, Plugin, PreUpdate, Query, ResMut, Resource, warn,
+};
 use bevy::window::PresentMode;
-use heaven_app::{DebugDisplayConfig, DebugDisplayMode, resolve_assets_dir};
+use heaven_app::{DebugDisplayConfig, DebugDisplayMode, resolve_user_paths};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -13,9 +19,8 @@ use crate::play::hud::subtitles::{SubtitleConfig, SubtitleHighlightMode, Subtitl
 
 pub mod registry;
 
-pub use registry::{CORE_PREFERENCE_KEYS, setting_def};
+pub use registry::{CORE_PREFERENCE_KEYS, DeviceCapabilities, setting_def};
 
-const PREFERENCES_REL_PATH: &str = "userdata/preferences.json";
 const PREFERENCES_SCHEMA_VERSION: &str = "2.1.1";
 
 /// GPU texture memory/quality trade-off for large projects on weaker hardware.
@@ -293,6 +298,9 @@ impl Default for ScreenshotPreferences {
     }
 }
 
+/// Audio buffer choices in milliseconds (0: the system's default).
+pub const AUDIO_BUFFER_CHOICES_MS: [u32; 4] = [0, 5, 10, 20];
+
 /// Complete V-Slice user preferences schema plus Heaven gameplay/subtitle extensions.
 /// Persisted as JSON in `userdata/preferences.json` (unknown fields are preserved on round-trip).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -316,6 +324,12 @@ pub struct PreferencesData {
     pub auto_fullscreen: bool,
     pub global_offset: i32,
     pub audio_visual_offset: i32,
+    /// Audio device period in milliseconds; 0 lets the system choose. One of
+    /// [`AUDIO_BUFFER_CHOICES_MS`].
+    pub audio_buffer_ms: u32,
+    /// Subtract the output device's latency from the song clock, so gameplay follows the
+    /// sound as heard (offsets then only cover what the engine cannot measure).
+    pub compensate_output_latency: bool,
     pub strumline_background_opacity: u8,
     #[serde(rename = "enabledDiscordRPC", alias = "enabled_discord_rpc")]
     pub enabled_discord_rpc: bool,
@@ -368,6 +382,8 @@ impl Default for PreferencesData {
             auto_fullscreen: false,
             global_offset: 0,
             audio_visual_offset: 0,
+            audio_buffer_ms: 0,
+            compensate_output_latency: true,
             strumline_background_opacity: 0,
             enabled_discord_rpc: true,
             screenshot: ScreenshotPreferences::default(),
@@ -441,6 +457,9 @@ impl PreferencesData {
         };
         self.global_offset = self.global_offset.clamp(-500, 500);
         self.audio_visual_offset = self.audio_visual_offset.clamp(-500, 500);
+        if !AUDIO_BUFFER_CHOICES_MS.contains(&self.audio_buffer_ms) {
+            self.audio_buffer_ms = 0;
+        }
         self.subtitle_idle_preset %= 3;
         self.score_hud_mode = self.parsed_score_hud_mode().as_str().to_string();
     }
@@ -721,13 +740,7 @@ impl Default for UserPreferences {
 }
 
 fn default_preferences_path() -> PathBuf {
-    let assets_dir = resolve_assets_dir();
-    let root = assets_dir
-        .parent()
-        .map(PathBuf::from)
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_else(|| PathBuf::from("."));
-    root.join(PREFERENCES_REL_PATH)
+    resolve_user_paths().preferences_file()
 }
 
 fn normalize_mod_ns(mod_id: &str) -> String {
@@ -754,37 +767,50 @@ impl UserPreferences {
         }
     }
 
-    /// Loads preferences from the default `userdata/preferences.json` path (creating defaults if absent).
+    /// Loads preferences from the platform's default preferences path, creating the file with
+    /// defaults if it does not exist yet.
+    ///
+    /// In debug builds this is `<project_root>/userdata/preferences.json`; in release builds it
+    /// follows the OS convention (XDG on Linux, `%APPDATA%\Heaven Engine` on Windows, Application
+    /// Support on macOS, app files dir on Android).
     pub fn load_default() -> Self {
         Self::load_from_path(default_preferences_path())
     }
 
-    /// Loads preferences from a specific JSON file path, falling back cleanly to defaults if missing/invalid.
+    /// Loads preferences from a specific JSON file path, creating it with defaults if missing and
+    /// falling back cleanly to defaults (without overwriting) if the existing file is invalid.
     pub fn load_from_path(path: impl AsRef<Path>) -> Self {
         let path = path.as_ref().to_path_buf();
-        let mut saved = match fs::read_to_string(&path) {
+        let (mut saved, should_create) = match fs::read_to_string(&path) {
             Ok(raw) => match serde_json::from_str::<PreferencesData>(&raw) {
-                Ok(parsed) => parsed,
+                Ok(parsed) => (parsed, false),
                 Err(err) => {
                     warn!(
                         "Failed to parse preferences '{}': {err}; using defaults",
                         path.display()
                     );
-                    PreferencesData::default()
+                    (PreferencesData::default(), false)
                 }
             },
-            Err(_) => PreferencesData::default(),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                (PreferencesData::default(), true)
+            }
+            Err(_) => (PreferencesData::default(), false),
         };
         saved.sanitize();
+        let inner = PreferencesInner {
+            file_path: Some(path),
+            saved,
+            session_overrides: BTreeMap::new(),
+            mod_session_overrides: BTreeMap::new(),
+            mod_pref_defs: Vec::new(),
+            revision: 1,
+        };
+        if should_create {
+            inner.flush_to_disk();
+        }
         Self {
-            inner: Arc::new(RwLock::new(PreferencesInner {
-                file_path: Some(path),
-                saved,
-                session_overrides: BTreeMap::new(),
-                mod_session_overrides: BTreeMap::new(),
-                mod_pref_defs: Vec::new(),
-                revision: 1,
-            })),
+            inner: Arc::new(RwLock::new(inner)),
         }
     }
 
@@ -1193,4 +1219,61 @@ pub fn default_note_keybind_strings() -> [Vec<String>; 4] {
         vec!["KeyW".to_string(), "ArrowUp".to_string()],
         vec!["KeyD".to_string(), "ArrowRight".to_string()],
     ]
+}
+
+/// Tracks connected hardware peripherals (`Gamepad`, physical `KeyboardInput`, mouse events) at
+/// runtime so the Options UI shows or hides capability-dependent settings live (e.g. haptics when
+/// a controller is plugged in on desktop, or mouse/keyboard settings when peripherals are used on
+/// mobile).
+pub struct DeviceCapabilitiesPlugin;
+
+impl Plugin for DeviceCapabilitiesPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<DeviceCapabilities>()
+            .add_systems(PreUpdate, detect_device_capabilities_system);
+    }
+}
+
+fn is_hardware_keyboard_key(key_code: KeyCode) -> bool {
+    !matches!(
+        key_code,
+        KeyCode::AudioVolumeUp
+            | KeyCode::AudioVolumeDown
+            | KeyCode::AudioVolumeMute
+            | KeyCode::BrowserBack
+            | KeyCode::Unidentified(_)
+    )
+}
+
+fn detect_device_capabilities_system(
+    mut caps: ResMut<DeviceCapabilities>,
+    gamepads: Query<&Gamepad>,
+    mut mouse_motion: MessageReader<MouseMotion>,
+    mut mouse_buttons: MessageReader<MouseButtonInput>,
+    mut mouse_wheel: MessageReader<MouseWheel>,
+    mut key_events: MessageReader<KeyboardInput>,
+) {
+    let gamepad_connected = !gamepads.is_empty();
+    if caps.has_gamepad != gamepad_connected {
+        caps.has_gamepad = gamepad_connected;
+    }
+
+    let saw_mouse =
+        !mouse_motion.is_empty() || !mouse_buttons.is_empty() || !mouse_wheel.is_empty();
+    mouse_motion.clear();
+    mouse_buttons.clear();
+    mouse_wheel.clear();
+    if saw_mouse && !caps.has_mouse {
+        caps.has_mouse = true;
+    }
+
+    let mut saw_keyboard = false;
+    for ev in key_events.read() {
+        if ev.state == ButtonState::Pressed && is_hardware_keyboard_key(ev.key_code) {
+            saw_keyboard = true;
+        }
+    }
+    if saw_keyboard && !caps.has_keyboard {
+        caps.has_keyboard = true;
+    }
 }

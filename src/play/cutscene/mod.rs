@@ -1,4 +1,6 @@
 pub mod dialogue;
+pub mod runner;
+pub mod timeline;
 pub mod video;
 
 use bevy::prelude::*;

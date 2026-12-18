@@ -400,6 +400,7 @@ pub(super) fn bake_filtered_symbols(atlas: &mut AnimateAtlas, dir: &Path) {
                 first_frame: 0,
                 last_frame: -1,
                 loop_mode: "LP".to_string(),
+                movie_clip: false,
                 color: element.color,
                 filters: None,
             };

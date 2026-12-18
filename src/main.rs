@@ -34,6 +34,7 @@ use ui::{
 };
 use utils::alphabet::AlphabetPlugin;
 use utils::mem_report::MemReportPlugin;
+use utils::pipeline_report::{PipelineReportPlugin, PipelineWarmupPlugin};
 
 fn main() {
     // Must run first, while the process is still single-threaded (see the SAFETY note).
@@ -131,11 +132,13 @@ fn main() {
                 // Audio output (miniaudio) and the `AudioSource` asset; Bevy's own audio is off.
                 .add_plugins(core::audio::backend::AudioPlugin::default())
                 .add_plugins(ui::results::ResultsPlugin)
+                .add_plugins(core::preferences::DeviceCapabilitiesPlugin)
+                .add_plugins(core::discord_rpc::DiscordRpcPlugin)
                 .add_plugins((
                     AnimationsPlugin,
                     AlphabetPlugin,
                     FrameLimiterPlugin,
-                    MemReportPlugin,
+                    (MemReportPlugin, PipelineReportPlugin, PipelineWarmupPlugin),
                     LoadingScreenPlugin,
                     SoundTrayPlugin,
                     ui::screenshot::ScreenshotKeyPlugin,

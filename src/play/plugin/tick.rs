@@ -189,6 +189,12 @@ pub(super) fn tick_play_state(
     state.master_volume = sound_tray
         .as_deref()
         .map_or(1.0, |st| f64::from(st.effective_volume()));
+    if state.audio_analyzer.is_none() {
+        state.audio_analyzer = audio_res.output.as_deref().map(|o| o.analyzer().clone());
+    }
+    if let Some(analyzer) = &state.audio_analyzer {
+        analyzer.attach_stems(&audio_res.audio.stem_taps);
+    }
     let auto_pause_enabled = preferences
         .as_deref()
         .is_none_or(|p| p.snapshot().auto_pause);
@@ -315,7 +321,15 @@ pub(super) fn tick_play_state(
     }
 
     let dt = f64::from(time.delta_secs()).min(0.1);
-    let master_ms = audio_res.audio.master_time_ms(&audio_res.sinks);
+    // Follow the audio as heard: script effects on the music or master bus delay it, and so
+    // does the device itself when latency compensation is on.
+    let song_latency_ms = audio_res.output.as_deref().map_or(0.0, |out| {
+        out.buses().song_latency_ms() + out.clock_latency_ms()
+    });
+    let master_ms = audio_res
+        .audio
+        .master_time_ms(&audio_res.sinks)
+        .map(|ms| ms - song_latency_ms);
     state.audio_finished = state.phase == PlayPhase::Playing
         && !state.is_in_countdown
         && audio_res.audio.all_tracks_finished(&audio_res.sinks);
@@ -356,7 +370,7 @@ pub(super) fn tick_play_state(
     let mut ecs_cmds: Vec<ScriptCommand> = std::mem::take(&mut scripts.pending_ecs.0);
     let run_update = !is_paused && scripts.script_host.has_frame_update_work();
     let step_dt = if is_paused { 0.0 } else { dt };
-    if !hooks.is_empty() || run_update {
+    if !hooks.is_empty() || run_update || !state.cutscenes.pending_calls.is_empty() {
         sync_script_entity_maps(&mut state, &scripts, &hud_texts, &audio_res.sinks);
         let frame_cmds = state.run_script_hooks(
             hooks,

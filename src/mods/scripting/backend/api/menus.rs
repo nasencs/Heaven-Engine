@@ -184,6 +184,45 @@ fn api_skip_results(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Scr
     Ok(ScriptValue::Null)
 }
 
+fn opt_str_arg(args: &[ScriptValue], idx: usize) -> Result<Option<String>, String> {
+    match args.get(idx) {
+        None | Some(ScriptValue::Null) => Ok(None),
+        Some(_) => {
+            let s = arg_str(args, idx)?.trim();
+            Ok((!s.is_empty()).then(|| s.to_string()))
+        }
+    }
+}
+
+fn api_set_discord_presence(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let details = arg_str(args, 0)?.to_string();
+    let state = opt_str_arg(args, 1)?.unwrap_or_default();
+    let large_image = opt_str_arg(args, 2)?;
+    let large_text = opt_str_arg(args, 3)?;
+    let small_image = opt_str_arg(args, 4)?;
+    let small_text = opt_str_arg(args, 5)?;
+    ctx.commands.push(ScriptCommand::SetDiscordPresence {
+        details,
+        state,
+        large_image,
+        large_text,
+        small_image,
+        small_text,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_clear_discord_presence(
+    ctx: &mut ScriptContext,
+    _: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::ClearDiscordPresence);
+    Ok(ScriptValue::Null)
+}
+
 pub fn api_entries() -> Vec<ScriptApiEntry> {
     vec![
         ScriptApiEntry::new(&["menu_state"], &[0], api_menu_state),
@@ -201,5 +240,15 @@ pub fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["set_sticker_pack"], &[1], api_set_sticker_pack),
         ScriptApiEntry::new(&["set_results_character"], &[1], api_set_results_character),
         ScriptApiEntry::new(&["skip_results"], &[0, 1], api_skip_results),
+        ScriptApiEntry::new(
+            &["set_discord_presence", "discord_rpc"],
+            &[1, 2, 3, 4, 5, 6],
+            api_set_discord_presence,
+        ),
+        ScriptApiEntry::new(
+            &["clear_discord_presence", "reset_discord_presence"],
+            &[0],
+            api_clear_discord_presence,
+        ),
     ]
 }

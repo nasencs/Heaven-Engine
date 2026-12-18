@@ -152,6 +152,10 @@ pub(super) fn execute_song_reload(
     for ent in reload_cleanup {
         commands.entity(ent).despawn();
     }
+    audio_res.fx.reset(
+        super::audio_fx::output_buses(audio_res.output.as_deref()),
+        &audio_res.audio,
+    );
     audio_res
         .audio
         .despawn_and_unload(commands, &mut audio_res.synced_songs);

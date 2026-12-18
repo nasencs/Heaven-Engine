@@ -137,6 +137,17 @@ mod menu_automation {
             parse(r#"{"id":5,"method":"trim_heap"}"#),
             EditorRequest::TrimHeap
         ));
+        assert!(matches!(
+            parse(r#"{"id":6,"method":"play_cutscene","params":{"id":"intro"}}"#),
+            EditorRequest::PlayCutscene { id: Some(id), cutscene: None } if id == "intro"
+        ));
+        assert!(matches!(
+            parse(r#"{"id":7,"method":"play_cutscene","params":{"cutscene":{"steps":[]}}}"#),
+            EditorRequest::PlayCutscene {
+                id: None,
+                cutscene: Some(_)
+            }
+        ));
     }
 
     #[test]

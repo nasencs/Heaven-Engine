@@ -542,6 +542,7 @@ pub(crate) fn bake_timeline_list(
                             first_frame: 0,
                             last_frame: -1,
                             loop_mode: "LP".to_string(),
+                            movie_clip: false,
                             color: [1.0; 4],
                             filters: None,
                         }],

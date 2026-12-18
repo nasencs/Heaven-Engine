@@ -93,24 +93,16 @@ fn reset_viz(state) {
     state
 }
 
+/// Shows the instrumental's speaker bars (bass on the left), as heard now. Called every frame;
+/// extra calls in the same frame change nothing, since the bars move at a limited speed.
 fn pulse_viz(state) {
     if !state.active { return; }
-    let vol = clamp(sound_volume(), 0.0, 1.0);
+    let silent = sound_volume() <= 0.0;
+    let bars = audio_bars("stem:inst", 7);
     let i = 1;
     while i <= 7 {
-        // Level in 0..=6 matching ABotVis.hx: 0 = hidden (silent), 1..=6 -> frame 5..=0.
-        let raw_level = if i <= 2 {
-            rand_int(2, 5)
-        } else if i <= 4 {
-            rand_int(1, 4)
-        } else {
-            rand_int(0, 3)
-        };
-        let level = if vol <= 0.001 {
-            0
-        } else {
-            (raw_level.to_float() * vol).round().to_int()
-        };
+        // Level 0..=6: 0 hides the bar, 1..=6 shows frame 5..=0 (frame 0 is the tallest).
+        let level = if silent { 0 } else { (bars[i - 1] * 6.0).round().to_int() };
         let id = "abot_viz_" + i;
         if level <= 0 {
             prop_visible(id, false);

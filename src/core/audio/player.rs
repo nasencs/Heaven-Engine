@@ -4,9 +4,10 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use crate::core::audio::backend::{
-    AudioPlayer, AudioSink, AudioSinkPlayback, ChannelCount, PlaybackMode, PlaybackSettings,
-    SampleRate, Volume,
+    AudioPlayer, AudioRoute, AudioSink, AudioSinkPlayback, ChannelCount, PlaybackMode,
+    PlaybackSettings, SampleRate, Volume,
 };
+use crate::core::audio::fx::FxChain;
 use bevy::asset::LoadState;
 use bevy::prelude::{AssetServer, Assets, Commands, Entity, Handle, Query, Resource};
 
@@ -37,6 +38,31 @@ struct PendingTrackDecode {
     bytes: Arc<[u8]>,
 }
 
+/// One effect chain per stem role. The chains outlive the song mix, so scripts can set them up
+/// before the stems finish decoding; they are emptied when the song is unloaded.
+#[derive(Debug, Clone, Default)]
+pub struct StemFxChains {
+    chains: [FxChain; 5],
+}
+
+impl StemFxChains {
+    fn slot(role: TrackRole) -> usize {
+        crate::core::audio::fx::analysis::stem_slot(role)
+    }
+
+    pub fn chain(&self, role: TrackRole) -> &FxChain {
+        // `slot` maps every role into the array; index 0 is never out of range.
+        self.chains.get(Self::slot(role)).unwrap_or(&self.chains[0])
+    }
+
+    /// Removes every stem effect and recentres every stem.
+    pub fn reset(&self) {
+        for chain in &self.chains {
+            chain.clear();
+        }
+    }
+}
+
 /// Coordinates multi-track song stems through a single sample-locked [`SyncedSongAudio`] mix.
 #[derive(Resource)]
 pub struct SongAudioPlayer {
@@ -56,6 +82,10 @@ pub struct SongAudioPlayer {
     mix_empty: bool,
     pub(super) pending_play_from_ms: Option<f64>,
     pending_decode_rx: Option<Mutex<mpsc::Receiver<Option<DecodedMixResult>>>>,
+    /// Per-stem effects, run inside the song mix.
+    pub stem_fx: StemFxChains,
+    /// Analysis taps of the stems (visualizers); kept across songs.
+    pub stem_taps: crate::core::audio::fx::StemTaps,
 }
 
 impl Default for SongAudioPlayer {
@@ -77,6 +107,8 @@ impl Default for SongAudioPlayer {
             mix_empty: false,
             pending_play_from_ms: None,
             pending_decode_rx: None,
+            stem_fx: StemFxChains::default(),
+            stem_taps: crate::core::audio::fx::StemTaps::default(),
         }
     }
 }
@@ -206,6 +238,12 @@ impl SongAudioPlayer {
             synced_assets.remove(&handle);
         }
         self.despawn_all(commands);
+        self.stem_fx.reset();
+    }
+
+    /// Sample rate of the song mix once it exists.
+    pub fn mix_sample_rate(&self) -> Option<u32> {
+        self.mix_sample_rate.map(SampleRate::get)
     }
 
     #[cfg(test)]
@@ -316,13 +354,20 @@ impl SongAudioPlayer {
 
         let mix_controls: Arc<[MixTrackControl]> = Arc::from(res.controls);
         let cursor_frames = Arc::new(AtomicUsize::new(0));
+        let stem_fx: Arc<[Option<FxChain>]> = mix_controls
+            .iter()
+            .map(|c| Some(self.stem_fx.chain(c.role).clone()))
+            .collect();
         let synced = SyncedSongAudio::with_stream(
             Arc::clone(&mix_controls),
             res.target_channels,
             res.target_rate,
             Arc::clone(&cursor_frames),
             res.stream,
-        );
+        )
+        .with_stem_fx(stem_fx)
+        .with_stem_taps(self.stem_taps.clone());
+        self.stem_taps.set_sample_rate(res.target_rate.get());
         let mix_handle = synced_assets.add(synced);
         let mix_entity = commands
             .spawn((
@@ -334,6 +379,7 @@ impl SongAudioPlayer {
                     paused: true,
                     ..Default::default()
                 },
+                AudioRoute::MUSIC,
             ))
             .id();
 

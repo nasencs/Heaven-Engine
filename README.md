@@ -43,6 +43,7 @@ Details in [docs/TESTING.md](docs/TESTING.md).
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Map of `src/` as it exists today. |
 | [docs/TESTING.md](docs/TESTING.md) | How tests are organized, run and added. |
 | [docs/CLI-FLAGS.md](docs/CLI-FLAGS.md) | Command-line flags and environment variables. |
+| [docs/DISCORD-RPC.md](docs/DISCORD-RPC.md) | Discord Rich Presence setup, automatic states and modding API. |
 | [docs/GOAL.md](docs/GOAL.md) | Product scope, exclusions and open decisions. |
 | [docs/PERFORMANCE-PLAN.md](docs/PERFORMANCE-PLAN.md) | Measured memory/CPU baseline and the optimization plan. |
 

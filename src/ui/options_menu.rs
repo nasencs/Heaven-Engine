@@ -10,12 +10,14 @@ use bevy::sprite::Anchor;
 use bevy::text::{Justify, TextBounds};
 
 use crate::core::preferences::UserPreferences;
-use crate::core::preferences::registry::SettingCategory;
+use crate::core::preferences::registry::{DeviceCapabilities, SettingCategory};
 use crate::mods::ModRegistry;
 use crate::utils::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
 use super::genesis_style::{ACCENT_CYAN, flx, rect_tl, vcr_font, vcr_text};
-use super::main_menu::{MainMenuState, MainMenuSubScreen, OptionsItem, display_options_items};
+use super::main_menu::{
+    MainMenuState, MainMenuSubScreen, OptionsItem, display_options_items_for_caps,
+};
 use super::menu_shared::{ActiveScene, AppScene};
 
 const Z_DIM: f32 = 30.0;
@@ -66,6 +68,7 @@ struct OptionsAssets<'w> {
     mods: Res<'w, ModRegistry>,
     asset_server: Res<'w, AssetServer>,
     prefs: Option<Res<'w, UserPreferences>>,
+    device_caps: Option<Res<'w, DeviceCapabilities>>,
 }
 
 fn tab_width(label: &str) -> f32 {
@@ -137,7 +140,13 @@ fn draw_options_system(
         spawn_static(&mut commands, &assets);
     }
 
-    let items = display_options_items(menu.rebinding_key, &app_scene, assets.prefs.as_deref());
+    let caps = assets.device_caps.as_deref().copied().unwrap_or_default();
+    let items = display_options_items_for_caps(
+        menu.rebinding_key,
+        &app_scene,
+        assets.prefs.as_deref(),
+        caps,
+    );
     if items.is_empty() {
         return;
     }
@@ -170,7 +179,8 @@ fn draw_options_system(
     let new_scroll = if scroll_settled { target_scroll } else { eased };
 
     let signature = format!(
-        "{selected}|{new_scroll:.1}|{}",
+        "{selected}|{}|{new_scroll:.1}|{}",
+        items.len(),
         items
             .iter()
             .map(|i| i.value.as_str())

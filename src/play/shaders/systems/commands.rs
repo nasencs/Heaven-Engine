@@ -599,7 +599,7 @@ pub(super) fn apply_shader_script_command(
                 },
             );
         }
-        ShaderScriptCommand::SetCustomShader { target, path } => {
+        ShaderScriptCommand::SetCustomShader { target, path, glsl } => {
             let trimmed = path.trim();
             if trimmed.is_empty()
                 || trimmed.eq_ignore_ascii_case("none")
@@ -619,6 +619,7 @@ pub(super) fn apply_shader_script_command(
                     actors,
                     |mat| {
                         mat.custom_shader = None;
+                        mat.glsl = None;
                     },
                 );
                 return;
@@ -638,32 +639,43 @@ pub(super) fn apply_shader_script_command(
                     actors,
                     |mat| {
                         mat.custom_shader = None;
+                        mat.glsl = None;
                         mat.config.mode_flags |= mode_bit;
                     },
                 );
                 return;
             }
-            let Some(shader_file) = mods.resolve_with_extensions(trimmed, &["wgsl", "wesl"]) else {
-                warn!("shader({target}): could not find '{trimmed}'");
-                return;
-            };
-            let Ok(src) = std::fs::read_to_string(&shader_file) else {
-                warn!(
-                    "shader({target}): failed to read '{}'",
-                    shader_file.display()
-                );
-                return;
-            };
-            let srv_path = mods.to_asset_server_path(&shader_file);
-            let is_wesl = shader_file
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("wesl"));
-            let shader = if is_wesl {
-                Shader::from_wesl(src, srv_path.clone())
+            let shader = if let Some(converted) = &glsl {
+                // Converted from GLSL when the script command was handled.
+                let srv_path = mods
+                    .resolve_with_extensions(trimmed, &crate::play::shaders::glsl::GLSL_EXTENSIONS)
+                    .map_or_else(|| trimmed.to_string(), |f| mods.to_asset_server_path(&f));
+                Shader::from_wesl(converted.wesl.clone(), format!("{srv_path}.wesl"))
             } else {
-                Shader::from_wgsl(src, srv_path.clone())
+                let Some(shader_file) = mods.resolve_with_extensions(trimmed, &["wgsl", "wesl"])
+                else {
+                    warn!("shader({target}): could not find '{trimmed}'");
+                    return;
+                };
+                let Ok(src) = std::fs::read_to_string(&shader_file) else {
+                    warn!(
+                        "shader({target}): failed to read '{}'",
+                        shader_file.display()
+                    );
+                    return;
+                };
+                let srv_path = mods.to_asset_server_path(&shader_file);
+                let is_wesl = shader_file
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("wesl"));
+                if is_wesl {
+                    Shader::from_wesl(src, srv_path)
+                } else {
+                    Shader::from_wgsl(src, srv_path)
+                }
             };
+            let srv_path = shader.path.clone();
             let uuid = deterministic_shader_uuid(&srv_path);
             if let Some(shader_assets) = shaders {
                 let _ = shader_assets.insert(bevy::asset::AssetId::Uuid { uuid }, shader);
@@ -683,6 +695,7 @@ pub(super) fn apply_shader_script_command(
                 actors,
                 |mat| {
                     mat.custom_shader = Some(shader_handle.clone());
+                    mat.glsl = glsl.clone();
                 },
             );
         }
@@ -709,7 +722,8 @@ pub(super) fn apply_shader_script_command(
                 }
                 return;
             }
-            let key_lower = key.trim().to_ascii_lowercase();
+            let key_name = key.trim().to_string();
+            let key_lower = key_name.to_ascii_lowercase();
             mutate_target_materials(
                 &target,
                 false,
@@ -722,7 +736,18 @@ pub(super) fn apply_shader_script_command(
                 stage_props,
                 dynamic_props,
                 actors,
-                |mat| apply_param_to_config(&mut mat.config, &key_lower, values),
+                |mat| {
+                    // A converted GLSL shader's uniforms are set by their own name.
+                    if let Some(uniform) = mat.glsl.as_ref().and_then(|g| g.uniform(&key_name)) {
+                        crate::play::shaders::glsl::write_uniform(
+                            &mut mat.config.custom_params,
+                            uniform,
+                            values,
+                        );
+                    } else {
+                        apply_param_to_config(&mut mat.config, &key_lower, values);
+                    }
+                },
             );
         }
         ShaderScriptCommand::SetShaderTex { target, path } => {

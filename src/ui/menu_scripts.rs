@@ -250,6 +250,7 @@ pub(crate) fn tick_menu_scripts_system(
     store: Option<ResMut<ModStore>>,
     mut runtime: ResMut<MenuScriptRuntime>,
     mut look: ResMut<MenuScriptLook>,
+    mut discord_rpc: Option<ResMut<crate::core::discord_rpc::DiscordRpcState>>,
     results: Option<Res<crate::ui::results::ResultsScreen>>,
 ) {
     let Some(state) = menu_state_name(&app_scene, &menu) else {
@@ -291,6 +292,11 @@ pub(crate) fn tick_menu_scripts_system(
     };
     for cmd in run_menu_hooks(host, &mods, store_ref, &look, frame) {
         if look.apply(&cmd) {
+            continue;
+        }
+        if let Some(rpc) = discord_rpc.as_deref_mut()
+            && rpc.apply_script_command(&cmd, app_scene.current)
+        {
             continue;
         }
         if let ScriptCommand::Log {

@@ -2,7 +2,10 @@ use std::collections::HashMap;
 
 use bevy::prelude::Color;
 
-use super::animate_atlas::{AnimateAtlas, AnimateTimelineLayer, layers_duration};
+use super::animate_atlas::{
+    AnimateAtlas, AnimateElement, AnimateLayerType, AnimateTimelineFrame, AnimateTimelineLayer,
+    layers_duration,
+};
 use super::base::BaseAnimationData;
 
 /// Multiplies a base sprite tint color by a Flash frame/symbol color transform `[r, g, b, a]`.
@@ -807,4 +810,270 @@ pub(crate) fn mul_affine(a: [f32; 6], b: [f32; 6]) -> [f32; 6] {
         a[0] * b[4] + a[2] * b[5] + a[4],
         a[1] * b[4] + a[3] * b[5] + a[5],
     ]
+}
+
+// ---------------------------------------------------------------------------------------------
+// flixel-animate timeline bounds.
+
+/// A rectangle as flixel measures bounds: empty when its width or height is 0, but still
+/// placed (an empty frame of a nested symbol contributes its origin point).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct BoundsRect {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+impl BoundsRect {
+    const ZERO: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        w: 0.0,
+        h: 0.0,
+    };
+
+    fn is_empty(self) -> bool {
+        self.w == 0.0 || self.h == 0.0
+    }
+
+    fn union(self, other: Self) -> Self {
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        Self {
+            x,
+            y,
+            w: (self.x + self.w).max(other.x + other.w) - x,
+            h: (self.y + self.h).max(other.y + other.h) - y,
+        }
+    }
+
+    /// The part of `self` inside `masker` (unchanged when the masker is empty).
+    fn masked_by(self, masker: Self) -> Self {
+        if masker.is_empty() {
+            return self;
+        }
+        let x1 = self.x.max(masker.x);
+        let y1 = self.y.max(masker.y);
+        let x2 = (self.x + self.w).min(masker.x + masker.w);
+        let y2 = (self.y + self.h).min(masker.y + masker.h);
+        if x2 <= x1 || y2 <= y1 {
+            return Self::ZERO;
+        }
+        Self {
+            x: x1,
+            y: y1,
+            w: x2 - x1,
+            h: y2 - y1,
+        }
+    }
+
+    /// Axis-aligned box around the rectangle transformed by `m` (`[a, b, c, d, tx, ty]`). An
+    /// empty rectangle becomes the point `(tx, ty)`.
+    fn transformed(self, m: [f32; 6]) -> Self {
+        let [a, b, c, d, tx, ty] = m;
+        if self.is_empty() {
+            return Self {
+                x: tx,
+                y: ty,
+                w: 0.0,
+                h: 0.0,
+            };
+        }
+        let corners = [
+            (self.x, self.y),
+            (self.x + self.w, self.y),
+            (self.x + self.w, self.y + self.h),
+            (self.x, self.y + self.h),
+        ];
+        let (mut x0, mut y0, mut x1, mut y1) = (
+            f32::INFINITY,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NEG_INFINITY,
+        );
+        for (x, y) in corners {
+            let (px, py) = (a * x + c * y, b * x + d * y);
+            x0 = x0.min(px);
+            y0 = y0.min(py);
+            x1 = x1.max(px);
+            y1 = y1.max(py);
+        }
+        Self {
+            x: x0 + tx,
+            y: y0 + ty,
+            w: x1 - x0,
+            h: y1 - y0,
+        }
+    }
+}
+
+/// Whether flixel-animate draws and measures `layers[i]`: masks never; masked layers only when
+/// their mask is above them; guide layers like normal ones.
+fn flixel_layer_visible(layers: &[AnimateTimelineLayer], i: usize) -> bool {
+    match layers.get(i).map(|l| l.layer_type) {
+        Some(AnimateLayerType::Normal | AnimateLayerType::Guide) => true,
+        Some(AnimateLayerType::Clipped) => flixel_clipper_of(layers, i).is_some(),
+        _ => false,
+    }
+}
+
+/// The mask layer above `layers[i]` it is clipped by.
+fn flixel_clipper_of(layers: &[AnimateTimelineLayer], i: usize) -> Option<&AnimateTimelineLayer> {
+    let name = layers.get(i)?.clipped_by.as_deref()?;
+    layers
+        .get(..i)?
+        .iter()
+        .rev()
+        .find(|l| l.layer_type == AnimateLayerType::Clipper && l.name == name)
+}
+
+fn flixel_frame_at(layer: &AnimateTimelineLayer, index: i64) -> Option<&AnimateTimelineFrame> {
+    let index = index.max(0) as usize;
+    layer
+        .frames
+        .iter()
+        .find(|f| index >= f.index && index < f.index + f.duration)
+}
+
+/// Frame of a nested symbol shown at `rel` frames into its parent keyframe.
+fn flixel_symbol_frame(elem: &AnimateElement, rel: i64, frame_count: usize) -> i64 {
+    if elem.movie_clip {
+        return 0;
+    }
+    let first = elem.first_frame as i64;
+    let index = first + rel;
+    let last = frame_count as i64 - 1;
+    let mode = elem.loop_mode.to_ascii_lowercase();
+    match mode.as_str() {
+        "sf" | "singleframe" => first,
+        "po" | "playonce" => index.min(last),
+        _ => {
+            let range = last + 1;
+            if range <= 0 {
+                index
+            } else {
+                index.rem_euclid(range)
+            }
+        }
+    }
+}
+
+fn flixel_sprite_bounds(atlas: &AnimateAtlas, name: &str, matrix: [f32; 6]) -> BoundsRect {
+    let rect = atlas
+        .sprite_lookup
+        .get(name)
+        .and_then(|&i| atlas.sprites.get(i))
+        .map_or(BoundsRect::ZERO, |s| {
+            let (w, h) = if s.rotated { (s.h, s.w) } else { (s.w, s.h) };
+            BoundsRect {
+                x: 0.0,
+                y: 0.0,
+                w: w as f32,
+                h: h as f32,
+            }
+        });
+    rect.transformed(matrix)
+}
+
+fn flixel_element_bounds(
+    atlas: &AnimateAtlas,
+    elem: &AnimateElement,
+    rel: i64,
+    depth: u8,
+) -> BoundsRect {
+    if let Some(name) = &elem.sprite_name {
+        return flixel_sprite_bounds(atlas, name, elem.matrix);
+    }
+    if let Some(sym) = &elem.symbol_name
+        && let Some(layers) = find_symbol_layers(atlas, sym)
+    {
+        let index = flixel_symbol_frame(elem, rel, layers_duration(layers));
+        return flixel_timeline_bounds(atlas, layers, index, depth + 1).transformed(elem.matrix);
+    }
+    if let Some(bm) = &elem.bitmap_fallback {
+        return flixel_sprite_bounds(atlas, &bm.sprite_name, mul_affine(elem.matrix, bm.matrix));
+    }
+    BoundsRect::ZERO.transformed(elem.matrix)
+}
+
+fn flixel_frame_bounds(
+    atlas: &AnimateAtlas,
+    layers: &[AnimateTimelineLayer],
+    layer_idx: usize,
+    frame: &AnimateTimelineFrame,
+    rel: i64,
+    depth: u8,
+) -> BoundsRect {
+    let mut elems = frame.elements.iter();
+    let Some(first) = elems.next() else {
+        return BoundsRect::ZERO;
+    };
+    let mut rect = flixel_element_bounds(atlas, first, rel, depth);
+    for elem in elems {
+        rect = rect.union(flixel_element_bounds(atlas, elem, rel, depth));
+    }
+    let clipped = layers
+        .get(layer_idx)
+        .is_some_and(|l| l.layer_type == AnimateLayerType::Clipped);
+    if clipped && let Some(mask) = flixel_clipper_of(layers, layer_idx) {
+        let mask_idx = layers
+            .iter()
+            .position(|l| std::ptr::eq(l, mask))
+            .unwrap_or(layer_idx);
+        let at = rel + frame.index as i64;
+        let masker = flixel_frame_at(mask, at).map_or(BoundsRect::ZERO, |f| {
+            flixel_frame_bounds(atlas, layers, mask_idx, f, at - f.index as i64, depth)
+        });
+        rect = rect.masked_by(masker);
+    }
+    rect
+}
+
+fn flixel_timeline_bounds(
+    atlas: &AnimateAtlas,
+    layers: &[AnimateTimelineLayer],
+    index: i64,
+    depth: u8,
+) -> BoundsRect {
+    if depth > 32 {
+        return BoundsRect::ZERO;
+    }
+    let mut rect: Option<BoundsRect> = None;
+    for (i, layer) in layers.iter().enumerate() {
+        if !flixel_layer_visible(layers, i) {
+            continue;
+        }
+        let Some(frame) = flixel_frame_at(layer, index) else {
+            continue;
+        };
+        if frame.elements.is_empty() {
+            continue;
+        }
+        let bounds =
+            flixel_frame_bounds(atlas, layers, i, frame, index - frame.index as i64, depth);
+        if bounds.is_empty() {
+            continue;
+        }
+        rect = Some(rect.map_or(bounds, |r| r.union(bounds)));
+    }
+    rect.unwrap_or(BoundsRect::ZERO)
+}
+
+/// flixel-animate's `Timeline._bounds` of the main timeline, measured the way it does when the
+/// atlas loads (`getWholeBounds`): every frame's box, where a nested symbol contributes the
+/// box of its own contents transformed as a whole (so rotated symbols count with their
+/// rotated box, not their tight outline), movie clips their first frame and masked layers
+/// only the part inside their mask. Returns `(bounds_min, bounds_size)`.
+pub fn flixel_whole_bounds(atlas: &AnimateAtlas) -> ([f32; 2], [f32; 2]) {
+    let layers = &atlas.main_layers;
+    let mut rect: Option<BoundsRect> = None;
+    for index in 0..layers_duration(layers) {
+        let bounds = flixel_timeline_bounds(atlas, layers, index as i64, 0);
+        if bounds.is_empty() {
+            continue;
+        }
+        rect = Some(rect.map_or(bounds, |r| r.union(bounds)));
+    }
+    rect.map_or(([0.0, 0.0], [100.0, 100.0]), |r| ([r.x, r.y], [r.w, r.h]))
 }

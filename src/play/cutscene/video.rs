@@ -22,7 +22,6 @@ use crate::play::hud::subtitles::parse_srt;
 use crate::play::playlist::PlayStatePlaylist;
 use crate::play::scene::PlayState;
 use crate::play::types::PlayPhase;
-use crate::ui::SoundTrayState;
 use crate::utils::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
 const VIDEO_BACKDROP_Z: f32 = 85.0;
@@ -291,7 +290,7 @@ fn finish_video(
     state.is_in_cutscene = false;
     if is_ending {
         state.end_song(playlist);
-    } else if state.is_in_countdown && state.countdown_paused {
+    } else if state.may_resume_countdown() {
         state.set_hud_visible(true, false);
         state.start_countdown();
     }
@@ -307,7 +306,6 @@ pub fn tick_video_cutscene_system(
     mut audio_sources: ResMut<Assets<AudioSource>>,
     keys: Res<ButtonInput<KeyCode>>,
     controls: Res<Controls>,
-    sound_tray: Option<Res<SoundTrayState>>,
     mut state: ResMut<PlayState>,
     mut playlist: ResMut<PlayStatePlaylist>,
     mut vid: ResMut<VideoCutsceneState>,
@@ -319,9 +317,6 @@ pub fn tick_video_cutscene_system(
         state.phase,
         PlayPhase::Loading | PlayPhase::Paused(_) | PlayPhase::GameOver | PlayPhase::Ended
     );
-    let master_vol = sound_tray
-        .as_deref()
-        .map_or(1.0_f32, |st| st.effective_volume_with_focus());
 
     let cmds: Vec<VideoCutsceneCmd> = vid.pending_cmds.drain(..).collect();
     for cmd in cmds {
@@ -459,9 +454,10 @@ pub fn tick_video_cutscene_system(
                             AudioPlayer(audio_handle),
                             PlaybackSettings {
                                 mode: PlaybackMode::Despawn,
-                                volume: Volume::Linear(master_vol),
+                                volume: Volume::Linear(1.0),
                                 ..default()
                             },
+                            crate::core::audio::backend::AudioRoute::MUSIC,
                             VideoAudioPlayer,
                             crate::ui::soundtray::SelfManagedVolume,
                         ))
@@ -497,7 +493,7 @@ pub fn tick_video_cutscene_system(
             sink.pause();
         } else {
             sink.play();
-            let desired = master_vol.max(0.0);
+            let desired = 1.0;
             if (sink.volume().to_linear() - desired).abs() > 1e-4 {
                 sink.set_volume(Volume::Linear(desired));
             }

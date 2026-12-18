@@ -4,12 +4,15 @@
 //! Adapted from `bevy_audio` 0.20 (MIT OR Apache-2.0); spatial audio and `Pitch` are left out
 //! because nothing in the engine uses them.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use super::codec::{AudioLoader, AudioSource, Decodable};
 use super::miniaudio::{MiniaudioOutput, OUTPUT_CHANNELS};
 use super::output::{Mixer, Player, VoiceSettings, mixer};
 use super::source::{ChannelCount, Repeat, SampleRate, SeekError};
+use crate::core::audio::fx::{AudioAnalyzer, BusId, FxChain, MixBuses};
+use crate::core::preferences::UserPreferences;
 use bevy::app::{App, Plugin, PostUpdate};
 use bevy::asset::{Asset, AssetApp, Assets, Handle};
 use bevy::ecs::prelude::*;
@@ -110,6 +113,29 @@ impl PlaybackSettings {
     };
 }
 
+/// Where a sound is mixed: its bus and, optionally, an effect chain of its own. Read once,
+/// when playback starts. Sounds without it play on the SFX bus.
+#[derive(Component, Clone, Debug, Default)]
+pub struct AudioRoute {
+    pub bus: BusId,
+    pub fx: Option<FxChain>,
+}
+
+impl AudioRoute {
+    pub const MUSIC: AudioRoute = AudioRoute {
+        bus: BusId::MUSIC,
+        fx: None,
+    };
+    pub const SFX: AudioRoute = AudioRoute {
+        bus: BusId::SFX,
+        fx: None,
+    };
+    pub const UI: AudioRoute = AudioRoute {
+        bus: BusId::UI,
+        fx: None,
+    };
+}
+
 /// Plays the asset `S` (an [`AudioSource`] unless stated) once it has loaded.
 #[derive(Component, Debug)]
 #[require(PlaybackSettings)]
@@ -155,6 +181,18 @@ pub struct AudioSink {
     player: Player,
     /// Volume to restore on unmute while muted.
     managed_volume: Option<Volume>,
+}
+
+impl AudioSink {
+    /// Moves this sound to another bus.
+    pub fn set_bus(&self, bus: BusId) {
+        self.player.set_bus(bus);
+    }
+
+    /// Replaces this sound's own effect chain.
+    pub fn set_fx(&self, fx: Option<FxChain>) {
+        self.player.set_fx(fx);
+    }
 }
 
 impl AudioSinkPlayback for AudioSink {
@@ -229,13 +267,38 @@ impl AudioSinkPlayback for AudioSink {
 pub struct AudioOutput {
     mixer: Option<Mixer>,
     device: Option<MiniaudioOutput>,
+    /// The mixer's buses, or detached ones without a mixer.
+    buses: MixBuses,
+    analyzer: AudioAnalyzer,
+    /// Device period asked for, in milliseconds (0: the backend's default).
+    period_ms: u32,
+    /// The song clock subtracts the output latency (`compensateOutputLatency`).
+    compensate_latency: bool,
 }
 
+/// Measured output latency in milliseconds as `f64` bits (NaN: no device), for the Options
+/// screen, which has no access to the output.
+static OUTPUT_LATENCY_MS_BITS: AtomicU64 = AtomicU64::new(0x7ff8_0000_0000_0000);
+
+/// Output latency of the open device in milliseconds, if one is open.
+pub fn measured_output_latency_ms() -> Option<f64> {
+    let ms = f64::from_bits(OUTPUT_LATENCY_MS_BITS.load(Ordering::Relaxed));
+    ms.is_finite().then_some(ms)
+}
+
+/// Rate detached buses build effects for when there is no device.
+const DETACHED_RATE: u32 = 48_000;
+
 impl AudioOutput {
-    /// Opens the default playback device through miniaudio.
+    /// Opens the default playback device through miniaudio with the default buffer.
     pub fn open_default() -> Self {
+        Self::open_with(0, true)
+    }
+
+    /// Opens the default playback device asking for periods of `period_ms` (0: default).
+    pub fn open_with(period_ms: u32, compensate_latency: bool) -> Self {
         let mut mixer_handle = None;
-        let device = MiniaudioOutput::open(|rate| {
+        let device = MiniaudioOutput::open(period_ms, |rate| {
             let channels = ChannelCount::new(OUTPUT_CHANNELS).unwrap_or(ChannelCount::MIN);
             let rate = SampleRate::new(rate).unwrap_or(SampleRate::MIN);
             let (handle, mut output) = mixer(channels, rate);
@@ -243,35 +306,108 @@ impl AudioOutput {
             Box::new(move |out: &mut [f32]| output.render(out))
         });
         match device {
-            Ok(device) => Self {
-                mixer: mixer_handle,
-                device: Some(device),
-            },
+            Ok(device) => {
+                let buses = mixer_handle.as_ref().map_or_else(
+                    || MixBuses::detached(device.sample_rate()),
+                    |m| m.buses().clone(),
+                );
+                // Silent until the user's volume is applied (the sound tray sets it every
+                // frame), so nothing plays louder than configured at startup.
+                buses.set_output_volume(0.0);
+                let analyzer = AudioAnalyzer::new(buses.clone());
+                let mut output = Self {
+                    mixer: mixer_handle,
+                    device: Some(device),
+                    analyzer,
+                    buses,
+                    period_ms,
+                    compensate_latency,
+                };
+                output.publish_latency();
+                output
+            }
             Err(err) => {
                 warn!("No audio device found ({err}); audio is disabled.");
-                Self {
-                    mixer: None,
-                    device: None,
-                }
+                Self::disabled()
             }
         }
     }
 
     /// An output with no device: sounds never start.
     pub fn disabled() -> Self {
+        let buses = MixBuses::detached(DETACHED_RATE);
+        OUTPUT_LATENCY_MS_BITS.store(f64::NAN.to_bits(), Ordering::Relaxed);
         Self {
             mixer: None,
             device: None,
+            analyzer: AudioAnalyzer::new(buses.clone()),
+            buses,
+            period_ms: 0,
+            compensate_latency: true,
         }
     }
 
     /// An output that plays into `mixer` with no device (tests drain the mixer themselves).
     #[cfg(test)]
     pub(crate) fn with_mixer(mixer: Mixer) -> Self {
+        let buses = mixer.buses().clone();
         Self {
             mixer: Some(mixer),
             device: None,
+            analyzer: AudioAnalyzer::new(buses.clone()),
+            buses,
+            period_ms: 0,
+            compensate_latency: true,
         }
+    }
+
+    /// The mix buses (master, music, sfx, ui and any named ones).
+    pub fn buses(&self) -> &MixBuses {
+        &self.buses
+    }
+
+    /// Spectrum and level analysis of the buses, for visualizers.
+    pub fn analyzer(&self) -> &AudioAnalyzer {
+        &self.analyzer
+    }
+
+    /// Time from rendering a frame to hearing it, in milliseconds, if a device is open.
+    pub fn output_latency_ms(&self) -> Option<f64> {
+        self.device.as_ref().map(|d| d.output_latency_s() * 1000.0)
+    }
+
+    /// What the song clock subtracts for the device: its latency when compensation is on.
+    pub fn clock_latency_ms(&self) -> f64 {
+        if self.compensate_latency {
+            self.output_latency_ms().unwrap_or(0.0)
+        } else {
+            0.0
+        }
+    }
+
+    fn publish_latency(&mut self) {
+        let latency_s = self.device.as_ref().map(MiniaudioOutput::output_latency_s);
+        if let Some(s) = latency_s {
+            self.analyzer.set_output_latency_s(s);
+        }
+        let ms = latency_s.map_or(f64::NAN, |s| s * 1000.0);
+        OUTPUT_LATENCY_MS_BITS.store(ms.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Applies the audio preferences: reopens the device when the buffer changed (sounds keep
+    /// playing after a short gap) and sets latency compensation.
+    pub fn apply_preferences(&mut self, period_ms: u32, compensate_latency: bool) {
+        self.compensate_latency = compensate_latency;
+        if period_ms == self.period_ms {
+            return;
+        }
+        self.period_ms = period_ms;
+        if let Some(device) = self.device.as_mut()
+            && let Err(err) = device.reopen(period_ms)
+        {
+            warn!("Audio buffer change failed: {err}; audio is disabled.");
+        }
+        self.publish_latency();
     }
 
     /// Output rate of the open device.
@@ -281,9 +417,34 @@ impl AudioOutput {
 }
 
 impl FromWorld for AudioOutput {
-    fn from_world(_world: &mut World) -> Self {
-        Self::open_default()
+    fn from_world(world: &mut World) -> Self {
+        let (period_ms, compensate) =
+            world
+                .get_resource::<UserPreferences>()
+                .map_or((0, true), |p| {
+                    let snap = p.snapshot();
+                    (snap.audio_buffer_ms, snap.compensate_output_latency)
+                });
+        Self::open_with(period_ms, compensate)
     }
+}
+
+/// Follows the audio preferences (buffer size, latency compensation) when they change.
+fn sync_audio_preferences(
+    prefs: Option<Res<UserPreferences>>,
+    output: Option<ResMut<AudioOutput>>,
+    mut seen_revision: Local<Option<u64>>,
+) {
+    let (Some(prefs), Some(mut output)) = (prefs, output) else {
+        return;
+    };
+    let revision = prefs.revision();
+    if *seen_revision == Some(revision) {
+        return;
+    }
+    *seen_revision = Some(revision);
+    let snap = prefs.snapshot();
+    output.apply_preferences(snap.audio_buffer_ms, snap.compensate_output_latency);
 }
 
 /// Marker: despawn the entity when its sound ends.
@@ -302,14 +463,22 @@ pub fn play_queued_audio_system<S: Asset + Decodable>(
     audio_output: Option<Res<AudioOutput>>,
     audio_sources: Res<Assets<S>>,
     global_volume: Option<Res<GlobalVolume>>,
-    query_nonplaying: Query<(Entity, &AudioPlayer<S>, &PlaybackSettings), Without<AudioSink>>,
+    query_nonplaying: Query<
+        (
+            Entity,
+            &AudioPlayer<S>,
+            &PlaybackSettings,
+            Option<&AudioRoute>,
+        ),
+        Without<AudioSink>,
+    >,
     mut commands: Commands,
 ) {
     let Some(mixer) = audio_output.as_ref().and_then(|o| o.mixer.as_ref()) else {
         return;
     };
     let global = global_volume.map_or(Volume::default(), |g| g.volume);
-    for (entity, source_handle, settings) in &query_nonplaying {
+    for (entity, source_handle, settings, route) in &query_nonplaying {
         let Some(audio_source) = audio_sources.get(&source_handle.0) else {
             continue;
         };
@@ -330,6 +499,8 @@ pub fn play_queued_audio_system<S: Asset + Decodable>(
                 },
                 speed: settings.speed,
                 paused: settings.paused,
+                bus: route.map_or_else(BusId::default, |r| r.bus),
+                fx: route.and_then(|r| r.fx.clone()),
             },
         );
         let sink = AudioSink {
@@ -410,6 +581,7 @@ impl Plugin for AudioPlugin {
             app.init_resource::<AudioOutput>();
         }
         app.add_audio_source::<AudioSource>()
-            .init_asset_loader::<AudioLoader>();
+            .init_asset_loader::<AudioLoader>()
+            .add_systems(PostUpdate, sync_audio_preferences);
     }
 }

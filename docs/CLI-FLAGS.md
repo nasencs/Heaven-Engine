@@ -50,9 +50,15 @@ explicitly. Unknown flags are ignored.
 | `HEAVEN_CRASH_DIALOG` | on in release, off in debug | `1`/`true` or `0`/`false` force the crash dialog on or off. |
 | `HEAVEN_MEM_REPORT` | off | `1`/`true`/`on`/`yes` enables periodic `[MemReport]` memory, asset-counter and per-step load-timing logs. |
 | `HEAVEN_MEM_REPORT_INTERVAL` | `5` | Interval in seconds between periodic `[MemReport]` logs when `HEAVEN_MEM_REPORT` is enabled. |
+| `HEAVEN_PIPELINE_REPORT` | off | `1`/`true`/`on`/`yes` logs a `[PipelineReport]` line for every render pipeline once it is ready or failed: frames and ms it waited, longest frame meanwhile, label and shader path. |
 | `HEAVEN_WGPU_MEMORY_HINTS` | `performance` | Overrides wgpu allocator hints (`performance` or `memory` / `memory-usage`). |
 | `VK_LOADER_DRIVERS_DISABLE` | auto on Linux | Standard Vulkan loader variable. On Linux, when no `VK_*` driver variable is set and a GPU driver is detected, the engine sets `lvp_icd*,radeon_icd*` (keeping `radeon_icd*` on AMD GPUs) to avoid mapping unused `libLLVM`. Set e.g. `VK_LOADER_DRIVERS_DISABLE=` to opt out. |
 | `HEAVEN_COMPOSER_BIN` | | Path to the external chart editor executable, used by the QuickPanel launcher. |
+| `HEAVEN_USERDATA_DIR` | debug: `<project>/userdata`; release: OS user dir | Overrides the directory used for `preferences.json`, `sound.json`, `screenshots/`, `texture-cache/` and `shader-cache/` in both debug and release builds. |
+| `HEAVEN_ANDROID_FILES_DIR` | `ANDROID_FILES_DIR` / `HOME` | Android app-internal files directory (`Context.getFilesDir()`), used for config, data and staged mods (`<dir>/mods`). |
+| `HEAVEN_ANDROID_CACHE_DIR` | `ANDROID_CACHE_DIR` / `<files>/cache` | Android app-internal cache directory (`Context.getCacheDir()`), used for `texture-cache/`. |
+| `HEAVEN_ANDROID_MODS_DIR` | | Optional user-selected external mods directory on Android (e.g. from SAF), scanned alongside `<files>/mods` and `Documents/HeavenEngine/mods`. |
+| `HEAVEN_DISCORD_APP_ID` | `1583292366025138339` (or mod `discord_app_id`) | Overrides the Discord Application ID (numeric snowflake) used for Discord Rich Presence. |
 
 ## Build-time environment variables
 

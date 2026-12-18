@@ -8,6 +8,126 @@ History before this file exists only in `git log`.
 ## [Unreleased]
 
 ### Added
+- GLSL mod shaders: `shader(target, path)` also takes OpenFL/Flixel fragment shaders
+  (`.frag`/`.glsl`, the `FlxRuntimeShader` dialect: `#pragma header`, `bitmap`,
+  `openfl_TextureCoordv`, `flixel_texture2D`, `gl_FragColor`, ...). They are converted when
+  loaded (`play::shaders::glsl`: the dialect is rewritten to GLSL 450, naga translates it to
+  WGSL, and it is wrapped in the engine's sprite shader) and cached in `userdata/shader-cache/`.
+  Uniforms (`float`, `int`, `bool`, `vecN`, up to 16 floats in all) are set by their own name
+  with `shader_val`/`shader_vec`; a second `sampler2D` reads the `shader_tex` texture. A shader
+  that does not convert is reported in the script error overlay with the failing line of the
+  mod's file. New dependency: `naga` 30.0.2 (MIT OR Apache-2.0), the version Bevy already
+  builds, now with its `glsl-in` and `wgsl-out` features (adds the small pure-Rust `pp-rs`
+  preprocessor; no native code).
+- The play loading screen now covers shader pipeline compilation: script shader commands and
+  the camera effects (rain, stage blend post-process) apply during its final hold
+  (`PlayState::shader_warmup`) instead of after it, and it stays until the render world has no
+  pipeline waiting (`PipelineWarmupPlugin`, at most 3 s more). Stage sprites with mod shaders and
+  the post-process no longer pop in after the screen hides (ftbb: all four pipelines were ready
+  before the screen hid, at a cost of 7 ms).
+- Cutscene timelines (`play::cutscene::timeline` / `runner`): a cutscene is one timeline of
+  parallel tracks, defined in `gameplay/cutscenes/<id>.json` or built by a script. Steps:
+  `dialogue`, `video`, `camera`, `anim`, `sound`, `audio_fx`, `call` (any scripting API
+  function) and the waits `wait` (seconds), `wait_beats` and `wait_input`. Every step but the
+  waits becomes scripting API calls, checked by name and argument count when the file is read,
+  so a step does what the same call does from a script; existing dialogue and video run as step
+  kinds. Triggers in the file: `start` (holds the countdown, once per song load), `end` (holds
+  the song end; the results follow) and `beat`, with optional `story_only`; the chart event
+  `PlayCutscene` and `start_cutscene(id | map)` queue one at any time. Cutscenes queue and play
+  one after another; files are read each time they play, so edits apply on the next play.
+  Script API (Rhai and Lua): `start_cutscene`, `skip_cutscene`, `cutscene_id`; hooks
+  `cutscene_start`, `cutscene_step`, `cutscene_end`, `cutscene_skip` (cancel it to keep
+  playing). The pause menu's Skip / Restart Cutscene act on the timeline. Editor bridge
+  protocol 1.3.0 adds `play_cutscene` (by id or from unsaved JSON) for previews.
+- Pure-Rust Discord Rich Presence IPC client (`src/core/discord_rpc.rs`, `DiscordRpcPlugin`,
+  default App ID `1583292366025138339`, zero new dependencies): connects on a background worker
+  thread over Unix domain sockets (Linux/macOS, incl. Flatpak and Snap paths) or Windows named
+  pipes (`\\.\pipe\discord-ipc-0..9`), automatically reports Title/Menu/PlayState (with
+  Spotify-style `Listening` progress bar, song artist and V-Slice/mod album cover key or HTTPS
+  `discordCoverUrl`)/Results presence, reacts live to `enabledDiscordRPC` (changed from `Restart`
+  to `Live`), supports `HEAVEN_DISCORD_APP_ID`, per-mod `discord_app_id` in `mod.toml`, and
+  `album`/`albumCoverUrl` in song `meta.json`, and exposes `set_discord_presence` /
+  `clear_discord_presence` (aliases `discord_rpc`, `reset_discord_presence`) to both Rhai and Lua
+  menu/gameplay scripts. Documented in `docs/DISCORD-RPC.md`.
+- Audio effects and mix buses (`core/audio/fx`). Every sound now plays through a bus: built-in
+  `master`, `music`, `sfx` and `ui`, plus named buses scripts create (feeding master). Voices,
+  buses and each song stem (inside the sample-locked song mix, so stems stay in sync) can carry
+  an effect chain with equal-power pan and up to 16 native effects: lowpass, highpass, bandpass,
+  notch, peak, low/high shelf (RBJ biquads), delay, reverb (Schroeder/Moorer network with the
+  public-domain Freeverb tunings), drive, bitcrush, gain and limiter. Parameters change without
+  locks and glide over 5 ms on the audio thread, so script changes do not click. No new
+  dependency.
+- Script API for effects, in Rhai and Lua (`backend/api/audio_fx.rs`): `fx_add(target, name,
+  kind)`, `fx_set`, `fx_tween(name, param, value, beats[, ease])` (beats at the current BPM, on
+  the song clock, so tweens pause with the song), `fx_bypass`, `fx_remove`, `fx_clear`,
+  `audio_pan(target, pan)`, `bus_create`, `bus_volume` and `snd_bus(tag, bus)`. Targets are bus
+  names, `stem:inst|player|opponent|spectator|shared` or `snd:<tag>`. Everything scripts set up
+  is reset when the song is unloaded.
+- Audio preferences (Audio & Timing): `audioBufferMs` ("Audio Buffer": Auto, 5, 10 or 20 ms
+  periods; a size the backend refuses falls back to Auto) reopens the output device in place,
+  keeping the mixer and every playing sound, and `compensateOutputLatency` ("Compensate Output
+  Latency", on by default). Both options show the measured output latency in their
+  description. On PulseAudio here: Auto = 75 ms buffer, 10 ms = 20 ms, 5 ms = 10 ms.
+- Effect scripts: `fx_add(target, name, "script:<id>")` adds `effects/<id>.rhai` or
+  `effects/<id>.lua` (`mods::scripting::effects`, both languages, one contract): optional
+  `params` (`name: [min, max, default]`, usable with `fx_set`/`fx_tween`) and `init(rate)`, and
+  `process(buf, p)` per 256-frame block, with state in `this` (Rhai) or script locals (Lua). The
+  block offers `frames`, `channels`, `rate`, `get`/`set` and native helpers (`dsp_gain`,
+  `dsp_gain_ramp`, `dsp_drive`, `dsp_crush`, `dsp_mix`, `dsp_pan`, `dsp_clear`, `dsp_copy`,
+  `dsp_peak`). Each effect runs in its own VM on its own thread, never on the audio thread
+  (`core::audio::fx::script`): it delays its target by about 48 ms, and a block not back in time
+  (or after a script error) plays dry with the same delay. Song stems hide that delay (the mix
+  reads them ahead), and the song clock subtracts it on the `music` and `master` buses. Errors,
+  runaway scripts (operation limit in Rhai, 250 ms per block in Lua) and late blocks go to the
+  script error overlay. Effect parameters may now have names chosen at run time (`ParamSpec`).
+- Audio analysis for visualizers: every bus and every song stem writes its audio into a
+  lock-free tap (one atomic store per frame on the audio thread), and `AudioAnalyzer` analyses it
+  on the game thread, reading back by the device buffer so it follows what is heard now. Scripts
+  read it with `audio_bands(source, count[, min_hz, max_hz])` and `audio_level(source)` (0..1 on
+  a -60..0 dBFS scale, instant rise, 0.12 s fall) and `audio_bars(source, count[, db_range,
+  max_step_per_s])`, the classic FNF speaker bars (256-point FFT, octave-like bands, 1/16 steps
+  over 40 dB, each bar moving at most 6 per second). Sources are bus names or `stem:<role>`
+  (a stem's decoded audio, before volume and effects). Gameplay scripts only; menus read silence.
+  Uses the new dependency `rustfft` 6.4.1 (MIT OR Apache-2.0, pure Rust; adds `num-complex`,
+  `primal-check`, `strength_reduce`, `transpose`; a few seconds of build time).
+- Audio device log line at startup (`core/audio/backend/miniaudio.rs`): backend, device name,
+  sample rate, period size and count, period and total buffer length in ms, as miniaudio opened
+  them. Baseline for the planned configurable audio latency.
+- `HEAVEN_PIPELINE_REPORT=1` (`utils::pipeline_report`, `PipelineReportPlugin`): logs every render
+  pipeline when it leaves Bevy's waiting set, with frames and ms waited, the longest frame meanwhile,
+  label and shader path, or the failure. Measures first-use shader compilation (sprites using a new
+  material/shader are not drawn until their pipeline is ready).
+- Platform-aware user data path resolution (`crates/heaven-app/src/paths.rs`, `UserPaths`):
+  in release builds, user preferences (`preferences.json`, `sound.json`), screenshots and the
+  BC3 texture cache are created and read outside the project root following OS conventions:
+  Linux XDG Base Directory Specification (`$XDG_CONFIG_HOME` / `~/.config/heaven-engine`,
+  `$XDG_DATA_HOME` / `~/.local/share/heaven-engine`, `$XDG_CACHE_HOME` / `~/.cache/heaven-engine`),
+  Windows Microsoft AppData guidelines (`%APPDATA%\Heaven Engine` for roaming config/data and
+  `%LOCALAPPDATA%\Heaven Engine\cache` for machine-local caches), macOS Application Support /
+  Caches, and Android app-internal files/cache storage (`HEAVEN_ANDROID_FILES_DIR`,
+  `HEAVEN_ANDROID_CACHE_DIR`). Debug builds keep using `<project_root>/userdata/`;
+  `HEAVEN_USERDATA_DIR` overrides all user directories in any build.
+- Runtime platform and peripheral capability filtering in the settings registry
+  (`PlatformClass`, `DeviceCapabilities`, `SettingVisibility`, `DeviceCapabilitiesPlugin`):
+  `hapticsMode` and `hapticsIntensityMultiplier` are hidden on desktop (Linux, Windows including
+  Windows tablets, macOS) until a gamepad/controller is connected and always shown on mobile;
+  `shouldHideMouse` and `noteKeybinds` (+ `Reset Keybinds`) are hidden on touch-only mobile
+  devices until a mouse or physical keyboard is detected at runtime (e.g. Bluetooth/USB
+  peripherals); `autoFullscreen` is shown on desktop and on mobile desktop-mode environments
+  (mouse + keyboard connected, such as Samsung DeX or ChromeOS); `enabledDiscordRPC` stays
+  desktop-only. `Controller Setup` stays visible in Controls even when keyboard keybinds are
+  hidden, and the full JSON schema and script API remain portable across platforms.
+  `options_screen_model_lists_every_setting` was updated to assert visibility for
+  `DeviceCapabilities::default()`.
+- Android modding foundation (`src/mods/android_storage.rs`) and multi-root `ModRegistry`
+  (`discover_multi`, `extra_mods_dirs`, `mods-ext-<n>://` asset sources): prepares mod loading
+  outside restricted `Android/data` folders by scanning app-internal `<files_dir>/mods` plus
+  user-accessible external roots (`HEAVEN_ANDROID_MODS_DIR`, `Documents/HeavenEngine/mods`,
+  gracefully skipping `PermissionDenied`), and provides atomic SAF/stream mod staging
+  (`stage_mod_from_entries`, `stage_mod_directory`, `uninstall_staged_mod`,
+  `inspect_android_mod_roots`) with path-traversal protection and `.heaven-source.json` metadata.
+- `UserPreferences::load_from_path` now creates `preferences.json` with default values when the
+  file does not exist yet (while leaving existing invalid/corrupt files untouched on disk).
 - Results screen after a story level, a Freeplay song and a song launched from flags
   (`--song:`): the song fades out, then the rank, score, tallies, clear percent, song title and
   difficulty count in with the playable character's animation and music for the rank, using the
@@ -152,6 +272,28 @@ History before this file exists only in `git log`.
   scenarios are `#[ignore]`d.
 
 ### Fixed
+- Subtitles bopped and zoomed with the HUD camera. They now draw on the overlay camera, which
+  never moves (so they also stay when a script hides the HUD), and without the black outline,
+  which their black box made redundant.
+- With osu!lazer scoring the results screen always showed 100 %: its clear percent counted
+  V-Slice tallies, where a hold's head and tail are judged separately. It now shows the
+  osu!lazer accuracy (`LazerAccuracy`, summed over a story level), and the rank follows it
+  (gold when every judgement is the top tier).
+- Pico's Great and Excellent results animation was drawn far off screen: the atlas bounds the
+  pieces are centred on were measured after the `white`/`black` flash symbols were scaled up
+  10-15x. They are now measured before, as flixel-animate does when the timeline loads, and the
+  way it does (`flixel_whole_bounds`: nested symbols count with their transformed box, movie
+  clips with their first frame; atlas elements now keep their symbol type, `movie_clip`).
+- Scaled results-screen atlases (Pico's Good, Great and Excellent, at 1.25x) sat lower and further
+  right than in the original game: they were placed as if `updateHitbox()` had run after
+  scaling, which the original results screen does not do. They now scale around their centre
+  without moving it.
+- Sounds no longer play a few milliseconds at full volume before the user's volume kicks in
+  (noticeable when launching a song from the terminal). The volume was applied to each sound
+  after it had started; it is now applied once to the whole mix after the master bus
+  (`MixBuses::set_output_volume`, set by the sound tray every frame; silent until then at
+  startup), so every sound starts at the configured level. Dialogue click sounds also no longer
+  get the user's volume twice. `SoundTrayState::effective_volume_with_focus` was removed.
 - osu!lazer scoring: releasing a long note no longer replays the player's sing animation as
   if a new note was hit; the character holds its pose and returns to idle, like with the
   default scoring. The tail still counts for the spectator's combo and drop animations.
@@ -276,6 +418,18 @@ History before this file exists only in `git log`.
   chart and could re-emit already spawned notes because `next_note_index` was not adjusted.
 
 ### Changed
+- The song clock now follows the audio as heard: it subtracts the output device's latency
+  (about 66 ms with a 75 ms buffer) unless `compensateOutputLatency` is turned off. Offsets
+  calibrated before this change are that much off; turn the option off to keep them.
+- The A-Bot speaker visualizer (Nene, Nene variants, Otis's speaker) shows the instrumental's
+  real spectrum every frame with `audio_bars("stem:inst", 7)`, which reproduces the original
+  game's bars (same FFT size, windowing, bands, dB range, steps and speed limit), instead of random
+  levels on beats and note hits. Like the original, the bars hide at volume 0 or when muted.
+- The mixer renders through buses: song stems, menu, pause, results, dialogue and video
+  music play on the `music` bus; menu, pause-scroll, sound-tray and sticker sounds on `ui`;
+  everything else on `sfx`. The master bus ends in a 0 dBFS limiter (instant attack, 120 ms
+  release) that only acts on samples that would otherwise clip; before, overlapping loud sounds
+  could exceed full scale. `VoiceSettings` is no longer `Copy` (it carries the bus and chain).
 - `pico.json`: Pico's Good results animation starts on `intro`, `intro cass` (20%) or
   `intro fat gf` (5%) and loops on `loop`; its Good, Great and Excellent animations scale the
   flash symbols up. `bf.json`: the safe-mode Perfect animation names its atlas (`bed`).

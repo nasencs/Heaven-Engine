@@ -1,9 +1,8 @@
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 
-use crate::play::camera::hud::hud_render_layer;
+use crate::play::camera::hud::overlay_render_layer;
 use crate::play::scene::PlayState;
-use crate::ui::text_outline::TextOutline;
 use crate::utils::constants::SCREEN_HEIGHT;
 
 use super::config::{SubtitleConfig, SubtitleHighlightMode, SubtitleTemplate};
@@ -14,8 +13,6 @@ use super::parser::{
 // Bevy's default 2D orthographic frustum spans z = -1000..1000, so the native
 // FlxSprite zIndex of 10000 cannot be used literally here.
 const SUBTITLE_Z: f32 = 100.0;
-/// Width of the black outline around subtitle text, in pixels at scale 1.
-const OUTLINE_PX: f32 = 2.0;
 /// Slots `0..CUE_RING_SLOTS` are persistently bound to `cue_idx % CUE_RING_SLOTS` so a cue never
 /// hops between `Text2d` entities while scrolling (`next -> active -> prev -> exiting`).
 /// Slot `IDLE_OR_OUTGOING_SLOT` is reserved for `idle_text` and BounceLetters outgoing fade.
@@ -42,7 +39,7 @@ pub struct HudSubtitleLineSlot {
 #[derive(Component)]
 pub struct HudSubtitleBackdrop;
 
-/// Depth of the backdrop under its line slot (below the outline copies).
+/// Depth of the backdrop under its line slot.
 const BACKDROP_LOCAL_Z: f32 = -0.005;
 
 #[derive(Component)]
@@ -57,7 +54,9 @@ pub struct SubtitleVisualPool {
     pub(crate) needs_exit_reset: bool,
 }
 
-/// Spawns the HUD subtitle visual pool (line slots + expandable per-letter glyphs).
+/// Spawns the subtitle visual pool (line slots + expandable per-letter glyphs). Subtitles draw
+/// on the overlay camera, which never zooms, bops or turns with the HUD, and without an outline:
+/// their black box already keeps them readable.
 pub fn spawn_subtitle_visuals(commands: &mut Commands, font: Handle<Font>) {
     let bottom = -SCREEN_HEIGHT * 0.5 + SubtitleConfig::default().bottom_margin;
 
@@ -71,14 +70,13 @@ pub fn spawn_subtitle_visuals(commands: &mut Commands, font: Handle<Font>) {
             },
             TextColor(Color::WHITE),
             TextLayout::justify(Justify::Center),
-            TextOutline::black(OUTLINE_PX),
             Anchor::CENTER,
             Transform::from_xyz(0.0, bottom, SUBTITLE_Z + slot_idx as f32 * 0.01),
             // Text2d entities spawned hidden do not get a usable initial text layout
             // in Bevy 0.20, so keep them visible and clear text when unused.
             Visibility::Visible,
             HudSubtitleLineSlot { slot_idx },
-            hud_render_layer(),
+            overlay_render_layer(),
         ));
         if slot_idx == 0 {
             entity_cmds.insert(HudSubtitleText);
@@ -97,7 +95,7 @@ pub fn spawn_subtitle_visuals(commands: &mut Commands, font: Handle<Font>) {
             Transform::from_xyz(0.0, 0.0, BACKDROP_LOCAL_Z),
             Visibility::Inherited,
             HudSubtitleBackdrop,
-            hud_render_layer(),
+            overlay_render_layer(),
         ));
     }
 
@@ -134,12 +132,11 @@ fn ensure_glyph_pool(
                 },
                 TextColor(Color::WHITE),
                 TextLayout::justify(Justify::Center),
-                TextOutline::black(OUTLINE_PX),
                 Anchor::CENTER,
                 Transform::from_xyz(0.0, base_y, SUBTITLE_Z + 0.5 + glyph_idx as f32 * 0.0005),
                 Visibility::Visible,
                 HudSubtitleGlyph { glyph_idx },
-                hud_render_layer(),
+                overlay_render_layer(),
             ))
             .id();
         pool.glyph_entities.push(ent);

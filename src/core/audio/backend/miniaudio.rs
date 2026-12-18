@@ -67,11 +67,13 @@ unsafe extern "C" fn data_callback(
 
 /// An open, started miniaudio playback device.
 pub(crate) struct MiniaudioOutput {
-    device: Box<MaybeUninit<ffi::ma_device>>,
+    /// `None` only after a reopen failed both ways (then nothing plays).
+    device: Option<Box<MaybeUninit<ffi::ma_device>>>,
     /// The context the device was opened in when it is not the default one (null backend).
     context: Option<Box<MaybeUninit<ffi::ma_context>>>,
     state: Box<CallbackState>,
     sample_rate: u32,
+    buffer: DeviceBuffer,
 }
 
 // SAFETY: the device and context are only touched here at init and in `Drop`
@@ -82,9 +84,13 @@ unsafe impl Send for MiniaudioOutput {}
 unsafe impl Sync for MiniaudioOutput {}
 
 /// Initialises a playback device in `context` (null: miniaudio picks the platform backend).
+/// `period_ms` 0 keeps miniaudio's default buffer; otherwise asks for two periods of that
+/// length (backends may round it). `sample_rate` 0 opens at the device's native rate.
 fn init_device(
     context: *mut ffi::ma_context,
     state: &CallbackState,
+    period_ms: u32,
+    sample_rate: u32,
 ) -> Result<Box<MaybeUninit<ffi::ma_device>>, ffi::ma_result> {
     let mut device: Box<MaybeUninit<ffi::ma_device>> = Box::new_uninit();
     // SAFETY: plain value constructor.
@@ -92,7 +98,12 @@ fn init_device(
         unsafe { ffi::ma_device_config_init(ffi::ma_device_type_ma_device_type_playback) };
     config.playback.format = ffi::ma_format_ma_format_f32;
     config.playback.channels = u32::from(OUTPUT_CHANNELS);
-    config.sampleRate = 0; // the device's native rate
+    config.sampleRate = sample_rate;
+    if period_ms > 0 {
+        config.periodSizeInMilliseconds = period_ms;
+        config.periods = 2;
+        config.performanceProfile = ffi::ma_performance_profile_ma_performance_profile_low_latency;
+    }
     config.dataCallback = Some(data_callback);
     config.pUserData = ptr::from_ref::<CallbackState>(state).cast_mut().cast();
     // SAFETY: `config` is initialised; `device` is boxed storage that stays at this address for
@@ -127,15 +138,84 @@ fn init_null_context() -> Result<Box<MaybeUninit<ffi::ma_context>>, ffi::ma_resu
     }
 }
 
+/// Buffer the device was opened with, as miniaudio reports it after `ma_device_init`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DeviceBuffer {
+    pub period_frames: u32,
+    pub periods: u32,
+    pub sample_rate: u32,
+}
+
+impl DeviceBuffer {
+    /// Length of one period in milliseconds (the granularity of the mixer callback).
+    pub(crate) fn period_ms(self) -> f64 {
+        if self.sample_rate == 0 {
+            return 0.0;
+        }
+        f64::from(self.period_frames) * 1000.0 / f64::from(self.sample_rate)
+    }
+
+    /// Length of the whole device buffer in milliseconds: an upper bound of the output
+    /// latency the engine adds before the operating system's own mixer.
+    pub(crate) fn buffer_ms(self) -> f64 {
+        self.period_ms() * f64::from(self.periods)
+    }
+}
+
+/// Logs the backend, device and buffer the default device was opened with.
+fn log_device_buffer(device: &MaybeUninit<ffi::ma_device>) -> DeviceBuffer {
+    // SAFETY: called only after `ma_device_init` succeeded, so the device and its context
+    // pointer are initialised; `ma_get_backend_name` returns a static C string or null.
+    let (buffer, backend, name) = unsafe {
+        let dev = device.assume_init_ref();
+        let pb = &dev.playback;
+        let backend = if dev.pContext.is_null() {
+            String::from("unknown")
+        } else {
+            let ptr = ffi::ma_get_backend_name((*dev.pContext).backend);
+            if ptr.is_null() {
+                String::from("unknown")
+            } else {
+                std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned()
+            }
+        };
+        let name = std::ffi::CStr::from_bytes_until_nul(std::slice::from_raw_parts(
+            pb.name.as_ptr().cast::<u8>(),
+            pb.name.len(),
+        ))
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+        (
+            DeviceBuffer {
+                period_frames: pb.internalPeriodSizeInFrames,
+                periods: pb.internalPeriods,
+                sample_rate: pb.internalSampleRate,
+            },
+            backend,
+            name,
+        )
+    };
+    bevy::log::info!(
+        "Audio output: {backend} \"{name}\" at {} Hz, {} frames x {} periods \
+         ({:.1} ms per period, {:.1} ms buffer)",
+        buffer.sample_rate,
+        buffer.period_frames,
+        buffer.periods,
+        buffer.period_ms(),
+        buffer.buffer_ms(),
+    );
+    buffer
+}
+
 impl MiniaudioOutput {
     /// Opens the default playback device at its native rate and starts pulling samples from
     /// the mixer `make_render` builds for that rate. Without a usable device (no sound card,
     /// CI), falls back to miniaudio's null device so playback still advances in real time.
-    pub(crate) fn open<F>(make_render: F) -> Result<Self, String>
+    pub(crate) fn open<F>(period_ms: u32, make_render: F) -> Result<Self, String>
     where
         F: FnOnce(u32) -> Render,
     {
-        Self::open_in(true, make_render)
+        Self::open_in(true, period_ms, make_render)
     }
 
     /// The null-device fallback of [`open`](Self::open), opened directly.
@@ -144,10 +224,10 @@ impl MiniaudioOutput {
     where
         F: FnOnce(u32) -> Render,
     {
-        Self::open_in(false, make_render)
+        Self::open_in(false, 0, make_render)
     }
 
-    fn open_in<F>(try_default: bool, make_render: F) -> Result<Self, String>
+    fn open_in<F>(try_default: bool, period_ms: u32, make_render: F) -> Result<Self, String>
     where
         F: FnOnce(u32) -> Render,
     {
@@ -155,7 +235,9 @@ impl MiniaudioOutput {
             render: Mutex::new(None),
         });
         let default = if try_default {
-            init_device(ptr::null_mut(), &state)
+            // A buffer the backend refuses falls back to its default one.
+            init_device(ptr::null_mut(), &state, period_ms, 0)
+                .or_else(|_| init_device(ptr::null_mut(), &state, 0, 0))
         } else {
             Err(ffi::ma_result_MA_NO_BACKEND)
         };
@@ -164,7 +246,7 @@ impl MiniaudioOutput {
             Err(default_err) => {
                 let mut context = init_null_context()
                     .map_err(|err| format!("no audio device ({default_err}, null: {err})"))?;
-                match init_device(context.as_mut_ptr(), &state) {
+                match init_device(context.as_mut_ptr(), &state, 0, 0) {
                     Ok(device) => {
                         bevy::log::warn!(
                             "No audio device ({default_err}); playing through the null device."
@@ -181,33 +263,73 @@ impl MiniaudioOutput {
         };
         // SAFETY: `init_device` succeeded, so the device is initialised.
         let sample_rate = unsafe { (*device.as_ptr()).sampleRate };
+        let buffer = log_device_buffer(&device);
         let mut output = Self {
-            device,
+            device: Some(device),
             context,
             state,
             sample_rate,
+            buffer,
         };
         if let Ok(mut render) = output.state.render.lock() {
             *render = Some(make_render(sample_rate));
         }
-        // SAFETY: the device is initialised and not yet started.
-        let result = unsafe { ffi::ma_device_start(output.device.as_mut_ptr()) };
-        if result != ffi::ma_result_MA_SUCCESS {
-            return Err(format!("ma_device_start failed ({result})"));
-        }
+        output.start()?;
         Ok(output)
+    }
+
+    fn start(&mut self) -> Result<(), String> {
+        let Some(device) = self.device.as_mut() else {
+            return Err("no audio device".to_string());
+        };
+        // SAFETY: the device is initialised and not started.
+        let result = unsafe { ffi::ma_device_start(device.as_mut_ptr()) };
+        if result == ffi::ma_result_MA_SUCCESS {
+            Ok(())
+        } else {
+            Err(format!("ma_device_start failed ({result})"))
+        }
+    }
+
+    /// Closes the device and opens it again with periods of `period_ms` (0: the default),
+    /// at the same sample rate, playing the same mixer: sounds keep playing after a short gap.
+    /// A buffer the backend refuses falls back to its default one.
+    pub(crate) fn reopen(&mut self, period_ms: u32) -> Result<(), String> {
+        if let Some(mut old) = self.device.take() {
+            // SAFETY: initialised; uninit stops it and waits for the callback to return.
+            unsafe { ffi::ma_device_uninit(old.as_mut_ptr()) };
+        }
+        let context = self
+            .context
+            .as_mut()
+            .map_or(ptr::null_mut(), |c| c.as_mut_ptr());
+        let device = init_device(context, &self.state, period_ms, self.sample_rate)
+            .or_else(|_| init_device(context, &self.state, 0, self.sample_rate))
+            .map_err(|err| format!("cannot reopen the audio device ({err})"))?;
+        self.buffer = log_device_buffer(&device);
+        self.device = Some(device);
+        self.start()
     }
 
     pub(crate) fn sample_rate(&self) -> u32 {
         self.sample_rate
     }
+
+    /// Time from when the mixer renders a frame until the device plays it, in seconds: the
+    /// device buffer minus half a period (the callback refills one period at a time).
+    pub(crate) fn output_latency_s(&self) -> f64 {
+        let period_s = self.buffer.period_ms() / 1000.0;
+        (self.buffer.buffer_ms() / 1000.0 - period_s * 0.5).max(0.0)
+    }
 }
 
 impl Drop for MiniaudioOutput {
     fn drop(&mut self) {
-        // SAFETY: the device was initialised in `open` (a failed init never builds `Self`);
-        // uninit stops it and waits for the callback, so `state` outlives every callback.
-        unsafe { ffi::ma_device_uninit(self.device.as_mut_ptr()) };
+        if let Some(device) = self.device.as_mut() {
+            // SAFETY: a device held here is initialised; uninit stops it and waits for the
+            // callback, so `state` outlives every callback.
+            unsafe { ffi::ma_device_uninit(device.as_mut_ptr()) };
+        }
         if let Some(context) = self.context.as_mut() {
             // SAFETY: initialised in `open`; its only device was uninitialised just above.
             unsafe { ffi::ma_context_uninit(context.as_mut_ptr()) };

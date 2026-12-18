@@ -435,6 +435,74 @@ fn volume_changes_apply_to_the_streamed_mix() {
     assert_same(&rest, &reference.render(2000, 3000), "after volume change");
 }
 
+#[test]
+fn a_stem_effect_chain_changes_only_its_stem() {
+    use crate::core::audio::fx::{EffectKind, FxChain};
+
+    let stems = [
+        stem(TrackRole::Instrumental, 0.0, 1.0, 2, 8000, 1.0),
+        stem(TrackRole::PlayerVocal, 0.0, 1.0, 2, 8000, 1.0),
+    ];
+    let mut reference = ref_mix_setup(&stems);
+    let mut h = harness(&stems, 1);
+    let vocal_fx = FxChain::new();
+    vocal_fx
+        .insert("quiet", EffectKind::Gain, 8000)
+        .expect("insert");
+    vocal_fx.set_param("quiet", "gain_db", -60.0).expect("gain");
+    let fx: Arc<[Option<FxChain>]> = Arc::from(vec![None, Some(vocal_fx)]);
+    h.source = h.synced.clone().with_stem_fx(fx).decoder();
+    // -60 dB on the vocal stem is the reference mix with that stem at volume 0.001.
+    reference.tracks[1].2 = 0.001;
+    let out = h.read(4000);
+    let expected = reference.render(0, 4000);
+    // Skip the first 50 ms, while the gain glides from 0 dB to -60 dB.
+    let settled = 2 * 400;
+    for (i, (a, b)) in out.iter().zip(&expected).enumerate().skip(settled) {
+        assert!((a - b).abs() < 2e-4, "sample {i}: {a} vs {b}");
+    }
+    assert_eq!(out.len(), expected.len());
+}
+
+#[test]
+fn a_stem_with_a_script_effect_is_read_ahead_and_stays_in_time() {
+    use crate::core::audio::fx::param::ParamSet;
+    use crate::core::audio::fx::{DspBlock, DspProgram, FxChain, ScriptEffect};
+
+    /// Leaves the audio as it is: processed or dry, the output must match the reference.
+    struct Identity;
+    impl DspProgram for Identity {
+        fn process(&mut self, _: &mut DspBlock, _: &[f32]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    let stems = [
+        stem(TrackRole::Instrumental, 0.0, 1.0, 2, 8000, 1.0),
+        stem(TrackRole::PlayerVocal, 0.0, 1.0, 2, 8000, 1.0),
+    ];
+    let reference = ref_mix_setup(&stems);
+    let mut h = harness(&stems, 1);
+    let vocal_fx = FxChain::new();
+    let params = Arc::new(ParamSet::new(&[]));
+    let (effect, _status) =
+        ScriptEffect::spawn(Box::new(Identity), Arc::clone(&params), 8000, "t".into())
+            .expect("thread");
+    let latency = crate::core::audio::fx::dsp::Effect::latency_frames(&effect);
+    vocal_fx
+        .insert_effect("id", "script:identity".into(), Box::new(effect), params)
+        .expect("insert");
+    let fx: Arc<[Option<FxChain>]> = Arc::from(vec![None, Some(vocal_fx)]);
+    h.source = h.synced.clone().with_stem_fx(fx).decoder();
+    let out = h.read_to_end();
+    let expected = reference.render(0, usize::MAX / 4);
+    assert_eq!(out.len(), expected.len(), "the song keeps its length");
+    // The vocal is fed `latency` frames ahead, so after the effect's start-up silence the mix
+    // matches the reference exactly, with no delay, up to its very end.
+    let from = latency * h.channels;
+    assert_same(&out[from..], &expected[from..], "script effect on a stem");
+}
+
 // ---------------------------------------------------------------------------------------------
 // Underrun, restart and lifecycle.
 // ---------------------------------------------------------------------------------------------

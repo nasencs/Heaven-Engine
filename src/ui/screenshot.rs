@@ -1,17 +1,15 @@
 //! Window screenshot key (`SCREENSHOT`, F3 by default), active in every scene: menus, pause,
 //! loading and gameplay, like V-Slice's screenshot plugin. Files go to `userdata/screenshots/`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
-use heaven_app::resolve_assets_dir;
+use heaven_app::resolve_user_paths;
 
 use crate::input::{Action, Controls};
-
-const SCREENSHOTS_REL_DIR: &str = "userdata/screenshots";
 
 static SEQ: AtomicU32 = AtomicU32::new(0);
 
@@ -29,13 +27,7 @@ pub(crate) fn screenshot_file_name(unix_ms: u128, seq: u32) -> String {
 }
 
 fn screenshots_dir() -> PathBuf {
-    let assets_dir = resolve_assets_dir();
-    let root = assets_dir
-        .parent()
-        .map(Path::to_path_buf)
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_else(|| PathBuf::from("."));
-    root.join(SCREENSHOTS_REL_DIR)
+    resolve_user_paths().screenshots_dir()
 }
 
 fn take_screenshot_on_key(

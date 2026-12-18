@@ -7,6 +7,7 @@
 //! render it by category instead of hard-coding settings. Defaults come from
 //! `PreferencesData::default()` so they have a single source.
 
+use bevy::prelude::Resource;
 use serde_json::{Value, json};
 
 use super::{
@@ -63,9 +64,119 @@ impl SettingCategory {
         }
     }
 
-    /// Core settings of this category, in display order.
+    /// Core settings of this category, in display order (all platforms).
     pub fn settings(self) -> impl Iterator<Item = &'static SettingDef> {
         SETTINGS.iter().filter(move |def| def.category == self)
+    }
+
+    /// Core settings of this category visible in the Options UI for `caps`.
+    pub fn visible_settings(
+        self,
+        caps: DeviceCapabilities,
+    ) -> impl Iterator<Item = &'static SettingDef> {
+        self.settings().filter(move |def| def.is_visible(caps))
+    }
+}
+
+/// Platform class used as the baseline for [`DeviceCapabilities`].
+///
+/// Desktop includes Linux, Windows (including Windows tablets) and macOS; Mobile covers Android
+/// and iOS. Persisted JSON fields and script access (`get_field`/`set_field`) remain available on
+/// every platform so `preferences.json` stays portable across devices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)] // Mobile is constructed on Android/iOS builds and in capability tests.
+pub enum PlatformClass {
+    Desktop,
+    Mobile,
+}
+
+impl PlatformClass {
+    pub const fn current() -> Self {
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            Self::Mobile
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            Self::Desktop
+        }
+    }
+}
+
+/// Runtime platform and connected-hardware capabilities driving Options UI visibility.
+///
+/// Updated live by `DeviceCapabilitiesPlugin`:
+/// - On **Desktop**, `has_mouse` and `has_keyboard` start `true`; `has_gamepad` tracks live
+///   connected controllers so haptics settings appear when a controller is plugged in.
+/// - On **Mobile**, `has_mouse` and `has_keyboard` start `false` and flip `true` as soon as
+///   physical mouse/keyboard input is detected (e.g. Bluetooth/USB peripherals, Samsung DeX,
+///   ChromeOS); `has_gamepad` tracks connected controllers.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceCapabilities {
+    pub platform: PlatformClass,
+    pub has_gamepad: bool,
+    pub has_mouse: bool,
+    pub has_keyboard: bool,
+}
+
+impl DeviceCapabilities {
+    pub const fn for_platform(platform: PlatformClass) -> Self {
+        match platform {
+            PlatformClass::Desktop => Self {
+                platform,
+                has_gamepad: false,
+                has_mouse: true,
+                has_keyboard: true,
+            },
+            PlatformClass::Mobile => Self {
+                platform,
+                has_gamepad: false,
+                has_mouse: false,
+                has_keyboard: false,
+            },
+        }
+    }
+}
+
+impl Default for DeviceCapabilities {
+    fn default() -> Self {
+        Self::for_platform(PlatformClass::current())
+    }
+}
+
+/// Hardware/platform condition under which a setting is displayed in the Options UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingVisibility {
+    /// Shown on all platforms regardless of connected peripherals.
+    Always,
+    /// Shown only on desktop OSes (e.g. Discord IPC Rich Presence, unavailable on mobile).
+    DesktopOnly,
+    /// Shown on desktop or on mobile desktop-mode environments (mouse + keyboard connected,
+    /// e.g. Samsung DeX / ChromeOS).
+    WindowedCapable,
+    /// Shown when the device itself supports vibration (mobile) or a gamepad is connected.
+    RequiresHaptics,
+    /// Shown when a mouse/pointer is present (desktop, or mobile once mouse input is detected).
+    RequiresMouse,
+    /// Shown when a physical keyboard is present (desktop, or mobile once key input is detected).
+    RequiresKeyboard,
+}
+
+impl SettingVisibility {
+    pub const fn matches(self, caps: DeviceCapabilities) -> bool {
+        match self {
+            Self::Always => true,
+            Self::DesktopOnly => matches!(caps.platform, PlatformClass::Desktop),
+            Self::WindowedCapable => {
+                matches!(caps.platform, PlatformClass::Desktop)
+                    || (caps.has_mouse && caps.has_keyboard)
+            }
+            Self::RequiresHaptics => {
+                matches!(caps.platform, PlatformClass::Mobile) || caps.has_gamepad
+            }
+            Self::RequiresMouse => caps.has_mouse,
+            Self::RequiresKeyboard => caps.has_keyboard,
+        }
     }
 }
 
@@ -178,11 +289,17 @@ pub struct SettingDef {
     pub description: &'static str,
     pub kind: SettingKind,
     pub apply: SettingApply,
+    pub visibility: SettingVisibility,
     get: fn(&PreferencesData) -> Value,
     set: fn(&mut PreferencesData, &Value) -> Result<Value, String>,
 }
 
 impl SettingDef {
+    /// Whether this setting should be shown in the Options UI for `caps`.
+    pub const fn is_visible(&self, caps: DeviceCapabilities) -> bool {
+        self.visibility.matches(caps)
+    }
+
     /// Current value of this setting in `data`, in its JSON wire format.
     pub fn get(&self, data: &PreferencesData) -> Value {
         (self.get)(data)
@@ -388,6 +505,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Automatically pause songs when the window loses focus.",
         kind: ON_OFF,
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.auto_pause),
         set: |p, v| set_bool(v, "autoPause", &mut p.auto_pause),
     },
@@ -398,7 +516,8 @@ const SETTINGS: &[SettingDef] = &[
         label: "Discord RPC",
         description: "Enable Discord Rich Presence integration.",
         kind: ON_OFF,
-        apply: SettingApply::Restart,
+        apply: SettingApply::Live,
+        visibility: SettingVisibility::DesktopOnly,
         get: |p| json!(p.enabled_discord_rpc),
         set: |p, v| set_bool(v, "enabledDiscordRPC", &mut p.enabled_discord_rpc),
     },
@@ -411,6 +530,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Notes move downwards toward the strumline at the bottom.",
         kind: ON_OFF,
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.downscroll),
         set: |p, v| set_bool(v, "downscroll", &mut p.downscroll),
     },
@@ -422,6 +542,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Allow pressing keys with no notes nearby without missing.",
         kind: ON_OFF,
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.ghost_tap),
         set: |p, v| set_bool(v, "ghostTap", &mut p.ghost_tap),
     },
@@ -433,6 +554,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Note splashes and hold covers in every skin; a mod can still turn them on.",
         kind: ON_OFF,
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.note_splashes),
         set: |p, v| set_bool(v, "noteSplashes", &mut p.note_splashes),
     },
@@ -448,6 +570,7 @@ const SETTINGS: &[SettingDef] = &[
             off: "V-SLICE",
         },
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.lazer_scoring),
         set: |p, v| set_bool(v, "lazerScoring", &mut p.lazer_scoring),
     },
@@ -465,6 +588,7 @@ const SETTINGS: &[SettingDef] = &[
             ],
         },
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.parsed_score_hud_mode().as_str()),
         set: |p, v| {
             let raw = coerce_str(v, "scoreHudMode")?;
@@ -481,6 +605,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Semi-transparent background opacity behind the strumline.",
         kind: PERCENT,
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.strumline_background_opacity),
         set: |p, v| {
             let n = set_clamped(v, "strumlineBackgroundOpacity", 0, 100)? as u8;
@@ -497,6 +622,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Primary and alternate key for each note lane.",
         kind: SettingKind::Keybinds { lanes: 4 },
         apply: SettingApply::Live,
+        visibility: SettingVisibility::RequiresKeyboard,
         get: |p| json!(p.note_keybinds),
         set: set_note_keybinds,
     },
@@ -514,6 +640,7 @@ const SETTINGS: &[SettingDef] = &[
             ],
         },
         apply: SettingApply::Live,
+        visibility: SettingVisibility::RequiresHaptics,
         get: |p| json!(p.haptics_mode.as_str()),
         set: |p, v| {
             let raw = coerce_str(v, "hapticsMode")?;
@@ -538,6 +665,7 @@ const SETTINGS: &[SettingDef] = &[
             unit: "x",
         },
         apply: SettingApply::Live,
+        visibility: SettingVisibility::RequiresHaptics,
         get: |p| json!(p.haptics_intensity_multiplier),
         set: |p, v| {
             let raw = coerce_f64(v, "hapticsIntensityMultiplier")?;
@@ -558,6 +686,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Start the game in fullscreen mode on launch.",
         kind: ON_OFF,
         apply: SettingApply::Restart,
+        visibility: SettingVisibility::WindowedCapable,
         get: |p| json!(p.auto_fullscreen),
         set: |p, v| set_bool(v, "autoFullscreen", &mut p.auto_fullscreen),
     },
@@ -575,6 +704,7 @@ const SETTINGS: &[SettingDef] = &[
             ],
         },
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.vsync_mode.as_str()),
         set: |p, v| {
             let raw = coerce_str(v, "vsyncMode")?;
@@ -592,6 +722,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Unlock framerate cap (mutually exclusive with FPS cap).",
         kind: ON_OFF,
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.unlocked_framerate),
         set: |p, v| set_bool(v, "unlockedFramerate", &mut p.unlocked_framerate),
     },
@@ -608,6 +739,7 @@ const SETTINGS: &[SettingDef] = &[
             unit: "",
         },
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.framerate),
         set: |p, v| {
             let n = set_clamped(v, "framerate", 30, 500)? as u32;
@@ -630,6 +762,7 @@ const SETTINGS: &[SettingDef] = &[
             ],
         },
         apply: SettingApply::NextLoad,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.texture_quality.as_str()),
         set: |p, v| {
             let raw = coerce_str(v, "textureQuality")?;
@@ -652,6 +785,7 @@ const SETTINGS: &[SettingDef] = &[
             off: "OFF",
         },
         apply: SettingApply::NextLoad,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.no_shaders),
         set: |p, v| set_bool(v, "noShaders", &mut p.no_shaders),
     },
@@ -664,6 +798,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Global audio timing offset in milliseconds.",
         kind: OFFSET_MS,
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.global_offset),
         set: |p, v| {
             let n = set_clamped(v, "globalOffset", -500, 500)? as i32;
@@ -679,11 +814,74 @@ const SETTINGS: &[SettingDef] = &[
         description: "Audio-visual calibration offset in milliseconds.",
         kind: OFFSET_MS,
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.audio_visual_offset),
         set: |p, v| {
             let n = set_clamped(v, "audioVisualOffset", -500, 500)? as i32;
             p.audio_visual_offset = n;
             Ok(json!(n))
+        },
+    },
+    SettingDef {
+        key: "audioBufferMs",
+        aliases: &["audiobuffer", "audiolatency"],
+        category: SettingCategory::AudioTiming,
+        label: "Audio Buffer",
+        description: "Length of each chunk the audio device asks for. Smaller means less delay \
+                      but may crackle on slow systems; Auto lets the system choose. Reopens the \
+                      audio device.",
+        kind: SettingKind::Choice {
+            options: &[
+                SettingChoice {
+                    value: ChoiceValue::Int(0),
+                    label: "AUTO",
+                },
+                SettingChoice {
+                    value: ChoiceValue::Int(5),
+                    label: "5 ms",
+                },
+                SettingChoice {
+                    value: ChoiceValue::Int(10),
+                    label: "10 ms",
+                },
+                SettingChoice {
+                    value: ChoiceValue::Int(20),
+                    label: "20 ms",
+                },
+            ],
+        },
+        apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
+        get: |p| json!(p.audio_buffer_ms),
+        set: |p, v| {
+            let n = coerce_i64(v, "audioBufferMs")?;
+            let ms = super::AUDIO_BUFFER_CHOICES_MS
+                .into_iter()
+                .find(|&c| i64::from(c) == n)
+                .ok_or_else(|| {
+                    format!("audioBufferMs must be one of 0, 5, 10, 20 (ms), got {n}")
+                })?;
+            p.audio_buffer_ms = ms;
+            Ok(json!(ms))
+        },
+    },
+    SettingDef {
+        key: "compensateOutputLatency",
+        aliases: &["latencycompensation"],
+        category: SettingCategory::AudioTiming,
+        label: "Compensate Output Latency",
+        description: "Delay the song clock by the audio device's measured latency, so notes \
+                      follow the sound as heard. Turn off to keep timing calibrated before.",
+        kind: ON_OFF,
+        apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
+        get: |p| json!(p.compensate_output_latency),
+        set: |p, v| {
+            set_bool(
+                v,
+                "compensateOutputLatency",
+                &mut p.compensate_output_latency,
+            )
         },
     },
     // Accessibility & Visual Effects
@@ -695,6 +893,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Display raunchy content such as swearing.",
         kind: ON_OFF,
         apply: SettingApply::NextLoad,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.naughtyness),
         set: |p, v| set_bool(v, "naughtyness", &mut p.naughtyness),
     },
@@ -706,6 +905,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Dampen intense screen flashes when disabled.",
         kind: ON_OFF,
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.flashing_lights),
         set: |p, v| set_bool(v, "flashingLights", &mut p.flashing_lights),
     },
@@ -717,6 +917,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Bounce camera zoom synchronized to the beat.",
         kind: ON_OFF,
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.zoom_camera),
         set: |p, v| set_bool(v, "zoomCamera", &mut p.zoom_camera),
     },
@@ -729,6 +930,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Show lyrics and cutscene subtitles.",
         kind: ON_OFF,
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.subtitles),
         set: |p, v| set_bool(v, "subtitles", &mut p.subtitles),
     },
@@ -746,6 +948,7 @@ const SETTINGS: &[SettingDef] = &[
             ],
         },
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.subtitle_template),
         set: |p, v| {
             let raw = coerce_str(v, "subtitleTemplate")?;
@@ -771,6 +974,7 @@ const SETTINGS: &[SettingDef] = &[
             ],
         },
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.subtitle_highlight),
         set: |p, v| {
             let raw = coerce_str(v, "subtitleHighlight")?;
@@ -805,6 +1009,7 @@ const SETTINGS: &[SettingDef] = &[
             ],
         },
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.subtitle_idle_preset),
         set: |p, v| {
             let n = coerce_i64(v, "subtitleIdlePreset")?.rem_euclid(3) as usize;
@@ -821,6 +1026,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Hide mouse cursor when taking screenshots.",
         kind: ON_OFF,
         apply: SettingApply::Live,
+        visibility: SettingVisibility::RequiresMouse,
         get: |p| json!(p.screenshot.should_hide_mouse),
         set: |p, v| set_bool(v, "shouldHideMouse", &mut p.screenshot.should_hide_mouse),
     },
@@ -832,6 +1038,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Show a preview thumbnail after capturing a screenshot.",
         kind: ON_OFF,
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.screenshot.fancy_preview),
         set: |p, v| set_bool(v, "fancyPreview", &mut p.screenshot.fancy_preview),
     },
@@ -843,6 +1050,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Only show screenshot preview once saved to disk.",
         kind: ON_OFF,
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.screenshot.preview_on_save),
         set: |p, v| set_bool(v, "previewOnSave", &mut p.screenshot.preview_on_save),
     },
@@ -861,6 +1069,7 @@ const SETTINGS: &[SettingDef] = &[
             ],
         },
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.debug_display.as_str()),
         set: |p, v| {
             let raw = coerce_str(v, "debugDisplay")?;
@@ -879,6 +1088,7 @@ const SETTINGS: &[SettingDef] = &[
         description: "Background opacity of the debug overlay.",
         kind: PERCENT,
         apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
         get: |p| json!(p.debug_display_bg_opacity),
         set: |p, v| {
             let n = set_clamped(v, "debugDisplayBGOpacity", 0, 100)? as u8;

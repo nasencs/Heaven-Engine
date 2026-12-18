@@ -299,6 +299,12 @@ impl ScriptHost {
         fresh
     }
 
+    /// Reports a runtime failure that happened outside a script hook (e.g. in an effect script
+    /// on its own thread) to the error overlay; repeats of the same message are counted.
+    pub fn report_runtime_message(&mut self, file: &str, hook: Option<&str>, message: String) {
+        self.note_runtime_message(file, hook, message);
+    }
+
     fn push_diagnostic(&mut self, mut diag: ScriptDiagnostic) -> bool {
         if let Some(existing) = self
             .diagnostics
@@ -399,6 +405,28 @@ impl ScriptHost {
             });
         }
         self.absorb_context_requests(ctx, depth);
+    }
+
+    /// Runs one API function outside any script (cutscene steps), then takes its tweens,
+    /// timers and hooks as a script call would. Errors are reported against `file`.
+    pub fn run_api_call(
+        &mut self,
+        file: &str,
+        func: &str,
+        args: &[crate::scripting::value::ScriptValue],
+        ctx: &mut ScriptContext,
+    ) {
+        let script_id = std::mem::replace(&mut ctx.current_script_id, file.to_string());
+        let mod_id = std::mem::replace(&mut ctx.current_mod_id, file.to_string());
+        let result = crate::scripting::api::find_api_entry(func)
+            .ok_or_else(|| format!("unknown scripting function '{func}'"))
+            .and_then(|entry| (entry.handler)(ctx, args));
+        ctx.current_script_id = script_id;
+        ctx.current_mod_id = mod_id;
+        if let Err(message) = result {
+            self.report_runtime_message(file, Some(func), message);
+        }
+        self.absorb_context_requests(ctx, 0);
     }
 
     pub fn tick_timers_and_tweens(&mut self, dt_s: f64, ctx: &mut ScriptContext) {

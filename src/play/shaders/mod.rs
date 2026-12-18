@@ -1,4 +1,5 @@
 pub mod defs;
+pub mod glsl;
 pub mod material;
 pub mod rain_post;
 pub mod stage_blend_post;

@@ -20,8 +20,9 @@ pub use codec::{
     AUDIO_EXTENSIONS, AudioDecoder, AudioFormat, AudioLoader, AudioSource, Decodable, detect_format,
 };
 pub use ecs::{
-    AddAudioSource, AudioOutput, AudioPlaybackSystems, AudioPlayer, AudioPlugin, AudioSink,
-    AudioSinkPlayback, GlobalVolume, PlaybackMode, PlaybackSettings, Volume,
+    AddAudioSource, AudioOutput, AudioPlaybackSystems, AudioPlayer, AudioPlugin, AudioRoute,
+    AudioSink, AudioSinkPlayback, GlobalVolume, PlaybackMode, PlaybackSettings, Volume,
+    measured_output_latency_ms,
 };
 pub use source::{ChannelCount, Repeat, Sample, SampleRate, SeekError, Source};
 

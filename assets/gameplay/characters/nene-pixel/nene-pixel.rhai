@@ -143,6 +143,8 @@ fn onBeatHit() {
 }
 
 fn onUpdate() {
+    import "gameplay/characters/nene/ABotVisualizer" as viz_mod;
+    viz_mod::pulse_viz(this.viz);
     let target = find_slot("nene-pixel");
     if target == "" { return; }
     let cur = char_anim(target);

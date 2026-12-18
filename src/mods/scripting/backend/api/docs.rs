@@ -194,6 +194,18 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
         summary: "Tagged audio channel playback and control",
     },
     ScriptApiDoc {
+        name: "audio_fx",
+        signature: "fx_add(target, name, kind) / fx_set(name, param, v) / fx_tween(name, param, v, beats[, ease]) / fx_bypass(name, on) / fx_remove(name) / fx_clear(target) / audio_pan(target, pan) / bus_create(name) / bus_volume(name, v) / snd_bus(tag, bus)",
+        category: "audio",
+        summary: "Native effects on buses (master, music, sfx, ui, named), song stems (stem:inst/player/opponent/spectator/shared) and script sounds (snd:<tag>); kinds: lowpass, highpass, bandpass, notch, peak, lowshelf, highshelf, delay, reverb, drive, bitcrush, gain, limiter, or script:<id> for effects/<id>.rhai|.lua (fn process(buf, p) per block on its own thread, ~48 ms delay hidden on stems); pan -1..1; tweens in beats on the song clock",
+    },
+    ScriptApiDoc {
+        name: "audio_analysis",
+        signature: "audio_bands(src, count[, min_hz, max_hz]) / audio_level(src) / audio_bars(src, count[, db_range, max_step_per_s])",
+        category: "audio",
+        summary: "Visualizer data (gameplay only) from a bus or a stem (stem:inst/player/opponent/spectator/shared), as heard now: log-spaced band levels (default 30-16000 Hz, up to 128) or the overall level, 0..1 on a -60..0 dBFS scale with instant rise and ~0.12 s fall; or FNF speaker bars (up to 32, 1/16 steps over db_range dB, default 40, moving at most max_step_per_s, default 6); unknown sources read as silence",
+    },
+    ScriptApiDoc {
         name: "input",
         signature: "key_down(k) / key_hit(k) / ctrl_down(c) / ctrl_hit(c) / screen_size() / screenshot([name])",
         category: "input",
@@ -224,10 +236,16 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
         summary: "Interpolation, beat math and RNG",
     },
     ScriptApiDoc {
+        name: "start_cutscene",
+        signature: "start_cutscene(id | map) / skip_cutscene() / cutscene_id()",
+        category: "cutscene",
+        summary: "Queue a cutscene timeline from gameplay/cutscenes/<id>.json or a map of the same shape; hooks cutscene_start/step/end/skip",
+    },
+    ScriptApiDoc {
         name: "shader",
         signature: "shader(t, path) / shader_val(t, k, v) / shader_vec(...) / blend(t, m) / clear_shader(t)",
         category: "shader",
-        summary: "Custom WGSL shaders, blend modes and presets",
+        summary: "Custom WGSL/WESL or OpenFL GLSL (.frag) shaders, blend modes and presets; GLSL uniforms are set by name with shader_val/shader_vec",
     },
     ScriptApiDoc {
         name: "sprite_filters",
@@ -270,5 +288,11 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
         signature: "strum_bop(side, amount[, every_beats, duration_beats, ease]) / holds_behind(side, behind)",
         category: "notes",
         summary: "Receptor beat bop (amount 0.05 = +5%; 0 turns it off; ease = curve name, default quadOut) and hold notes drawn under the receptors",
+    },
+    ScriptApiDoc {
+        name: "discord_rpc",
+        signature: "set_discord_presence(details[, state, large_image, large_text, small_image, small_text]) / clear_discord_presence()",
+        category: "system",
+        summary: "Override or restore Discord Rich Presence from menu or gameplay scripts (aliases: discord_rpc, reset_discord_presence)",
     },
 ];

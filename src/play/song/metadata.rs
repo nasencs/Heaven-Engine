@@ -30,6 +30,15 @@ pub(super) struct SongMetaLayer {
     pub(super) lanes: Option<usize>,
     pub(super) characters: Option<CharactersMetaRaw>,
     pub(super) credits: Option<Vec<String>>,
+    /// V-Slice album id (e.g. `volume1`, `expansion1`).
+    pub(super) album: Option<String>,
+    /// Optional external HTTPS cover URL for Discord Rich Presence.
+    #[serde(
+        alias = "discordCoverUrl",
+        alias = "discord_cover_url",
+        alias = "coverUrl"
+    )]
+    pub(super) album_cover_url: Option<String>,
     /// Sticker pack of the transition out of the results screen (`""` = the character's).
     pub(super) sticker_pack: Option<String>,
     pub(super) skins: Option<SkinsMetaRaw>,
@@ -137,6 +146,18 @@ pub(super) fn merge_metadata(
         scroll_speed: base.scroll_speed.unwrap_or(1.0),
         lanes: base.lanes.unwrap_or(4),
         credits: base.credits.clone().unwrap_or_default(),
+        album: base
+            .album
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string),
+        album_cover_url: base
+            .album_cover_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string),
         sticker_pack: base.sticker_pack.clone(),
         characters: apply_characters(CharactersMeta::default(), base.characters.as_ref()),
         skins: apply_skins(SkinsMeta::default(), base.skins.as_ref()),
@@ -156,6 +177,17 @@ pub(super) fn merge_metadata(
         }
         if let Some(credits) = &ov.credits {
             chart.credits = credits.clone();
+        }
+        if let Some(album) = ov.album.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            chart.album = Some(album.to_string());
+        }
+        if let Some(url) = ov
+            .album_cover_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            chart.album_cover_url = Some(url.to_string());
         }
         if let Some(pack) = &ov.sticker_pack {
             chart.sticker_pack = Some(pack.clone());

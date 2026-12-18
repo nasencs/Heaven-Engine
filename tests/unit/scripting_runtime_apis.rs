@@ -1191,3 +1191,64 @@ fn sprite_filter_config_sets_one_mode_and_safe_params() {
     assert_eq!(mosaic.mode_flags, SHADER_MODE_MOSAIC);
     assert_eq!(mosaic.filter.mosaic_block_px, [1.0, 6.0]);
 }
+
+#[test]
+fn discord_rpc_script_api_works_in_both_rhai_and_lua() {
+    let rhai = r#"
+fn onCreate() {
+    set_discord_presence("Custom Song", "Phase 2", "mod_logo", "My Mod", "icon_sm", "Hard");
+    discord_rpc("Short Status");
+    clear_discord_presence();
+    reset_discord_presence();
+}
+"#;
+    let lua = r#"
+function onCreate()
+    set_discord_presence("Custom Song", "Phase 2", "mod_logo", "My Mod", "icon_sm", "Hard")
+    discord_rpc("Short Status")
+    clear_discord_presence()
+    reset_discord_presence()
+end
+"#;
+
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let cmds = run_create(ext, code, ScriptStateSnapshot::default());
+        let rpc_cmds: Vec<_> = cmds
+            .into_iter()
+            .filter(|c| {
+                matches!(
+                    c,
+                    ScriptCommand::SetDiscordPresence { .. } | ScriptCommand::ClearDiscordPresence
+                )
+            })
+            .collect();
+        assert_eq!(rpc_cmds.len(), 4, "{ext}");
+        assert!(matches!(
+            &rpc_cmds[0],
+            ScriptCommand::SetDiscordPresence {
+                details,
+                state,
+                large_image: Some(li),
+                large_text: Some(lt),
+                small_image: Some(si),
+                small_text: Some(st),
+            } if details == "Custom Song"
+                && state == "Phase 2"
+                && li == "mod_logo"
+                && lt == "My Mod"
+                && si == "icon_sm"
+                && st == "Hard"
+        ));
+        assert!(matches!(
+            &rpc_cmds[1],
+            ScriptCommand::SetDiscordPresence {
+                details,
+                state,
+                large_image: None,
+                ..
+            } if details == "Short Status" && state.is_empty()
+        ));
+        assert!(matches!(rpc_cmds[2], ScriptCommand::ClearDiscordPresence));
+        assert!(matches!(rpc_cmds[3], ScriptCommand::ClearDiscordPresence));
+    }
+}

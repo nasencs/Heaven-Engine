@@ -34,6 +34,14 @@ pub enum HookKind {
     DialogueStart,
     DialogueLine,
     DialogueEnd,
+    /// A cutscene timeline started (`id`).
+    CutsceneStart,
+    /// A cutscene step started (`id`, `track`, `step`, `type`; tracks and steps from 0).
+    CutsceneStep,
+    /// A cutscene finished (`id`, `skipped`).
+    CutsceneEnd,
+    /// The player asked to skip a cutscene (`id`); canceling the event keeps it playing.
+    CutsceneSkip,
     GameOver,
     SongEnd,
     SongRetry,
@@ -109,6 +117,10 @@ impl HookKind {
             Self::DialogueStart => vec!["dlg_start", "on_dialogue_start", "onDialogueStart"],
             Self::DialogueLine => vec!["dlg_line", "on_dialogue_line", "onDialogueLine"],
             Self::DialogueEnd => vec!["dlg_end", "on_dialogue_end", "onDialogueEnd"],
+            Self::CutsceneStart => vec!["cutscene_start", "on_cutscene_start", "onCutsceneStart"],
+            Self::CutsceneStep => vec!["cutscene_step", "on_cutscene_step", "onCutsceneStep"],
+            Self::CutsceneEnd => vec!["cutscene_end", "on_cutscene_end", "onCutsceneEnd"],
+            Self::CutsceneSkip => vec!["cutscene_skip", "on_cutscene_skip", "onCutsceneSkip"],
             Self::GameOver => vec!["game_over", "on_game_over", "onGameOver"],
             Self::SongEnd => vec!["song_end", "on_song_end", "onSongEnd"],
             Self::SongRetry => vec!["retry", "on_retry", "on_song_retry", "onSongRetry"],
@@ -160,6 +172,10 @@ impl HookKind {
             Self::DialogueStart => "on_dialogue_start",
             Self::DialogueLine => "on_dialogue_line",
             Self::DialogueEnd => "on_dialogue_end",
+            Self::CutsceneStart => "on_cutscene_start",
+            Self::CutsceneStep => "on_cutscene_step",
+            Self::CutsceneEnd => "on_cutscene_end",
+            Self::CutsceneSkip => "on_cutscene_skip",
             Self::GameOver => "on_game_over",
             Self::SongEnd => "on_song_end",
             Self::SongRetry => "on_retry",

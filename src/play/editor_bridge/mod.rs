@@ -605,6 +605,34 @@ fn handle_editor_request(
                 Err(err) => EditorResponse::err(id, format!("script compile error: {err}")),
             }
         }
+        EditorRequest::PlayCutscene {
+            id: cut_id,
+            cutscene,
+        } => {
+            use crate::play::cutscene::timeline::{CutsceneOrigin, CutsceneSource, parse_cutscene};
+            let source = match (cut_id, cutscene) {
+                (_, Some(value)) => {
+                    let name = value
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("editor")
+                        .to_string();
+                    match parse_cutscene(&name, &value) {
+                        Ok(c) => CutsceneSource::Ready(std::sync::Arc::new(c)),
+                        Err(err) => return EditorResponse::err(id, err.to_string()),
+                    }
+                }
+                (Some(cut_id), None) if !cut_id.trim().is_empty() => {
+                    CutsceneSource::Id(cut_id.trim().to_string())
+                }
+                _ => return EditorResponse::err(id, "play_cutscene needs 'id' or 'cutscene'"),
+            };
+            if matches!(state.phase, PlayPhase::Paused(_)) {
+                state.resume();
+            }
+            state.cutscenes.request(source, CutsceneOrigin::Other);
+            EditorResponse::ok(id, json!({ "queued": true }))
+        }
         EditorRequest::StartPlaytest {
             from_ms,
             botplay,

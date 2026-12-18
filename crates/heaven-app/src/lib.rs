@@ -9,10 +9,16 @@ use bevy::window::{MonitorSelection, PresentMode, WindowPosition};
 use bevy::winit::WinitSettings;
 
 mod fps_counter;
+mod paths;
 mod process_memory;
 mod text2d_shadow_fix;
 use fps_counter::FpsCounterPlugin;
 pub use fps_counter::{DebugDisplayConfig, DebugDisplayMetrics, DebugDisplayMode};
+pub use paths::{
+    ANDROID_CACHE_DIR_ENV, ANDROID_FILES_DIR_ENV, ANDROID_MODS_DIR_ENV, BuildProfile, TargetOs,
+    USERDATA_DIR_ENV, UserPaths, resolve_android_mod_roots_with, resolve_extra_mods_dirs,
+    resolve_project_root, resolve_user_paths, resolve_user_paths_for,
+};
 pub use process_memory::{ProcessMemory, device_mapped_bytes, process_memory};
 use text2d_shadow_fix::Text2dShadowOrderPlugin;
 
@@ -37,6 +43,7 @@ pub struct WindowConfig {
     pub render_backend: RenderBackend,
     pub assets_dir: Option<PathBuf>,
     pub mods_dir: Option<PathBuf>,
+    pub extra_mods_dirs: Option<Vec<PathBuf>>,
 }
 
 impl Default for WindowConfig {
@@ -51,6 +58,7 @@ impl Default for WindowConfig {
             render_backend: RenderBackend::Auto,
             assets_dir: None,
             mods_dir: None,
+            extra_mods_dirs: None,
         }
     }
 }
@@ -99,6 +107,15 @@ pub fn resolve_assets_dir() -> PathBuf {
 pub fn resolve_mods_dir() -> PathBuf {
     if let Some(env_dir) = std::env::var_os("HEAVEN_MODS_DIR") {
         return PathBuf::from(env_dir);
+    }
+    if TargetOs::current() == TargetOs::Android {
+        let project_root = resolve_project_root();
+        let files_dir = std::env::var_os(ANDROID_FILES_DIR_ENV)
+            .or_else(|| std::env::var_os("ANDROID_FILES_DIR"))
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| project_root.join("userdata"));
+        return files_dir.join("mods");
     }
     if std::env::var_os("HEAVEN_ASSETS_DIR").is_some() {
         let assets = resolve_assets_dir();
@@ -173,6 +190,9 @@ pub fn build_app(config: WindowConfig) -> App {
     let mods_dir = config.mods_dir.unwrap_or_else(resolve_mods_dir);
     let _ = std::fs::create_dir_all(&mods_dir);
     let mods_path = mods_dir.to_string_lossy().into_owned();
+    let extra_mods_dirs = config
+        .extra_mods_dirs
+        .unwrap_or_else(resolve_extra_mods_dirs);
 
     let (memory_hints, memory_hints_msg) = wgpu_memory_hints_from_env();
     let mut wgpu_settings = WgpuSettings {
@@ -190,8 +210,16 @@ pub fn build_app(config: WindowConfig) -> App {
     app.register_asset_source(
         "mods",
         AssetSourceBuilder::platform_default(&mods_path, None),
-    )
-    .add_plugins(
+    );
+    for (idx, extra_dir) in extra_mods_dirs.iter().enumerate() {
+        let source_id = format!("mods-ext-{idx}");
+        let extra_path = extra_dir.to_string_lossy().into_owned();
+        app.register_asset_source(
+            source_id,
+            AssetSourceBuilder::platform_default(&extra_path, None),
+        );
+    }
+    app.add_plugins(
         DefaultPlugins
             .set(AssetPlugin {
                 file_path: assets_path,

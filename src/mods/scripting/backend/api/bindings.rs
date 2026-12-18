@@ -4,7 +4,8 @@ use crate::scripting::value::ScriptValue;
 
 use super::context::ScriptContext;
 use super::{
-    camera_hud, core, gameplay, menus, notes, preferences, scoring, shaders, stage, text_tweens,
+    audio_fx, camera_hud, core, cutscenes, gameplay, menus, notes, preferences, scoring, shaders,
+    stage, text_tweens,
 };
 
 /// Language-agnostic signature for every scripting API function.
@@ -46,7 +47,27 @@ pub fn collect_api_entries() -> Vec<ScriptApiEntry> {
     entries.extend(shaders::api_entries());
     entries.extend(preferences::api_entries());
     entries.extend(menus::api_entries());
+    entries.extend(audio_fx::api_entries());
+    entries.extend(cutscenes::api_entries());
     entries
+}
+
+/// The API function called `name` (any of its aliases), for callers outside a script such as
+/// cutscene steps.
+pub fn find_api_entry(name: &str) -> Option<&'static ScriptApiEntry> {
+    static ENTRIES: std::sync::OnceLock<std::collections::HashMap<&'static str, ScriptApiEntry>> =
+        std::sync::OnceLock::new();
+    ENTRIES
+        .get_or_init(|| {
+            let mut map = std::collections::HashMap::new();
+            for entry in collect_api_entries() {
+                for name in entry.names {
+                    map.entry(*name).or_insert(entry);
+                }
+            }
+            map
+        })
+        .get(name)
 }
 
 pub(crate) fn arg(args: &[ScriptValue], idx: usize) -> Result<&ScriptValue, String> {

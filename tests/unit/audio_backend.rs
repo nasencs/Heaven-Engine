@@ -347,6 +347,45 @@ fn the_null_device_consumes_audio_in_real_time() {
     drop(output);
 }
 
+#[test]
+fn reopening_the_device_keeps_the_same_mixer_and_rate() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    let pulled = Arc::new(AtomicU64::new(0));
+    let builds = Arc::new(AtomicU64::new(0));
+    let (counter, built) = (Arc::clone(&pulled), Arc::clone(&builds));
+    let mut output = crate::core::audio::backend::MiniaudioOutput::open_null(move |_| {
+        built.fetch_add(1, Ordering::Relaxed);
+        Box::new(move |out: &mut [f32]| {
+            counter.fetch_add(out.len() as u64, Ordering::Relaxed);
+            out.fill(0.0);
+        })
+    })
+    .expect("null device");
+    let rate = output.sample_rate();
+    let wait_for_more = |from: u64| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while pulled.load(Ordering::Relaxed) <= from && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        pulled.load(Ordering::Relaxed) > from
+    };
+    assert!(wait_for_more(0));
+    for period_ms in [10, 5, 0] {
+        output.reopen(period_ms).expect("reopens");
+        assert_eq!(output.sample_rate(), rate);
+        let now = pulled.load(Ordering::Relaxed);
+        assert!(wait_for_more(now), "the same render keeps being pulled");
+        assert!(output.output_latency_s() >= 0.0);
+    }
+    assert_eq!(
+        builds.load(Ordering::Relaxed),
+        1,
+        "the mixer is never rebuilt"
+    );
+}
+
 /// Interleaved samples in memory, for mixer tests.
 struct VecSource {
     data: Vec<f32>,
@@ -438,6 +477,7 @@ fn speed_volume_pause_and_seek_control_a_voice() {
             volume: 0.5,
             speed: 2.0,
             paused: true,
+            ..VoiceSettings::default()
         },
     );
     let mut buf = vec![0.0f32; 2 * 100];
@@ -521,4 +561,24 @@ fn vorbis_seeks_and_length_follow_sequential_decoding_when_granules_start_late()
             "seek to {frame}"
         );
     }
+}
+
+#[test]
+fn device_buffer_reports_period_and_buffer_length_in_ms() {
+    use crate::core::audio::backend::miniaudio::DeviceBuffer;
+
+    let buffer = DeviceBuffer {
+        period_frames: 480,
+        periods: 3,
+        sample_rate: 48_000,
+    };
+    assert!((buffer.period_ms() - 10.0).abs() < 1e-9);
+    assert!((buffer.buffer_ms() - 30.0).abs() < 1e-9);
+
+    let unknown_rate = DeviceBuffer {
+        sample_rate: 0,
+        ..buffer
+    };
+    assert_eq!(unknown_rate.period_ms(), 0.0);
+    assert_eq!(unknown_rate.buffer_ms(), 0.0);
 }

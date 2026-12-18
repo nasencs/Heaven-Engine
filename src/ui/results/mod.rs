@@ -88,6 +88,8 @@ pub struct ResultsParams {
     pub results_character: Option<String>,
     pub score: i64,
     pub tallies: Tallies,
+    /// osu!lazer accuracy, which replaces V-Slice's clear percent with osu!lazer scoring.
+    pub lazer_accuracy: Option<data::LazerAccuracy>,
     /// The song's `stickerPack`.
     pub song_sticker_pack: Option<String>,
     /// A gameplay script's `set_sticker_pack`.
@@ -343,7 +345,6 @@ struct ResultsAssets<'w> {
     layouts: ResMut<'w, Assets<TextureAtlasLayout>>,
     images: ResMut<'w, Assets<Image>>,
     preferences: Option<Res<'w, crate::core::preferences::UserPreferences>>,
-    sound_tray: Option<Res<'w, crate::ui::SoundTrayState>>,
     look: Option<Res<'w, crate::ui::menu_scripts::MenuScriptLook>>,
 }
 
@@ -694,9 +695,9 @@ fn open_screen(
     params: ResultsParams,
 ) -> ScreenState {
     let mods = assets.mods.clone();
-    let rank = data::results_rank(&params.tallies);
+    let rank = data::results_rank_with(&params.tallies, params.lazer_accuracy);
     let timing = data::rank_timing(rank);
-    let clear_target = data::clear_percent(&params.tallies);
+    let clear_target = data::clear_percent_with(&params.tallies, params.lazer_accuracy);
     let character = params
         .results_character
         .clone()
@@ -1607,6 +1608,7 @@ where
                 volume: Volume::Linear(0.0),
                 ..default()
             },
+            crate::core::audio::backend::AudioRoute::MUSIC,
             ResultsMusic,
             crate::ui::soundtray::SelfManagedVolume,
             ResultsEntity,
@@ -1641,13 +1643,9 @@ fn step_music(
         commands.entity(entity).despawn();
         state.music = start_loop(commands, assets, &loop_path);
     }
-    let master = assets
-        .sound_tray
-        .as_deref()
-        .map_or(1.0, |t| t.effective_volume_with_focus());
     for (_, sink) in &mut q.music {
         if let Some(mut sink) = sink {
-            let wanted = (volume * master).max(0.0);
+            let wanted = volume.max(0.0);
             if (sink.volume().to_linear() - wanted).abs() > 1e-4 {
                 sink.set_volume(Volume::Linear(wanted));
             }

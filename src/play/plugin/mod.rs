@@ -1,4 +1,5 @@
 use crate::core::audio::backend::prelude::*;
+pub(crate) mod audio_fx;
 mod capture;
 mod hud_audio;
 #[cfg(test)]
@@ -106,6 +107,8 @@ pub(super) struct AudioTickParams<'w, 's> {
     pub(super) synced_songs: ResMut<'w, Assets<SyncedSongAudio>>,
     pub(super) pcm_sfx: ResMut<'w, Assets<PcmSfxAudio>>,
     pub(super) sfx_cache: ResMut<'w, PcmSfxCache>,
+    pub(super) output: Option<Res<'w, crate::core::audio::backend::AudioOutput>>,
+    pub(super) fx: ResMut<'w, audio_fx::ScriptAudioFx>,
 }
 
 #[derive(Resource, Default)]
@@ -128,6 +131,7 @@ pub(super) struct ScriptTickParams<'w, 's> {
     pub(super) pending_ecs: ResMut<'w, PendingEcsScriptCommands>,
     pub(super) pending_shaders: ResMut<'w, super::shaders::systems::PendingShaderCommands>,
     pub(super) preload: Option<ResMut<'w, PlayPreloadTracker>>,
+    pub(super) discord_rpc: Option<ResMut<'w, crate::core::discord_rpc::DiscordRpcState>>,
     pub(super) char_cache: ResMut<'w, super::characters::CharacterPreloadCache>,
     pub(super) noteskin_cache: ResMut<'w, super::notes::NoteskinPreloadCache>,
     pub(super) actors: Query<'w, 's, (Entity, &'static mut CharacterActor)>,
@@ -269,6 +273,7 @@ impl Plugin for PlayPlugin {
             .init_resource::<ResultsFade>()
             .init_resource::<crate::ui::results::ResultsRequest>()
             .init_resource::<transition_freeze::TransitionFreeze>()
+            .init_resource::<audio_fx::ScriptAudioFx>()
             .insert_resource(AudioSyncState {
                 was_countdown: state.is_in_countdown,
                 was_paused: false,
@@ -290,6 +295,7 @@ impl Plugin for PlayPlugin {
                     sync_results_fade_overlay,
                     update_script_error_overlay,
                     handle_play_input,
+                    super::cutscene::runner::tick_cutscene_timeline,
                     tick_play_state,
                     ApplyDeferred,
                 )
@@ -299,7 +305,12 @@ impl Plugin for PlayPlugin {
             )
             .add_systems(
                 Update,
-                (hot_reload_assets_system, sync_subtitles)
+                (
+                    hot_reload_assets_system,
+                    sync_subtitles,
+                    audio_fx::advance_audio_fx_tweens,
+                    audio_fx::report_effect_script_issues,
+                )
                     .chain()
                     .after(tick_play_state)
                     .before(crate::animations::sprite::step_animations)
@@ -425,6 +436,7 @@ fn manage_play_scene_transitions(
         playlist.playlist_song_ids = launch.playlist_songs;
         playlist.campaign_score = 0;
         playlist.campaign_tallies = Default::default();
+        playlist.campaign_lazer_accuracy = None;
         playlist.campaign_title = launch.level_title.unwrap_or_default();
         playlist.campaign_difficulty = launch.difficulty.clone();
         playlist.sticker_pack = None;
@@ -574,6 +586,10 @@ fn manage_play_scene_transitions(
         for ent in &reload_cleanup {
             commands.entity(ent).despawn();
         }
+        audio_res.fx.reset(
+            audio_fx::output_buses(audio_res.output.as_deref()),
+            &audio_res.audio,
+        );
         audio_res
             .audio
             .despawn_and_unload(&mut commands, &mut audio_res.synced_songs);
@@ -717,13 +733,18 @@ fn results_params(
     playlist: &PlayStatePlaylist,
 ) -> crate::ui::results::ResultsParams {
     let chart = &state.chart;
-    let (score, tallies) = if playlist.is_story_mode {
+    let (score, tallies, lazer_accuracy) = if playlist.is_story_mode {
         (
             i64::from(playlist.campaign_score),
             playlist.campaign_tallies.clone(),
+            playlist.campaign_lazer_accuracy,
         )
     } else {
-        (state.song_score.round() as i64, state.tallies.clone())
+        (
+            state.song_score.round() as i64,
+            state.tallies.clone(),
+            state.lazer_accuracy(),
+        )
     };
     let title = if playlist.is_story_mode && !playlist.campaign_title.trim().is_empty() {
         playlist.campaign_title.clone()
@@ -748,6 +769,7 @@ fn results_params(
         results_character: playlist.results_character.clone(),
         score,
         tallies,
+        lazer_accuracy,
         song_sticker_pack: chart.sticker_pack.clone(),
         script_sticker_pack: playlist.sticker_pack.clone(),
     }

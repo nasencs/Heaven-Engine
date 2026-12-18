@@ -110,7 +110,7 @@ pub fn update_stage_shaders(
         handle_song_shader_event(event, &mut runtime);
     }
 
-    if state.phase != PlayPhase::Loading {
+    if state.phase != PlayPhase::Loading || state.shader_warmup {
         let mut pending_mats = std::collections::HashMap::new();
         let commands_to_apply: Vec<ShaderScriptCommand> = std::mem::take(&mut pending_cmds.0);
         for cmd in commands_to_apply {
@@ -275,7 +275,7 @@ pub fn sync_stage_blend_post(
     mut warned_overflow: Local<Option<(String, usize)>>,
 ) {
     let mut active: Vec<(&StagePropVisual, &Sprite, &StagePostOverlayProp)> =
-        if matches!(state.phase, PlayPhase::Loading) {
+        if matches!(state.phase, PlayPhase::Loading) && !state.shader_warmup {
             Vec::new()
         } else {
             overlays

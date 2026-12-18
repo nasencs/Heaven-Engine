@@ -8,8 +8,12 @@ use crate::core::audio::backend::{
 };
 use bevy::prelude::{App, Asset, AssetId, Assets, Handle, Plugin, Resource, TypePath};
 
+use super::fx::{FxChain, StemTaps};
 use super::sound::TrackRole;
 use super::stream::{StemRing, StreamControl, UNKNOWN_FRAMES};
+
+/// Channels a stem effect chain sees per frame (stems beyond this are not expected).
+const MAX_STEM_FX_CHANNELS: usize = 8;
 
 #[inline]
 pub(crate) fn f32_to_i16(s: f32) -> i16 {
@@ -159,6 +163,10 @@ pub struct SyncedSongAudio {
     sample_rate: SampleRate,
     cursor_frames: Arc<AtomicUsize>,
     stream: Arc<StreamControl>,
+    /// Effect chain of each track (same order as `tracks`; missing entries have none).
+    stem_fx: Arc<[Option<FxChain>]>,
+    /// Analysis taps the stems' decoded audio is written to (visualizers).
+    stem_taps: Option<StemTaps>,
 }
 
 impl SyncedSongAudio {
@@ -192,7 +200,26 @@ impl SyncedSongAudio {
             sample_rate,
             cursor_frames,
             stream,
+            stem_fx: Arc::from(Vec::new()),
+            stem_taps: None,
         }
+    }
+
+    /// Writes each stem's decoded audio (mono, before volume and effects) into `taps`.
+    pub fn with_stem_taps(mut self, taps: StemTaps) -> Self {
+        self.stem_taps = Some(taps);
+        self
+    }
+
+    /// Runs `stem_fx[i]` on track `i` inside the mix (before the tracks are summed).
+    pub fn with_stem_fx(mut self, stem_fx: Arc<[Option<FxChain>]>) -> Self {
+        self.stem_fx = stem_fx;
+        self
+    }
+
+    /// Track roles in mix order.
+    pub fn roles(&self) -> impl Iterator<Item = TrackRole> + '_ {
+        self.tracks.iter().map(|t| t.role)
     }
 
     /// Bytes of decoded PCM held by all stems of this mix (their ring buffers).
@@ -222,6 +249,8 @@ impl Decodable for SyncedSongAudio {
             sample_rate: self.sample_rate,
             cursor_frames: Arc::clone(&self.cursor_frames),
             stream: Arc::clone(&self.stream),
+            stem_fx: Arc::clone(&self.stem_fx),
+            stem_taps: self.stem_taps.clone(),
             epoch,
             cursors: vec![TrackCursor::default(); self.tracks.len()],
             frame: vec![0.0; ch],
@@ -269,6 +298,8 @@ pub struct SyncedMixSource {
     sample_rate: SampleRate,
     cursor_frames: Arc<AtomicUsize>,
     stream: Arc<StreamControl>,
+    stem_fx: Arc<[Option<FxChain>]>,
+    stem_taps: Option<StemTaps>,
     epoch: u64,
     cursors: Vec<TrackCursor>,
     frame: Vec<f32>,
@@ -287,7 +318,8 @@ impl SyncedMixSource {
         let mut active = false;
         let mut stall = false;
         let mut late = false;
-        for (track, cur) in self.tracks.iter().zip(self.cursors.iter_mut()) {
+        let rate = self.sample_rate.get() as f32;
+        for (i, (track, cur)) in self.tracks.iter().zip(self.cursors.iter_mut()).enumerate() {
             let ring = &track.ring;
             let rel = f - track.offset();
             if cur.total != UNKNOWN_FRAMES && (cur.total == 0 || rel >= cur.total as i64) {
@@ -326,9 +358,40 @@ impl SyncedMixSource {
             if rel < cur.start {
                 continue;
             }
+            if let Some(tap) = self.stem_taps.as_ref().and_then(|t| t.tap(track.role)) {
+                let ch = self.frame.len().max(1);
+                let sum: f32 = (0..ch).map(|c| i16_to_f32(ring.sample(rel, c))).sum();
+                tap.push_one(sum / ch as f32);
+            }
             let vol = track.volume();
-            for (c, out) in self.frame.iter_mut().enumerate() {
-                *out += i16_to_f32(ring.sample(rel, c)) * vol;
+            match self.stem_fx.get(i).and_then(Option::as_ref) {
+                Some(fx) if fx.is_active() => {
+                    let mut tf = [0.0f32; MAX_STEM_FX_CHANNELS];
+                    let ch = self.frame.len().min(MAX_STEM_FX_CHANNELS);
+                    // A chain with latency (script effects) is fed that far ahead, so what
+                    // comes out lines up with the other stems and the song clock. Frames not
+                    // decoded yet, or past the end, feed silence.
+                    let lookahead = fx.latency_frames() as u64;
+                    let src = rel.saturating_add(lookahead);
+                    let readable = lookahead == 0
+                        || (src >= cur.start && src < ring.written() && src < ring.total());
+                    if readable {
+                        for (c, v) in tf.iter_mut().take(ch).enumerate() {
+                            *v = i16_to_f32(ring.sample(src, c)) * vol;
+                        }
+                    }
+                    if let Some(tf) = tf.get_mut(..ch) {
+                        fx.process(tf, ch, rate);
+                    }
+                    for (out, v) in self.frame.iter_mut().zip(tf.iter()) {
+                        *out += *v;
+                    }
+                }
+                _ => {
+                    for (c, out) in self.frame.iter_mut().enumerate() {
+                        *out += i16_to_f32(ring.sample(rel, c)) * vol;
+                    }
+                }
             }
         }
         if stall {

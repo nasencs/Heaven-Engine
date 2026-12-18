@@ -1,6 +1,7 @@
 use crate::animations::BaseAnimationData;
 use crate::play::hud::subtitles::{SubtitleConfigPatch, SubtitleCue};
 
+use super::audio_fx::AudioFxCommand;
 use super::tweens::TweenProp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -474,6 +475,8 @@ pub enum ScriptCommand {
         pitch: f32,
     },
     StopSound(String),
+    /// Audio effects, buses and pan (see `api::audio_fx`).
+    AudioFx(AudioFxCommand),
     PauseSound {
         tag: String,
         paused: bool,
@@ -725,8 +728,20 @@ pub enum ScriptCommand {
         is_ending: bool,
     },
     SkipVideo,
+    /// Queues a cutscene timeline (`play::cutscene::timeline`).
+    StartCutscene(crate::play::cutscene::timeline::CutsceneSource),
+    SkipCutscene,
     SetTextFont {
         id: String,
         font: String,
     },
+    SetDiscordPresence {
+        details: String,
+        state: String,
+        large_image: Option<String>,
+        large_text: Option<String>,
+        small_image: Option<String>,
+        small_text: Option<String>,
+    },
+    ClearDiscordPresence,
 }

@@ -7,12 +7,24 @@
 //! The audio thread renders with [`MixerOutput::render`]; it only `try_lock`s a voice, so a
 //! game-thread call that holds one (a seek) costs that voice one buffer of silence, never a
 //! blocked audio thread.
+//!
+//! Every voice is routed to a mix bus ([`BusId`]) and may run its own effect chain; buses run
+//! their chains and volume into the master bus, which ends in a safety limiter (see
+//! [`crate::core::audio::fx`]).
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use super::source::{ChannelCount, SampleRate, SeekError, Source};
+use crate::core::audio::fx::bus::BusRender;
+use crate::core::audio::fx::dsp::{Effect, Limiter};
+use crate::core::audio::fx::param::{FxParam, Smoothed};
+use crate::core::audio::fx::{BusId, FxChain, MAX_BLOCK_FRAMES, MixBuses};
+
+/// The master bus limiter: only touches samples that would otherwise clip.
+const MASTER_LIMITER_THRESHOLD_DB: f32 = 0.0;
+const MASTER_LIMITER_RELEASE_MS: f32 = 120.0;
 
 /// Most channels a voice reads from a frame; extra source channels are dropped.
 const MAX_SOURCE_CHANNELS: usize = 8;
@@ -38,6 +50,8 @@ struct Voice {
     primed: bool,
     /// The source has no frame for `next`: the voice ends once the playhead passes `cur`.
     source_done: bool,
+    bus: BusId,
+    fx: Option<FxChain>,
 }
 
 impl Voice {
@@ -58,6 +72,8 @@ impl Voice {
             frac: 0.0,
             primed: false,
             source_done: false,
+            bus: BusId::default(),
+            fx: None,
         }
     }
 
@@ -139,16 +155,24 @@ impl Voice {
 
 type SharedVoice = Arc<Mutex<Voice>>;
 
-/// Game-side handle of the mix: starts sounds.
+/// Game-side handle of the mix: starts sounds and owns the bus settings.
 #[derive(Clone)]
 pub struct Mixer {
     new_voices: Sender<SharedVoice>,
+    buses: MixBuses,
 }
 
 /// Audio-thread side of the mix.
 pub struct MixerOutput {
     new_voices: Receiver<SharedVoice>,
+    new_buses: Receiver<BusRender>,
     voices: Vec<SharedVoice>,
+    buses: Vec<BusRender>,
+    /// A voice with effects is rendered here before it joins its bus.
+    scratch: Vec<f32>,
+    limiter: Limiter,
+    output_volume: Arc<FxParam>,
+    output_gain: Smoothed,
     channels: usize,
     rate: f64,
 }
@@ -156,23 +180,41 @@ pub struct MixerOutput {
 /// A mixer producing `channels` interleaved channels at `rate`.
 pub fn mixer(channels: ChannelCount, rate: SampleRate) -> (Mixer, MixerOutput) {
     let (tx, rx) = channel();
+    let (bus_tx, bus_rx) = channel();
+    let ch = usize::from(channels.get());
+    let (buses, renders) = MixBuses::with_builtins(Some(bus_tx), ch, rate.get());
+    let output_volume = buses.output_volume_param();
+    let output_gain = Smoothed::new(output_volume.get());
     (
-        Mixer { new_voices: tx },
+        Mixer {
+            new_voices: tx,
+            buses,
+        },
         MixerOutput {
             new_voices: rx,
+            new_buses: bus_rx,
             voices: Vec::new(),
-            channels: usize::from(channels.get()),
+            buses: renders,
+            scratch: vec![0.0; MAX_BLOCK_FRAMES * ch.max(1)],
+            limiter: Limiter::fixed(MASTER_LIMITER_THRESHOLD_DB, MASTER_LIMITER_RELEASE_MS),
+            output_volume,
+            output_gain,
+            channels: ch,
             rate: f64::from(rate.get()),
         },
     )
 }
 
 /// Initial state of a sound started with [`Mixer::play`].
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct VoiceSettings {
     pub volume: f32,
     pub speed: f32,
     pub paused: bool,
+    /// Bus the voice is mixed into.
+    pub bus: BusId,
+    /// Effects run on this voice alone, before its bus.
+    pub fx: Option<FxChain>,
 }
 
 impl Default for VoiceSettings {
@@ -181,6 +223,8 @@ impl Default for VoiceSettings {
             volume: 1.0,
             speed: 1.0,
             paused: false,
+            bus: BusId::default(),
+            fx: None,
         }
     }
 }
@@ -192,6 +236,8 @@ impl Mixer {
         voice.volume = settings.volume;
         voice.speed = settings.speed;
         voice.paused = settings.paused;
+        voice.bus = settings.bus;
+        voice.fx = settings.fx;
         let voice = Arc::new(Mutex::new(voice));
         if self.new_voices.send(Arc::clone(&voice)).is_err()
             && let Ok(mut v) = voice.lock()
@@ -201,12 +247,21 @@ impl Mixer {
         }
         Player { voice }
     }
+
+    /// The mix buses of this mixer.
+    pub fn buses(&self) -> &MixBuses {
+        &self.buses
+    }
 }
 
 impl MixerOutput {
     /// Fills `out` (interleaved) with the mix of every playing sound.
     pub fn render(&mut self, out: &mut [f32]) {
         out.fill(0.0);
+        // Buses first: a voice sent after its bus was created always finds it.
+        while let Ok(bus) = self.new_buses.try_recv() {
+            self.buses.push(bus);
+        }
         while let Ok(voice) = self.new_voices.try_recv() {
             self.voices.push(voice);
         }
@@ -215,14 +270,100 @@ impl MixerOutput {
         let Some(out) = out.get_mut(..usable) else {
             return;
         };
+        for block in out.chunks_mut(MAX_BLOCK_FRAMES * channels) {
+            self.render_block(block, channels);
+        }
+    }
+
+    /// Mixes one block (at most [`MAX_BLOCK_FRAMES`] frames) through the buses into `out`.
+    fn render_block(&mut self, out: &mut [f32], channels: usize) {
+        let n = out.len();
+        let rate = self.rate;
+        let rate_f32 = rate as f32;
+        let inv_channels = 1.0 / channels.max(1) as f32;
+        for bus in &mut self.buses {
+            if let Some(buf) = bus.buf.get_mut(..n) {
+                buf.fill(0.0);
+            }
+        }
+        let buses = &mut self.buses;
+        let Some(scratch) = self.scratch.get_mut(..n) else {
+            return;
+        };
         self.voices.retain(|voice| {
             let Ok(mut v) = voice.try_lock() else {
                 // Held by the game thread for a moment: silent this buffer, kept.
                 return true;
             };
-            v.mix_into(out, channels, self.rate);
+            let idx = if v.bus.index() < buses.len() {
+                v.bus.index()
+            } else {
+                BusId::MASTER.index()
+            };
+            let Some(target) = buses.get_mut(idx).and_then(|b| b.buf.get_mut(..n)) else {
+                return !v.finished;
+            };
+            let with_fx = v.fx.as_ref().is_some_and(FxChain::is_active);
+            if with_fx {
+                scratch.fill(0.0);
+                v.mix_into(scratch, channels, rate);
+                if let Some(fx) = &v.fx {
+                    fx.process(scratch, channels, rate_f32);
+                }
+                for (t, s) in target.iter_mut().zip(scratch.iter()) {
+                    *t += *s;
+                }
+            } else {
+                v.mix_into(target, channels, rate);
+            }
             !v.finished
         });
+
+        let Some((master, others)) = self.buses.split_first_mut() else {
+            return;
+        };
+        let Some(master_buf) = master.buf.get_mut(..n) else {
+            return;
+        };
+        for bus in others {
+            let Some(buf) = bus.buf.get_mut(..n) else {
+                continue;
+            };
+            bus.shared.fx().process(buf, channels, rate_f32);
+            let target = bus.shared.volume();
+            let mut tap = bus.shared.tap().writer();
+            for (frame, mframe) in buf
+                .chunks_exact(channels)
+                .zip(master_buf.chunks_exact_mut(channels))
+            {
+                let g = bus.volume.next(target, rate_f32);
+                let mut mono = 0.0;
+                for (m, x) in mframe.iter_mut().zip(frame.iter()) {
+                    *m += *x * g;
+                    mono += *x;
+                }
+                tap.push(mono * g * inv_channels);
+            }
+        }
+        master.shared.fx().process(master_buf, channels, rate_f32);
+        let target = master.shared.volume();
+        let user_target = self.output_volume.get();
+        let mut tap = master.shared.tap().writer();
+        for (oframe, mframe) in out
+            .chunks_exact_mut(channels)
+            .zip(master_buf.chunks_exact(channels))
+        {
+            let gm = master.volume.next(target, rate_f32);
+            let g = gm * self.output_gain.next(user_target, rate_f32);
+            let mut mono = 0.0;
+            for (o, m) in oframe.iter_mut().zip(mframe.iter()) {
+                *o = *m * g;
+                mono += *m;
+            }
+            tap.push(mono * gm * inv_channels);
+        }
+        drop(tap);
+        self.limiter.process(out, channels, rate_f32);
     }
 
     /// Sounds currently in the mix (tests).
@@ -259,6 +400,21 @@ impl Player {
 
     pub fn set_speed(&self, speed: f32) {
         self.lock().speed = speed;
+    }
+
+    /// Moves the sound to another bus (takes effect from the next buffer).
+    pub fn set_bus(&self, bus: BusId) {
+        self.lock().bus = bus;
+    }
+
+    pub fn bus(&self) -> BusId {
+        self.lock().bus
+    }
+
+    /// Replaces the effect chain of this sound; the old one is dropped on this thread.
+    pub fn set_fx(&self, fx: Option<FxChain>) {
+        let old = std::mem::replace(&mut self.lock().fx, fx);
+        drop(old);
     }
 
     pub fn play(&self) {

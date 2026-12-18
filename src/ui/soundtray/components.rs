@@ -51,9 +51,8 @@ pub(super) fn bar_local_center() -> Vec2 {
 #[derive(Component)]
 pub struct SoundTrayOverlayCamera;
 
-/// Marks an `AudioSink` whose volume is managed by its own system using
-/// `SoundTrayState::effective_volume_with_focus()`, preventing `sync_master_volume`
-/// from overwriting it and causing volume-fighting spikes while unfocused.
+/// Marks an `AudioSink` whose volume its own system animates (fades). The user's volume is
+/// not part of it: `sync_master_volume` applies that once to the whole mix.
 #[derive(Component)]
 pub struct SelfManagedVolume;
 

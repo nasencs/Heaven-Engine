@@ -185,16 +185,18 @@ fn subtitle_background_alpha_defaults_to_0_6_and_is_patchable() {
 }
 
 #[test]
-fn subtitle_box_is_a_child_drawn_under_the_outlined_text() {
+fn subtitle_box_is_a_child_drawn_under_plain_text_on_the_overlay_camera() {
     use bevy::ecs::system::RunSystemOnce;
     use bevy::prelude::*;
 
+    use crate::play::camera::hud::overlay_render_layer;
     use crate::play::hud::subtitles::render::{
         HudSubtitleBackdrop, HudSubtitleLineSlot, spawn_subtitle_visuals, sync_subtitles,
     };
     use crate::play::scene::PlayState;
     use crate::play::types::PlayStateParams;
     use crate::ui::text_outline::TextOutline;
+    use bevy::camera::visibility::RenderLayers;
 
     let mut app = App::new();
     app.add_plugins(MinimalPlugins);
@@ -217,7 +219,13 @@ fn subtitle_box_is_a_child_drawn_under_the_outlined_text() {
         .find(|(_, _, t)| t.0 == "Beep")
         .map(|(e, _, _)| e)
         .expect("idle text in a line slot");
-    assert!(world.get::<TextOutline>(slot_entity).is_some());
+    // No outline (the box keeps the text readable), and drawn by the overlay camera, which
+    // does not bop or zoom with the HUD.
+    assert!(world.get::<TextOutline>(slot_entity).is_none());
+    assert_eq!(
+        world.get::<RenderLayers>(slot_entity),
+        Some(&overlay_render_layer())
+    );
     assert!(world.get::<TextBackgroundColor>(slot_entity).is_none());
 
     let mut boxes = world.query_filtered::<(&ChildOf, &Text2d, &TextBackgroundColor, &Transform), With<HudSubtitleBackdrop>>();
@@ -228,6 +236,6 @@ fn subtitle_box_is_a_child_drawn_under_the_outlined_text() {
     assert_eq!(text.0, "Beep");
     let inactive_alpha = SubtitleConfig::default().inactive_color[3];
     assert!((bg.0.alpha() - 0.6 * inactive_alpha).abs() < 1e-4);
-    // Local depth below the text and its outline copies.
+    // Local depth below the text.
     assert!(tf.translation.z < -0.001);
 }

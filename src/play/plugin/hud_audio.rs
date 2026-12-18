@@ -1,5 +1,7 @@
 use crate::core::audio::backend::prelude::*;
-use crate::core::audio::backend::{AudioPlayer, PlaybackMode, PlaybackSettings, Volume};
+use crate::core::audio::backend::{
+    AudioPlayer, AudioRoute, PlaybackMode, PlaybackSettings, Volume,
+};
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::text::Justify;
@@ -85,6 +87,7 @@ pub(super) fn spawn_tagged_sound(
     volume: f32,
     looped: bool,
     pitch: f32,
+    route: AudioRoute,
     audio_sources: &Assets<AudioSource>,
     pcm_sfx: &mut Assets<PcmSfxAudio>,
     sfx_cache: &mut PcmSfxCache,
@@ -106,10 +109,10 @@ pub(super) fn spawn_tagged_sound(
         source: handle.id().untyped(),
     };
     if let Some(pcm_handle) = sfx_cache.get_or_insert(&handle, audio_sources, pcm_sfx) {
-        commands.spawn((AudioPlayer(pcm_handle), settings, comp));
+        commands.spawn((AudioPlayer(pcm_handle), settings, comp, route));
         return;
     }
-    commands.spawn((AudioPlayer(handle), settings, comp));
+    commands.spawn((AudioPlayer(handle), settings, comp, route));
 }
 
 #[derive(Default)]

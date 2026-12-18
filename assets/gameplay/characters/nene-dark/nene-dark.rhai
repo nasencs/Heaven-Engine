@@ -200,6 +200,8 @@ fn sync_abot_darkness(a) {
 
 fn onUpdate() {
     if char_id("bf") == "pico-blazin" { return; }
+    import "gameplay/characters/nene/ABotVisualizer" as viz_mod;
+    viz_mod::pulse_viz(this.viz);
     let target = find_slot("nene-dark");
     if target == "" { return; }
     let a = clamp(get_char_alpha(target), 0.0, 1.0);

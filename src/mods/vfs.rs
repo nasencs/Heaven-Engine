@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use bevy::prelude::Resource;
-use heaven_app::{resolve_assets_dir, resolve_mods_dir};
+use heaven_app::{resolve_assets_dir, resolve_extra_mods_dirs, resolve_mods_dir};
 
 use crate::scripting::value::ScriptLanguage;
 use crate::utils::constants::MOD_ASSET_SOURCE_ID;
@@ -30,6 +30,9 @@ pub struct LoadedMod {
 pub struct ModRegistry {
     pub assets_dir: PathBuf,
     pub mods_dir: PathBuf,
+    /// Additional mod root directories scanned after `mods_dir` (e.g. Android external
+    /// `Documents/HeavenEngine/mods`, or OS-standard user data `mods/` in desktop release builds).
+    pub extra_mods_dirs: Vec<PathBuf>,
     pub mods: Vec<LoadedMod>,
     pub disabled_mods: Vec<(String, String)>,
     pub load_warnings: Vec<String>,
@@ -45,13 +48,26 @@ impl Default for ModRegistry {
 
 impl ModRegistry {
     pub fn from_default_dirs() -> Self {
-        Self::discover(resolve_assets_dir(), resolve_mods_dir())
+        Self::discover_multi(
+            resolve_assets_dir(),
+            resolve_mods_dir(),
+            resolve_extra_mods_dirs(),
+        )
     }
 
     pub fn discover(assets_dir: PathBuf, mods_dir: PathBuf) -> Self {
+        Self::discover_multi(assets_dir, mods_dir, Vec::new())
+    }
+
+    pub fn discover_multi(
+        assets_dir: PathBuf,
+        mods_dir: PathBuf,
+        extra_mods_dirs: Vec<PathBuf>,
+    ) -> Self {
         let mut reg = Self {
             assets_dir,
             mods_dir,
+            extra_mods_dirs,
             mods: Vec::new(),
             disabled_mods: Vec::new(),
             load_warnings: Vec::new(),
@@ -78,78 +94,96 @@ impl ModRegistry {
         self.disabled_mods.clear();
         self.load_warnings.clear();
 
-        if !self.mods_dir.is_dir() {
-            return Ok(());
+        let mut roots: Vec<(PathBuf, bool)> = Vec::with_capacity(1 + self.extra_mods_dirs.len());
+        roots.push((self.mods_dir.clone(), true));
+        for extra in &self.extra_mods_dirs {
+            if !roots.iter().any(|(existing, _)| existing == extra) {
+                roots.push((extra.clone(), false));
+            }
         }
-
-        let entries = fs::read_dir(&self.mods_dir).map_err(|source| ModError::Io {
-            path: self.mods_dir.clone(),
-            source,
-        })?;
-
-        let mut dirs: Vec<PathBuf> = entries
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| {
-                p.is_dir()
-                    && p.file_name()
-                        .and_then(|s| s.to_str())
-                        .is_some_and(|name| !name.starts_with('.'))
-            })
-            .collect();
-        dirs.sort();
 
         let exts = default_script_extensions();
         let mut seen_ids = HashSet::new();
         let mut discovered = Vec::new();
 
-        for mod_dir in dirs {
-            let folder_name = mod_dir
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("unnamed")
-                .to_string();
+        for (root, is_primary) in roots {
+            if !root.is_dir() {
+                continue;
+            }
 
-            let (manifest, manifest_path) = match load_manifest_for_dir(&mod_dir) {
-                Ok(pair) => pair,
-                Err(err) => {
-                    self.load_warnings.push(err.to_string());
-                    self.disabled_mods.push((folder_name, err.to_string()));
-                    continue;
+            let entries = match fs::read_dir(&root) {
+                Ok(entries) => entries,
+                Err(source) => {
+                    if !is_primary || source.kind() == std::io::ErrorKind::PermissionDenied {
+                        self.load_warnings
+                            .push(format!("cannot read mod root {}: {source}", root.display()));
+                        continue;
+                    }
+                    return Err(ModError::Io { path: root, source });
                 }
             };
 
-            if !manifest.enabled {
-                self.disabled_mods.push((
-                    manifest.id.clone(),
-                    "disabled by manifest or marker".to_string(),
-                ));
-                continue;
-            }
+            let mut dirs: Vec<PathBuf> = entries
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.is_dir()
+                        && p.file_name()
+                            .and_then(|s| s.to_str())
+                            .is_some_and(|name| !name.starts_with('.'))
+                })
+                .collect();
+            dirs.sort();
 
-            if !seen_ids.insert(manifest.id.clone()) {
-                self.load_warnings.push(format!(
-                    "duplicate mod id '{}' at {} ignored",
-                    manifest.id,
-                    mod_dir.display()
-                ));
-                self.disabled_mods
-                    .push((manifest.id.clone(), "duplicate mod id".to_string()));
-                continue;
-            }
+            for mod_dir in dirs {
+                let folder_name = mod_dir
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("unnamed")
+                    .to_string();
 
-            let raw_scripts = discover_mod_scripts(&mod_dir, &manifest.id, manifest.priority, exts);
-            let scripts = filter_mod_scripts_by_manifest_language(
-                &manifest,
-                raw_scripts,
-                &mut self.load_warnings,
-            );
-            discovered.push(LoadedMod {
-                manifest,
-                root: mod_dir,
-                manifest_path,
-                scripts,
-            });
+                let (manifest, manifest_path) = match load_manifest_for_dir(&mod_dir) {
+                    Ok(pair) => pair,
+                    Err(err) => {
+                        self.load_warnings.push(err.to_string());
+                        self.disabled_mods.push((folder_name, err.to_string()));
+                        continue;
+                    }
+                };
+
+                if !manifest.enabled {
+                    self.disabled_mods.push((
+                        manifest.id.clone(),
+                        "disabled by manifest or marker".to_string(),
+                    ));
+                    continue;
+                }
+
+                if !seen_ids.insert(manifest.id.clone()) {
+                    self.load_warnings.push(format!(
+                        "duplicate mod id '{}' at {} ignored",
+                        manifest.id,
+                        mod_dir.display()
+                    ));
+                    self.disabled_mods
+                        .push((manifest.id.clone(), "duplicate mod id".to_string()));
+                    continue;
+                }
+
+                let raw_scripts =
+                    discover_mod_scripts(&mod_dir, &manifest.id, manifest.priority, exts);
+                let scripts = filter_mod_scripts_by_manifest_language(
+                    &manifest,
+                    raw_scripts,
+                    &mut self.load_warnings,
+                );
+                discovered.push(LoadedMod {
+                    manifest,
+                    root: mod_dir,
+                    manifest_path,
+                    scripts,
+                });
+            }
         }
 
         self.mods = sort_mods_by_priority_and_deps(discovered, &mut self.load_warnings);
@@ -459,7 +493,8 @@ impl ModRegistry {
         exists
     }
 
-    /// Converts an on-disk path under either `assets_dir` or `mods_dir` into a Bevy `AssetServer` path.
+    /// Converts an on-disk path under `assets_dir`, `mods_dir`, or any `extra_mods_dirs` into a
+    /// Bevy `AssetServer` path.
     pub fn to_asset_server_path(&self, disk_path: &Path) -> String {
         if let Ok(rel) = disk_path.strip_prefix(&self.mods_dir) {
             return format!(
@@ -467,23 +502,41 @@ impl ModRegistry {
                 rel.to_string_lossy().replace('\\', "/")
             );
         }
+        for (idx, extra_dir) in self.extra_mods_dirs.iter().enumerate() {
+            if let Ok(rel) = disk_path.strip_prefix(extra_dir) {
+                return format!(
+                    "{MOD_ASSET_SOURCE_ID}-ext-{idx}://{}",
+                    rel.to_string_lossy().replace('\\', "/")
+                );
+            }
+        }
         if let Ok(rel) = disk_path.strip_prefix(&self.assets_dir) {
             return rel.to_string_lossy().replace('\\', "/");
         }
-        if let (Ok(canon_disk), Ok(canon_mods)) =
-            (disk_path.canonicalize(), self.mods_dir.canonicalize())
-            && let Ok(rel) = canon_disk.strip_prefix(&canon_mods)
-        {
-            return format!(
-                "{MOD_ASSET_SOURCE_ID}://{}",
-                rel.to_string_lossy().replace('\\', "/")
-            );
-        }
-        if let (Ok(canon_disk), Ok(canon_assets)) =
-            (disk_path.canonicalize(), self.assets_dir.canonicalize())
-            && let Ok(rel) = canon_disk.strip_prefix(&canon_assets)
-        {
-            return rel.to_string_lossy().replace('\\', "/");
+        if let Ok(canon_disk) = disk_path.canonicalize() {
+            if let Ok(canon_mods) = self.mods_dir.canonicalize()
+                && let Ok(rel) = canon_disk.strip_prefix(&canon_mods)
+            {
+                return format!(
+                    "{MOD_ASSET_SOURCE_ID}://{}",
+                    rel.to_string_lossy().replace('\\', "/")
+                );
+            }
+            for (idx, extra_dir) in self.extra_mods_dirs.iter().enumerate() {
+                if let Ok(canon_extra) = extra_dir.canonicalize()
+                    && let Ok(rel) = canon_disk.strip_prefix(&canon_extra)
+                {
+                    return format!(
+                        "{MOD_ASSET_SOURCE_ID}-ext-{idx}://{}",
+                        rel.to_string_lossy().replace('\\', "/")
+                    );
+                }
+            }
+            if let Ok(canon_assets) = self.assets_dir.canonicalize()
+                && let Ok(rel) = canon_disk.strip_prefix(&canon_assets)
+            {
+                return rel.to_string_lossy().replace('\\', "/");
+            }
         }
         disk_path.to_string_lossy().replace('\\', "/")
     }

@@ -192,7 +192,14 @@ pub(super) fn handle_play_input(
             state.resume();
             return;
         } else if state.may_pause_game {
-            let mode = if state.cutscene_dialogue_active {
+            let timeline_skippable = state
+                .cutscenes
+                .playing
+                .as_ref()
+                .is_some_and(|p| p.cutscene.skippable);
+            let mode = if timeline_skippable {
+                PauseMode::Cutscene
+            } else if state.cutscene_dialogue_active {
                 PauseMode::Conversation
             } else if state.cutscene_video_active {
                 PauseMode::Cutscene

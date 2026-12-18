@@ -51,11 +51,6 @@ impl SoundTrayState {
     }
 
     #[inline]
-    pub fn effective_volume_with_focus(&self) -> f32 {
-        (self.effective_volume() * self.focus_multiplier).clamp(0.0, 1.0)
-    }
-
-    #[inline]
     pub fn has_audible_volume(&self) -> bool {
         !self.muted && self.volume > 0.0
     }

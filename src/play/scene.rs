@@ -42,11 +42,16 @@ pub struct PlayState {
     #[allow(dead_code)]
     pub current_instrumental: String,
     pub phase: PlayPhase,
+    /// The loading screen's last step: shader commands apply while it still covers the stage,
+    /// so their pipelines compile before it hides.
+    pub shader_warmup: bool,
     pub needs_reset: bool,
     pub critical_failure: bool,
     pub starting_song: bool,
     pub is_in_countdown: bool,
     pub is_in_cutscene: bool,
+    /// Cutscene timelines of this song (`cutscene::timeline`).
+    pub cutscenes: crate::play::cutscene::timeline::CutsceneQueue,
     pub cutscene_dialogue_active: bool,
     pub cutscene_video_active: bool,
     pub cutscene_dialogue_speaker: String,
@@ -120,6 +125,8 @@ pub struct PlayState {
     pub hud_alpha: f32,
     pub hud_alpha_tween: Option<LinearTween>,
     pub master_volume: f64,
+    /// Bus analysis handed to scripts (set every frame from the audio output).
+    pub audio_analyzer: Option<crate::core::audio::fx::AudioAnalyzer>,
     pub strums_swapped: bool,
     pub pending_hooks: Vec<(HookKind, ScriptEvent)>,
     pub pending_song_event_reverts: HashMap<usize, SongEventRevertSnapshot>,
@@ -242,6 +249,20 @@ impl PlayState {
         (grade, clear)
     }
 
+    /// The osu!lazer accuracy for the results screen, with osu!lazer scoring.
+    pub fn lazer_accuracy(&self) -> Option<crate::ui::results::data::LazerAccuracy> {
+        if !self.lazer_scoring {
+            return None;
+        }
+        let lazer = &self.lazer_score;
+        let judged = lazer.judged_accuracy_count();
+        Some(crate::ui::results::data::LazerAccuracy {
+            earned: lazer.acc_base_score,
+            max: crate::utils::constants::LAZER_MAX_JUDGE_WEIGHT * f64::from(judged),
+            top_tier_only: judged > 0 && lazer.perfect == judged,
+        })
+    }
+
     pub fn judgement_count_map(&self) -> std::collections::BTreeMap<String, u32> {
         let t = &self.tallies;
         let mut map: std::collections::BTreeMap<String, u32> = [
@@ -301,11 +322,13 @@ impl PlayState {
             current_variation: variation,
             current_instrumental: params.instrumental,
             phase: PlayPhase::Countdown,
+            shader_warmup: false,
             needs_reset: false,
             critical_failure: false,
             starting_song: true,
             is_in_countdown: true,
             is_in_cutscene: false,
+            cutscenes: Default::default(),
             cutscene_dialogue_active: false,
             cutscene_video_active: false,
             cutscene_dialogue_speaker: String::new(),
@@ -367,6 +390,7 @@ impl PlayState {
             hud_alpha: 1.0,
             hud_alpha_tween: None,
             master_volume: 1.0,
+            audio_analyzer: None,
             strums_swapped: false,
             pending_hooks: Vec::new(),
             pending_song_event_reverts: HashMap::new(),
@@ -487,6 +511,7 @@ impl PlayState {
 
     pub fn enter_loading_phase(&mut self) {
         self.phase = PlayPhase::Loading;
+        self.shader_warmup = false;
         self.is_in_countdown = false;
         self.countdown_paused = false;
         self.starting_song = true;
@@ -514,10 +539,41 @@ impl PlayState {
         let offset_ms = self.start_timestamp_ms - self.conductor.beat_length_ms() * 4.0;
         self.conductor.update(offset_ms);
         self.status_message = "3... 2... 1... GO!".to_string();
+        // `start` cutscenes play first; the countdown starts again once they end.
+        if self.cutscenes.trigger_start() {
+            self.countdown_paused = true;
+            self.pending_countdown_step = None;
+            self.is_in_cutscene = true;
+            return;
+        }
         self.pending_hooks.push((
             HookKind::CountdownStart,
             ScriptEvent::new(HookKind::CountdownStart),
         ));
+    }
+
+    /// Asks to skip the cutscene timeline playing (if it is skippable); scripts may cancel the
+    /// `cutscene_skip` hook to keep it playing.
+    pub fn request_cutscene_skip(&mut self) {
+        if !self.cutscenes.request_skip() {
+            return;
+        }
+        let id = self
+            .cutscenes
+            .playing
+            .as_ref()
+            .map(|p| p.cutscene.id.clone())
+            .unwrap_or_default();
+        self.pending_hooks.push((
+            HookKind::CutsceneSkip,
+            ScriptEvent::new(HookKind::CutsceneSkip).with_field("id", id),
+        ));
+    }
+
+    /// A dialogue or video that held the countdown may start it: no cutscene timeline is
+    /// playing (a timeline starts the countdown itself when it ends).
+    pub fn may_resume_countdown(&self) -> bool {
+        self.is_in_countdown && self.countdown_paused && !self.cutscenes.is_playing()
     }
 
     pub fn start_song(&mut self) {
@@ -627,6 +683,7 @@ impl PlayState {
             && self.conductor.song_position_ms >= self.chart.length_ms
             && self.audio_finished
             && !self.song_end_canceled
+            && !self.cutscenes.is_busy()
         {
             if self.loop_song {
                 self.pending_hooks.push((
@@ -636,6 +693,9 @@ impl PlayState {
                         .with_field("misses", i64::from(self.tallies.missed)),
                 ));
                 self.needs_reset = true;
+            } else if self.cutscenes.trigger_end() {
+                // `end` cutscenes play before the results; the timeline ends the song.
+                self.is_in_cutscene = true;
             } else {
                 self.end_song(playlist);
             }
@@ -644,6 +704,13 @@ impl PlayState {
 
     pub fn reset_song(&mut self) {
         self.needs_reset = false;
+        if self.cutscenes.is_busy() {
+            self.is_in_cutscene = false;
+            if self.cutscenes.hid_hud {
+                self.set_hud_visible(true, true);
+            }
+        }
+        self.cutscenes.rearm_for_retry();
         self.is_player_dying = false;
         self.audio_finished = false;
         self.song_end_canceled = false;
@@ -1009,6 +1076,10 @@ impl PlayState {
             playlist.campaign_tallies = crate::ui::results::data::combine_tallies(
                 &playlist.campaign_tallies,
                 &self.tallies,
+            );
+            playlist.campaign_lazer_accuracy = crate::ui::results::data::LazerAccuracy::combine(
+                playlist.campaign_lazer_accuracy,
+                self.lazer_accuracy(),
             );
             if !playlist.playlist_song_ids.is_empty() {
                 let removed = playlist.playlist_song_ids.remove(0);

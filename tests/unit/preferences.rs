@@ -206,3 +206,66 @@ fn vslice_preferences_json_round_trips_with_unknown_fields() {
     let _ = fs::remove_file(&path);
     let _ = fs::remove_dir(&dir);
 }
+
+#[test]
+fn load_from_path_creates_default_file_when_missing_and_preserves_corrupt_file() {
+    let dir = std::env::temp_dir().join(format!("heaven_prefs_create_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let nested_path = dir.join("nested").join("preferences.json");
+
+    // Missing file: parent dirs and default JSON file are created automatically.
+    let prefs = UserPreferences::load_from_path(&nested_path);
+    assert!(nested_path.is_file(), "preferences.json should be created");
+    let raw = fs::read_to_string(&nested_path).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(parsed["version"], json!("2.1.1"));
+    assert_eq!(parsed["framerate"], json!(prefs.snapshot().framerate));
+
+    // Existing corrupt file: falls back to defaults in memory without overwriting the user's file.
+    let corrupt_path = dir.join("corrupt.json");
+    fs::write(&corrupt_path, "{ not valid json").unwrap();
+    let corrupt_prefs = UserPreferences::load_from_path(&corrupt_path);
+    assert_eq!(corrupt_prefs.snapshot().framerate, 60);
+    assert_eq!(
+        fs::read_to_string(&corrupt_path).unwrap(),
+        "{ not valid json"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn audio_buffer_and_latency_compensation_preferences() {
+    let prefs = UserPreferences::in_memory();
+    let snap = prefs.snapshot();
+    assert_eq!(snap.audio_buffer_ms, 0, "the system chooses by default");
+    assert!(
+        snap.compensate_output_latency,
+        "compensation is on by default"
+    );
+
+    for ms in [5, 10, 20, 0] {
+        assert_eq!(
+            prefs.set_override("audioBufferMs", json!(ms)).unwrap(),
+            json!(ms)
+        );
+        assert_eq!(prefs.snapshot().audio_buffer_ms, ms);
+    }
+    assert!(prefs.set_override("audio_buffer", json!(7)).is_err());
+    assert_eq!(
+        prefs.snapshot().audio_buffer_ms,
+        0,
+        "a refused value changes nothing"
+    );
+
+    prefs
+        .set_override("compensateOutputLatency", json!(false))
+        .unwrap();
+    assert!(!prefs.snapshot().compensate_output_latency);
+
+    // A hand-edited file with an unknown buffer falls back to the default.
+    let mut data: crate::core::preferences::PreferencesData =
+        serde_json::from_value(json!({ "audioBufferMs": 13 })).unwrap();
+    data.sanitize();
+    assert_eq!(data.audio_buffer_ms, 0);
+}

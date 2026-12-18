@@ -1,5 +1,6 @@
 pub mod backend;
 pub(crate) mod decode;
+pub mod fx;
 pub mod looping;
 pub mod mixer;
 pub mod player;

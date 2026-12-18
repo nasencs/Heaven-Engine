@@ -1,8 +1,4 @@
-use std::collections::HashMap;
-
-use crate::core::audio::backend::{
-    AudioPlayer, AudioSink, AudioSinkPlayback, PlaybackMode, PlaybackSettings, Volume,
-};
+use crate::core::audio::backend::{AudioOutput, AudioPlayer, PlaybackMode, PlaybackSettings};
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
@@ -212,6 +208,7 @@ pub(super) fn handle_soundtray_input(
                 mode: PlaybackMode::Despawn,
                 ..default()
             },
+            crate::core::audio::backend::AudioRoute::UI,
         ));
     }
 
@@ -303,22 +300,19 @@ pub(super) fn update_soundtray(
     }
 }
 
-#[derive(Default)]
-pub(super) struct MasterVolumeCache {
-    focus_multiplier: Option<f32>,
-    sink_volumes: HashMap<Entity, (f32, f32)>,
-}
-
+/// Applies the user's volume (tray volume, mute and the window-focus fade) to the whole mix,
+/// after the master bus. Sounds are never scaled one by one, so a new sound starts at the
+/// configured level instead of playing a buffer at full volume first.
 pub(super) fn sync_master_volume(
     time: Res<Time>,
     mut state: ResMut<SoundTrayState>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    mut sinks: Query<(Entity, &mut AudioSink), Without<super::components::SelfManagedVolume>>,
-    mut cache: Local<MasterVolumeCache>,
+    output: Option<Res<AudioOutput>>,
+    mut focus_cur: Local<Option<f32>>,
 ) {
     let is_focused = windows.iter().next().map(|w| w.focused).unwrap_or(true);
     let focus_target = if is_focused { 1.0 } else { FOCUS_LOST_VOLUME };
-    let focus_cur = cache.focus_multiplier.get_or_insert(1.0);
+    let focus_cur = focus_cur.get_or_insert(1.0);
 
     if (*focus_cur - focus_target).abs() > 1e-4 {
         let step = time.delta_secs() * FOCUS_FADE_SPEED;
@@ -332,22 +326,9 @@ pub(super) fn sync_master_volume(
         state.focus_multiplier = *focus_cur;
     }
 
-    let master = state.effective_volume() * *focus_cur;
-
-    cache
-        .sink_volumes
-        .retain(|entity, _| sinks.contains(*entity));
-
-    for (entity, mut sink) in &mut sinks {
-        let actual = sink.volume().to_linear();
-        let entry = cache.sink_volumes.entry(entity).or_insert((actual, actual));
-        if (actual - entry.1).abs() > 1e-4 {
-            entry.0 = actual;
-        }
-        let desired = (entry.0 * master).max(0.0);
-        if (actual - desired).abs() > 1e-4 {
-            sink.set_volume(Volume::Linear(desired));
-        }
-        entry.1 = desired;
+    if let Some(output) = output {
+        output
+            .buses()
+            .set_output_volume(state.effective_volume() * *focus_cur);
     }
 }

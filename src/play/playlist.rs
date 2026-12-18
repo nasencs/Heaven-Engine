@@ -10,6 +10,8 @@ pub struct PlayStatePlaylist {
     pub campaign_score: i32,
     /// Tallies of the level's songs so far (story mode).
     pub campaign_tallies: Tallies,
+    /// osu!lazer accuracy of the level's songs so far (story mode, osu!lazer scoring).
+    pub campaign_lazer_accuracy: Option<crate::ui::results::data::LazerAccuracy>,
     /// Level name shown on the results screen.
     pub campaign_title: String,
     #[allow(dead_code)]
@@ -31,6 +33,7 @@ impl Default for PlayStatePlaylist {
             playlist_song_ids: Vec::new(),
             campaign_score: 0,
             campaign_tallies: Tallies::default(),
+            campaign_lazer_accuracy: None,
             campaign_title: "UNKNOWN".to_string(),
             campaign_id: None,
             campaign_difficulty: DEFAULT_DIFFICULTY.to_string(),

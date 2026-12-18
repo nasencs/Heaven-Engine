@@ -50,8 +50,6 @@ use crate::play::notes::effects::blend_alpha::convert_screen_image_to_alpha;
 /// Bumped whenever the encoder, its parameters or the cache file layout change, so old cache
 /// entries are ignored.
 pub(crate) const TEXTURE_ENCODER_VERSION: u32 = 2;
-/// Cache directory, relative to the folder that contains `assets/` (like `userdata/` prefs).
-pub(crate) const TEXTURE_CACHE_REL_DIR: &str = "userdata/texture-cache";
 const CACHE_MAGIC: &[u8; 8] = b"OXTEXC01";
 const CACHE_EXTENSION: &str = "oxtex";
 /// Below this many 4x4 blocks a texture is encoded on the calling thread only.
@@ -374,15 +372,8 @@ fn owned_by(asset_server: &AssetServer, strong: &Arc<StrongHandle>) -> bool {
 
 fn default_cache_dir() -> Option<PathBuf> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
-    DIR.get_or_init(|| {
-        let assets = heaven_app::resolve_assets_dir();
-        let root = assets
-            .parent()
-            .map(Path::to_path_buf)
-            .or_else(|| std::env::current_dir().ok())?;
-        Some(root.join(TEXTURE_CACHE_REL_DIR))
-    })
-    .clone()
+    DIR.get_or_init(|| Some(heaven_app::resolve_user_paths().texture_cache_dir()))
+        .clone()
 }
 
 async fn read_asset_bytes(server: &AssetServer, path: &str) -> Result<Vec<u8>, TextureError> {

@@ -312,6 +312,74 @@ pub fn clear_percent(tallies: &Tallies) -> u32 {
     (completion(tallies) * 100.0).floor() as u32
 }
 
+/// osu!lazer accuracy of a play, for the results screen (osu!lazer judges a hold's head and
+/// tail separately, so V-Slice's completion would pass 100 %).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LazerAccuracy {
+    /// Sum of judgement weights earned.
+    pub earned: f64,
+    /// Sum of the top weight over every judgement.
+    pub max: f64,
+    /// Every judgement was the top tier (osu!lazer's PERFECT).
+    pub top_tier_only: bool,
+}
+
+impl LazerAccuracy {
+    /// Sums a story level's songs.
+    pub fn combine(level: Option<Self>, song: Option<Self>) -> Option<Self> {
+        match (level, song) {
+            (Some(a), Some(b)) => Some(Self {
+                earned: a.earned + b.earned,
+                max: a.max + b.max,
+                top_tier_only: a.top_tier_only && b.top_tier_only,
+            }),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn ratio(self) -> f64 {
+        if self.max > 0.0 {
+            (self.earned / self.max).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+/// Rank of a play: from the osu!lazer accuracy when there is one (gold when every judgement
+/// is the top tier, then the same 90/80/60 % steps as V-Slice), otherwise [`results_rank`].
+pub fn results_rank_with(tallies: &Tallies, lazer: Option<LazerAccuracy>) -> ClearRank {
+    let Some(lazer) = lazer else {
+        return results_rank(tallies);
+    };
+    if lazer.max <= 0.0 {
+        return ClearRank::Loss;
+    }
+    if lazer.top_tier_only {
+        return ClearRank::Marvelous;
+    }
+    let ratio = lazer.ratio();
+    if ratio >= 1.0 {
+        ClearRank::Perfect
+    } else if ratio >= 0.90 {
+        ClearRank::Excellent
+    } else if ratio >= 0.80 {
+        ClearRank::Great
+    } else if ratio >= 0.60 {
+        ClearRank::Good
+    } else {
+        ClearRank::Loss
+    }
+}
+
+/// Clear percent: the osu!lazer accuracy when there is one, else [`clear_percent`].
+pub fn clear_percent_with(tallies: &Tallies, lazer: Option<LazerAccuracy>) -> u32 {
+    match lazer {
+        Some(lazer) => (lazer.ratio() * 100.0).floor() as u32,
+        None => clear_percent(tallies),
+    }
+}
+
 /// Sums the tallies of a story level's songs (the original game's `combineTallies`).
 pub fn combine_tallies(level: &Tallies, song: &Tallies) -> Tallies {
     Tallies {

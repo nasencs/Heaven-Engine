@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const EDITOR_BRIDGE_PROTOCOL_VERSION: &str = "1.2.0";
+pub const EDITOR_BRIDGE_PROTOCOL_VERSION: &str = "1.3.0";
 
 /// Incoming JSON-Lines request envelope from an external standalone editor (e.g. Heaven Composer).
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -78,6 +78,14 @@ pub enum EditorRequest {
     ReloadScript {
         id: String,
         source: String,
+    },
+    /// Previews a cutscene timeline: `id` reads `gameplay/cutscenes/<id>.json` (as saved
+    /// now), `cutscene` plays the given JSON without saving it. It queues behind one playing.
+    PlayCutscene {
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        cutscene: Option<Value>,
     },
     StartPlaytest {
         #[serde(default)]

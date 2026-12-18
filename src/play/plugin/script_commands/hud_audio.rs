@@ -204,6 +204,7 @@ pub(super) fn handle_hud_audio_cmd(
                 *volume,
                 *looped,
                 *pitch,
+                audio_res.fx.sound_route(tag),
                 &audio_res.audio_sources,
                 &mut audio_res.pcm_sfx,
                 &mut audio_res.sfx_cache,

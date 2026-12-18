@@ -11,7 +11,6 @@ use crate::animations::{
     AnimationController, BaseAnimationData, SparrowAtlas, add_sparrow_animations,
 };
 use crate::mods::ModRegistry;
-use crate::ui::SoundTrayState;
 use crate::utils::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
 pub const MENU_BPM: f64 = 102.0;
@@ -235,6 +234,7 @@ impl MenuSharedState {
                     volume: Volume::Linear(start_vol),
                     ..default()
                 },
+                crate::core::audio::backend::AudioRoute::MUSIC,
                 MenuMusicAudio,
                 crate::ui::soundtray::SelfManagedVolume,
             ))
@@ -327,6 +327,7 @@ pub fn play_menu_sfx(
             volume: Volume::Linear(volume.clamp(0.0, 2.0)),
             ..default()
         },
+        crate::core::audio::backend::AudioRoute::UI,
     ));
 }
 
@@ -419,7 +420,6 @@ pub fn tick_menu_shared_system(
     mut commands: Commands,
     mods: Option<Res<ModRegistry>>,
     asset_server: Option<Res<AssetServer>>,
-    sound_tray: Option<Res<SoundTrayState>>,
     preferences: Option<Res<crate::core::preferences::UserPreferences>>,
     mut app_scene: ResMut<AppScene>,
     mut shared: ResMut<MenuSharedState>,
@@ -448,9 +448,6 @@ pub fn tick_menu_shared_system(
         shared.clear_menu_sfx_cache();
     }
     let dt = time.delta_secs().min(0.1);
-    let master_vol = sound_tray
-        .as_deref()
-        .map_or(1.0_f32, |st| st.effective_volume_with_focus());
 
     if shared.music_entity.is_some() {
         shared.elapsed_s += f64::from(dt);
@@ -458,7 +455,7 @@ pub fn tick_menu_shared_system(
             shared.music_volume =
                 (shared.music_volume + shared.fade_rate * dt).min(shared.target_volume);
         }
-        let desired = (shared.music_volume * master_vol).max(0.0);
+        let desired = shared.music_volume.max(0.0);
         for mut sink in &mut sinks {
             if (sink.volume().to_linear() - desired).abs() > 1e-4 {
                 sink.set_volume(Volume::Linear(desired));

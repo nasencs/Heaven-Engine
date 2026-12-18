@@ -5,7 +5,9 @@ use serde::Deserialize;
 
 use crate::animations::{AnimationController, BaseAnimationData};
 use crate::core::preferences::UserPreferences;
-use crate::core::preferences::registry::{SettingApply, SettingCategory, SettingKind};
+use crate::core::preferences::registry::{
+    DeviceCapabilities, SettingApply, SettingCategory, SettingKind,
+};
 use crate::input::{Action, Controls};
 use crate::mods::ModRegistry;
 use crate::play::song::difficulty::{
@@ -729,11 +731,22 @@ pub(crate) struct OptionsItem {
     pub(crate) action: OptionsAction,
 }
 
-/// Builds the Options rows from the settings registry, grouped by category in
-/// `SettingCategory::ALL` order, plus session toggles (Gameplay) and mod preferences (Mods).
+/// Builds the Options rows from the settings registry for the current platform defaults, grouped
+/// by category in `SettingCategory::ALL` order, plus session toggles (Gameplay) and mod
+/// preferences (Mods).
+#[cfg(test)]
 pub(crate) fn build_options_items(
     app_scene: &AppScene,
     prefs: Option<&UserPreferences>,
+) -> Vec<OptionsItem> {
+    build_options_items_for_caps(app_scene, prefs, DeviceCapabilities::default())
+}
+
+/// Builds the Options rows filtered for explicit [`DeviceCapabilities`].
+pub(crate) fn build_options_items_for_caps(
+    app_scene: &AppScene,
+    prefs: Option<&UserPreferences>,
+    caps: DeviceCapabilities,
 ) -> Vec<OptionsItem> {
     let snap = prefs.map(UserPreferences::snapshot).unwrap_or_default();
     let ov = |key: &str| {
@@ -746,7 +759,7 @@ pub(crate) fn build_options_items(
     let on_off = |b: bool| if b { "ON" } else { "OFF" };
     let mut items = Vec::new();
     for category in SettingCategory::ALL {
-        for def in category.settings() {
+        for def in category.visible_settings(caps) {
             if let SettingKind::Keybinds { lanes } = def.kind {
                 for lane in 0..lanes {
                     let name = KEYBIND_LANE_NAMES.get(lane).copied().unwrap_or("Lane");
@@ -765,19 +778,20 @@ pub(crate) fn build_options_items(
                     description: "Restore default note keybinds (A/S/W/D + Arrow keys).".into(),
                     action: OptionsAction::ResetKeybinds,
                 });
-                items.push(OptionsItem {
-                    category,
-                    label: "Controller Setup".into(),
-                    value: "[Enter]".into(),
-                    description: "Xbox controller: live button map, bindings and device.".into(),
-                    action: OptionsAction::ControllerSetup,
-                });
                 continue;
             }
-            let description = match def.apply {
+            let mut description = match def.apply {
                 SettingApply::Restart => format!("{} Applies on next launch.", def.description),
                 SettingApply::Live | SettingApply::NextLoad => def.description.to_string(),
             };
+            if matches!(def.key, "audioBufferMs" | "compensateOutputLatency") {
+                description.push_str(
+                    &match crate::core::audio::backend::measured_output_latency_ms() {
+                        Some(ms) => format!(" Current output latency: {ms:.0} ms."),
+                        None => " No audio device is open.".to_string(),
+                    },
+                );
+            }
             items.push(OptionsItem {
                 category,
                 label: def.label.into(),
@@ -787,6 +801,15 @@ pub(crate) fn build_options_items(
             });
         }
         match category {
+            SettingCategory::Controls => {
+                items.push(OptionsItem {
+                    category,
+                    label: "Controller Setup".into(),
+                    value: "[Enter]".into(),
+                    description: "Xbox controller: live button map, bindings and device.".into(),
+                    action: OptionsAction::ControllerSetup,
+                });
+            }
             SettingCategory::Gameplay => {
                 items.push(OptionsItem {
                     category,
@@ -841,12 +864,28 @@ pub(crate) fn build_options_items(
 
 /// Options rows as displayed: [`build_options_items`] with the keybind row being captured
 /// replaced by its "press a key" prompt.
+#[cfg(test)]
 pub(crate) fn display_options_items(
     rebinding_key: Option<(usize, usize)>,
     app_scene: &AppScene,
     prefs: Option<&UserPreferences>,
 ) -> Vec<OptionsItem> {
-    let mut items = build_options_items(app_scene, prefs);
+    display_options_items_for_caps(
+        rebinding_key,
+        app_scene,
+        prefs,
+        DeviceCapabilities::default(),
+    )
+}
+
+/// Options rows as displayed, filtered for live [`DeviceCapabilities`].
+pub(crate) fn display_options_items_for_caps(
+    rebinding_key: Option<(usize, usize)>,
+    app_scene: &AppScene,
+    prefs: Option<&UserPreferences>,
+    caps: DeviceCapabilities,
+) -> Vec<OptionsItem> {
+    let mut items = build_options_items_for_caps(app_scene, prefs, caps);
     if let Some((lane, slot)) = rebinding_key
         && let Some(item) = items
             .iter_mut()
@@ -967,6 +1006,7 @@ pub fn tick_main_menu_system(
     keys: Res<ButtonInput<KeyCode>>,
     controls: Res<Controls>,
     preferences: Option<Res<crate::core::preferences::UserPreferences>>,
+    device_caps: Option<Res<DeviceCapabilities>>,
     quick_panel: Option<Res<crate::ui::QuickPanelState>>,
     mut app_scene: ResMut<AppScene>,
     mut shared: ResMut<MenuSharedState>,
@@ -1327,7 +1367,8 @@ pub fn tick_main_menu_system(
             {
                 return;
             }
-            let items = build_options_items(&app_scene, preferences.as_deref());
+            let caps = device_caps.as_deref().copied().unwrap_or_default();
+            let items = build_options_items_for_caps(&app_scene, preferences.as_deref(), caps);
             let total_options = items.len().max(1);
             if menu.options_idx >= total_options {
                 menu.options_idx = total_options - 1;

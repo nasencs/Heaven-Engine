@@ -166,6 +166,17 @@ impl PlayState {
         playlist: &mut PlayStatePlaylist,
     ) -> bool {
         match cmd {
+            ScriptCommand::StartCutscene(source) => {
+                self.cutscenes.request(
+                    source.clone(),
+                    crate::play::cutscene::timeline::CutsceneOrigin::Other,
+                );
+                true
+            }
+            ScriptCommand::SkipCutscene => {
+                self.request_cutscene_skip();
+                true
+            }
             ScriptCommand::SetStickerPack(id) => {
                 playlist.sticker_pack = (!id.is_empty()).then(|| id.clone());
                 true

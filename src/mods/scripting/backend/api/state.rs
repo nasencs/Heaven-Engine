@@ -80,6 +80,8 @@ pub struct ScriptStateSnapshot {
     pub in_cutscene: bool,
     pub in_dialogue: bool,
     pub in_video: bool,
+    /// Id of the cutscene timeline playing, empty when none.
+    pub cutscene_id: String,
     pub dialogue_speaker: String,
     pub dialogue_box: String,
     pub paused: bool,
@@ -88,6 +90,9 @@ pub struct ScriptStateSnapshot {
     pub deaths: u32,
     pub inst_vol: f64,
     pub master_volume: f64,
+    /// Bus analysis for `audio_bands` / `audio_level`; `None` without audio output.
+    #[serde(skip)]
+    pub audio: Option<crate::core::audio::fx::AudioAnalyzer>,
     pub p_vocal_vol: f64,
     pub o_vocal_vol: f64,
     pub cam_x: f64,
@@ -234,6 +239,7 @@ impl ScriptStateSnapshot {
             in_cutscene: false,
             in_dialogue: false,
             in_video: false,
+            cutscene_id: String::new(),
             dialogue_speaker: String::new(),
             dialogue_box: String::new(),
             paused: false,
@@ -242,6 +248,7 @@ impl ScriptStateSnapshot {
             deaths: 0,
             inst_vol: 0.0,
             master_volume: 1.0,
+            audio: None,
             p_vocal_vol: 0.0,
             o_vocal_vol: 0.0,
             cam_x: 0.0,

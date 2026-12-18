@@ -261,6 +261,15 @@ fn resolve_skin_png_disk_path(
             return Some(cand);
         }
     }
+    for (idx, extra_dir) in mods.extra_mods_dirs.iter().enumerate() {
+        let extra_prefix = format!("{MOD_ASSET_SOURCE_ID}-ext-{idx}://");
+        if let Some(rest) = asset_server_path.strip_prefix(&extra_prefix) {
+            let cand = extra_dir.join(rest);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
     if let Some(found) = mods.resolve_file(&asset_server_path) {
         return Some(found);
     }

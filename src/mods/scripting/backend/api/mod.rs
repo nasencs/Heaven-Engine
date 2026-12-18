@@ -1,8 +1,10 @@
+pub mod audio_fx;
 pub mod bindings;
 pub mod camera_hud;
 pub mod commands;
 pub mod context;
 pub mod core;
+pub mod cutscenes;
 pub mod docs;
 pub mod gameplay;
 pub mod menus;
@@ -15,7 +17,8 @@ pub mod state;
 pub mod text_tweens;
 pub mod tweens;
 
-pub use bindings::{ScriptApiEntry, ScriptApiFn, collect_api_entries};
+pub use audio_fx::{AudioFxCommand, AudioTarget};
+pub use bindings::{ScriptApiEntry, ScriptApiFn, collect_api_entries, find_api_entry};
 pub use commands::{
     LogLevel, ScriptCommand, ScriptJudgementTier, ScriptPopupStyle, ScriptPropAnimKind,
     ScrollVelocityPoint,

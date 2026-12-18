@@ -227,7 +227,7 @@ heading.setStyleSheet("color: #ffffff; font-size: 20px; font-weight: bold; backg
 text_box.addWidget(heading)
 
 subtitle = QtWidgets.QLabel(
-    "Something crashed inside Heaven Engine. Please contact us so we can fix the problem as quickly\n"
+    "Something exploded inside Heaven Engine. Please contact us so we can fix the problem as quickly\n"
     "as possible. If you were modifying the engine, well, good luck :)"
 )
 subtitle.setWordWrap(True)
@@ -489,7 +489,7 @@ $lblTitle.Font = New-Object System.Drawing.Font("Segoe UI", 16, [System.Drawing.
 $banner.Controls.Add($lblTitle)
 
 $lblDesc = New-Object System.Windows.Forms.Label
-$lblDesc.Text = "Something crashed inside Heaven Engine. Please contact us so we can fix the problem as quickly as possible. If you were modifying the engine, well, good luck :)"
+$lblDesc.Text = "Something exploded inside Heaven Engine. Please contact us so we can fix the problem as quickly as possible. If you were modifying the engine, well, good luck :)"
 $lblDesc.Location = New-Object System.Drawing.Point(132, 52)
 $lblDesc.Size = New-Object System.Drawing.Size(610, 52)
 $lblDesc.Anchor = "Top, Left, Right"

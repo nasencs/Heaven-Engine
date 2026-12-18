@@ -46,6 +46,8 @@ pub(super) fn convert_layer(raw: LayerRaw) -> AnimateTimelineLayer {
                             first_frame: si.first_frame,
                             last_frame: si.last_frame,
                             loop_mode: si.loop_mode,
+                            movie_clip: si.symbol_type.as_deref() == Some("MC")
+                                || si.symbol_type.as_deref() == Some("movieclip"),
                             color,
                             filters: si.filters.and_then(FiltersRaw::convert),
                         })
@@ -58,6 +60,7 @@ pub(super) fn convert_layer(raw: LayerRaw) -> AnimateTimelineLayer {
                             first_frame: 0,
                             last_frame: -1,
                             loop_mode: "LP".to_string(),
+                            movie_clip: false,
                             color: [1.0; 4],
                             filters: None,
                         })
@@ -311,6 +314,9 @@ pub(super) struct SymbolInstanceRaw {
     pub last_frame: isize,
     #[serde(rename = "LP", alias = "loop", default = "default_loop_mode")]
     pub loop_mode: String,
+    /// `G` (graphic), `MC` (movie clip) or `B` (button).
+    #[serde(rename = "ST", alias = "symbolType")]
+    pub symbol_type: Option<String>,
     #[serde(rename = "C", alias = "color")]
     pub color: Option<ColorRaw>,
     #[serde(rename = "BM", alias = "bitmap")]

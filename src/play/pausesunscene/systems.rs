@@ -398,6 +398,7 @@ pub(super) fn sync_pause_subscene(
                 volume: Volume::Linear(0.0),
                 ..default()
             },
+            crate::core::audio::backend::AudioRoute::MUSIC,
             PauseMusicAudio {
                 fade_elapsed_s: 0.0,
                 random_seek_done: false,
@@ -655,6 +656,7 @@ pub(super) fn handle_pause_input(
                     volume: Volume::Linear(MENU_SCROLL_SOUND_VOLUME),
                     ..default()
                 },
+                crate::core::audio::backend::AudioRoute::UI,
             ));
 
             for mut entry in &mut menu_entries {
@@ -697,7 +699,11 @@ pub(super) fn handle_pause_input(
                     state.resume();
                 }
                 PauseMenuAction::SkipCutscene => {
-                    video.queue_skip();
+                    if state.cutscenes.is_playing() {
+                        state.request_cutscene_skip();
+                    } else {
+                        video.queue_skip();
+                    }
                     state.resume();
                 }
                 PauseMenuAction::SkipConversation => {
@@ -705,7 +711,11 @@ pub(super) fn handle_pause_input(
                     state.resume();
                 }
                 PauseMenuAction::RestartCutscene => {
-                    video.queue_restart();
+                    if state.cutscenes.is_playing() {
+                        state.cutscenes.request_restart();
+                    } else {
+                        video.queue_restart();
+                    }
                     state.resume();
                 }
                 PauseMenuAction::RestartConversation => {
@@ -749,7 +759,6 @@ pub(super) fn animate_pause_subscene(
     time: Res<Time>,
     windows: Query<&Window, With<PrimaryWindow>>,
     audio_sources: Res<Assets<crate::core::audio::LoopingAudio>>,
-    sound_tray: Option<Res<crate::ui::SoundTrayState>>,
     mut pause: ResMut<PauseSubSceneState>,
     mut bg_query: Query<&mut Sprite, With<PauseBackgroundVisual>>,
     mut meta_query: Query<
@@ -885,9 +894,6 @@ pub(super) fn animate_pause_subscene(
     let is_focused = windows.iter().next().map(|w| w.focused).unwrap_or(true);
     let focus_changed = is_focused != pause.music_was_focused;
     pause.music_was_focused = is_focused;
-    let master_vol = sound_tray
-        .as_deref()
-        .map_or(1.0_f32, |st| st.effective_volume_with_focus());
 
     for (player, mut music, mut sink) in &mut music_query {
         if !music.random_seek_done
@@ -911,7 +917,7 @@ pub(super) fn animate_pause_subscene(
             music.fade_elapsed_s = (music.fade_elapsed_s + dt).min(MUSIC_FADE_IN_TIME_S);
         }
         let base_vol = MUSIC_FINAL_VOLUME * (music.fade_elapsed_s / MUSIC_FADE_IN_TIME_S);
-        let desired = (base_vol * master_vol).max(0.0);
+        let desired = base_vol.max(0.0);
         if (sink.volume().to_linear() - desired).abs() > 1e-4 {
             sink.set_volume(Volume::Linear(desired));
         }

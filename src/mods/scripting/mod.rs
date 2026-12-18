@@ -3,6 +3,7 @@
 
 pub mod backend;
 pub mod diagnostics;
+pub mod effects;
 pub mod events;
 pub mod host;
 pub mod value;
@@ -12,9 +13,10 @@ pub use backend::api;
 // Public scripting API surface exposed for current Rhai and future Lua/Wasm backends.
 #[allow(unused_imports)]
 pub use api::{
-    LogLevel, PropertyTween, SCRIPT_API_CATALOG, ScriptApiDoc, ScriptApiEntry, ScriptApiFn,
-    ScriptCommand, ScriptContext, ScriptMutableState, ScriptNoteSnapshot, ScriptPropAnimKind,
-    ScriptStateSnapshot, ScrollVelocityPoint, TweenProp, TweenTarget, collect_api_entries,
+    AudioFxCommand, AudioTarget, LogLevel, PropertyTween, SCRIPT_API_CATALOG, ScriptApiDoc,
+    ScriptApiEntry, ScriptApiFn, ScriptCommand, ScriptContext, ScriptMutableState,
+    ScriptNoteSnapshot, ScriptPropAnimKind, ScriptStateSnapshot, ScrollVelocityPoint, TweenProp,
+    TweenTarget, collect_api_entries,
 };
 #[allow(unused_imports)]
 pub use backend::{

@@ -162,6 +162,8 @@ fn onBeatHit() {
 
 fn onUpdate() {
     if char_id("bf") == "pico-blazin" { return; }
+    import "gameplay/characters/nene/ABotVisualizer" as viz_mod;
+    viz_mod::pulse_viz(this.viz);
     let target = find_slot("nene-christmas");
     if target == "" { return; }
     this.nene_state = transition_nene_state(this.nene_state, target);

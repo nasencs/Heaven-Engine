@@ -35,6 +35,12 @@ texpresso = { version = "2.0.2", default-features = false }
 maudio-sys = { version = "=0.1.10", default-features = false, features = ["vorbis"] }
 # Pure-Rust Opus decoder with Ogg demuxing (BSD-3-Clause, no dependencies, no C).
 opus-pure = { version = "0.2.6" }
+# Pure-Rust FFT (MIT OR Apache-2.0, no C) for audio spectrum analysis (`audio_bands`).
+rustfft = "6.4.1"
+# Bevy's own shader translator (MIT OR Apache-2.0, pure Rust), already in the tree through
+# wgpu: `glsl-in` (adds the small pp-rs preprocessor) and `wgsl-out` convert OpenFL/Flixel GLSL
+# mod shaders to WGSL. Same version as Bevy's so only its features change.
+naga = { version = "=30.0.2", features = ["glsl-in", "wgsl-out"] }
 
 [features]
 audio = []

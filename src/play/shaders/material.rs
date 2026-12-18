@@ -153,6 +153,10 @@ pub struct FunkinSpriteMaterial {
     pub config: SpriteShaderConfig,
     #[reflect(ignore)]
     pub custom_shader: Option<Handle<Shader>>,
+    /// Uniform layout of a custom shader converted from GLSL: `shader_val`/`shader_vec` set
+    /// its uniforms by name.
+    #[reflect(ignore)]
+    pub glsl: Option<std::sync::Arc<super::glsl::ConvertedShader>>,
     pub time_s: f32,
     pub premultiplied_input: bool,
 }
@@ -191,6 +195,7 @@ impl FunkinSpriteMaterial {
             aux_texture,
             config,
             custom_shader: None,
+            glsl: None,
             time_s: 0.0,
             premultiplied_input,
         }

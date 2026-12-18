@@ -139,7 +139,8 @@ impl PlayState {
             PlayPhase::Loading | PlayPhase::Paused(_) | PlayPhase::GameOver | PlayPhase::Ended
         );
         let run_update = include_update && !self.critical_failure && host.has_frame_update_work();
-        if hooks.is_empty() && !run_update {
+        let cutscene_calls = std::mem::take(&mut self.cutscenes.pending_calls);
+        if hooks.is_empty() && !run_update && cutscene_calls.is_empty() {
             self.pending_song_event_reverts.clear();
             return Vec::new();
         }
@@ -149,6 +150,16 @@ impl PlayState {
         snapshot.playlist_songs = playlist.playlist_song_ids.clone();
         snapshot.campaign_score = playlist.campaign_score;
         let mut ctx = host.make_context(snapshot, registry, store);
+
+        // Cutscene steps run before the hooks of this frame (their `cutscene_step` hooks
+        // included), as the API calls a script would make.
+        for (id, call) in cutscene_calls {
+            let file = format!(
+                "{}/{id}.json",
+                crate::play::cutscene::timeline::CUTSCENE_DIR
+            );
+            host.run_api_call(&file, &call.func, &call.args, &mut ctx);
+        }
 
         for (hook, ev) in hooks {
             let orig_ev = ev.clone();
@@ -287,6 +298,11 @@ impl PlayState {
         match hook {
             HookKind::SongLoaded => {
                 apply_song_loaded_mutations(self, orig, ev);
+            }
+            HookKind::CutsceneSkip => {
+                if ev.canceled {
+                    self.cutscenes.cancel_skip();
+                }
             }
             HookKind::CountdownStart | HookKind::CountdownStep => {
                 if ev.canceled {

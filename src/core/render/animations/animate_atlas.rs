@@ -38,6 +38,8 @@ pub struct AnimateElement {
     pub first_frame: usize,
     pub last_frame: isize,
     pub loop_mode: String,
+    /// A movie clip instance (`"ST": "MC"`): flixel-animate shows and measures its first frame.
+    pub movie_clip: bool,
     pub color: [f32; 4],
     /// Blur / adjust-colour filters of a symbol instance; baked into a sprite at load time
     /// (`atlas_filter`) and `None` afterwards.

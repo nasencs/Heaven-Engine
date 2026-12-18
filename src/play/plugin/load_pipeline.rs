@@ -81,7 +81,12 @@ pub(crate) struct PlayLoadPipeline {
     stage_script_source: Option<(String, PathBuf)>,
     char_script_sources: Vec<(String, PathBuf)>,
     timing: LoadTimeline,
+    /// Seconds the loading screen has stayed past its hold for shader pipelines.
+    pipeline_wait_s: f32,
 }
+
+/// Longest the loading screen waits for shader pipelines after its hold.
+const MAX_PIPELINE_WAIT_S: f32 = 3.0;
 
 impl PlayLoadPipeline {
     pub(crate) fn clear(&mut self) {
@@ -95,6 +100,7 @@ impl PlayLoadPipeline {
         self.stage_script_source = None;
         self.char_script_sources.clear();
         self.timing.reset();
+        self.pipeline_wait_s = 0.0;
     }
 
     fn reset_for_load(&mut self, show_loading_screen: bool) {
@@ -216,15 +222,37 @@ pub(crate) fn step_play_load_pipeline(
             );
         }
         PlayLoadStep::HoldComplete(remaining) => {
+            // Shaders apply under the loading screen, and it stays until their pipelines
+            // compiled (render frames counted and none waiting), so sprites do not pop in.
+            state.shader_warmup = true;
             let next = remaining - dt.min(0.1);
-            if next <= 0.0 {
-                pipeline.step = PlayLoadStep::Idle;
-                loading_screen.hide();
-                state.start_countdown();
-                audio_res.sync.was_countdown = true;
-                audio_res.sync.was_paused = false;
-            } else {
+            if next > 0.0 {
                 pipeline.step = PlayLoadStep::HoldComplete(next);
+            } else {
+                let (_, waiting) = crate::utils::pipeline_report::pipeline_warmup_status();
+                pipeline.pipeline_wait_s += dt.min(0.1);
+                let timed_out = pipeline.pipeline_wait_s >= MAX_PIPELINE_WAIT_S;
+                if waiting > 0 && !timed_out {
+                    pipeline.step = PlayLoadStep::HoldComplete(0.0);
+                } else {
+                    if timed_out {
+                        warn!(
+                            "[LoadPipeline] {waiting} render pipeline(s) still compiling after \
+                             {MAX_PIPELINE_WAIT_S} s; starting anyway"
+                        );
+                    }
+                    debug!(
+                        "[LoadPipeline] song={} pipelines settled after {:.0} ms past the hold",
+                        state.chart.song_id,
+                        pipeline.pipeline_wait_s * 1000.0
+                    );
+                    pipeline.step = PlayLoadStep::Idle;
+                    state.shader_warmup = false;
+                    loading_screen.hide();
+                    state.start_countdown();
+                    audio_res.sync.was_countdown = true;
+                    audio_res.sync.was_paused = false;
+                }
             }
         }
     }

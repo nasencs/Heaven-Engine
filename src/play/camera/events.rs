@@ -249,6 +249,21 @@ impl PlayState {
                     }
                 }
             }
+            "PlayCutscene" => {
+                let id = event
+                    .raw_value
+                    .as_str()
+                    .or_else(|| event.raw_value.get("id").and_then(|v| v.as_str()))
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                match id {
+                    Some(id) => self.cutscenes.request(
+                        crate::play::cutscene::timeline::CutsceneSource::Id(id.to_string()),
+                        crate::play::cutscene::timeline::CutsceneOrigin::Other,
+                    ),
+                    None => bevy::log::warn!("PlayCutscene event without a cutscene id"),
+                }
+            }
             "PlayAnimation" => {
                 let anim = event
                     .raw_value

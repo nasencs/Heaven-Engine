@@ -95,6 +95,8 @@ fn onSongEnd() {
 }
 
 fn onUpdate() {
+    import "gameplay/characters/nene/ABotVisualizer" as viz_mod;
+    viz_mod::pulse_viz(this.viz);
     let target = find_slot("otis-speaker");
     if target == "" { return; }
     let now_ms = time();

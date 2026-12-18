@@ -6,14 +6,15 @@ use std::collections::BTreeSet;
 use serde_json::json;
 
 use crate::core::preferences::registry::{
-    SettingApply, SettingCategory, SettingKind, normalize_key,
+    DeviceCapabilities, PlatformClass, SettingApply, SettingCategory, SettingKind,
+    SettingVisibility, normalize_key,
 };
 use crate::core::preferences::{
-    CORE_PREFERENCE_KEYS, ModPrefDef, ModPrefKind, PreferencesData, TextureQuality,
-    UserPreferences, canonical_core_key, setting_def,
+    CORE_PREFERENCE_KEYS, DeviceCapabilitiesPlugin, ModPrefDef, ModPrefKind, PreferencesData,
+    TextureQuality, UserPreferences, canonical_core_key, setting_def,
 };
 use crate::ui::AppScene;
-use crate::ui::main_menu::{OptionsAction, build_options_items};
+use crate::ui::main_menu::{OptionsAction, build_options_items, build_options_items_for_caps};
 
 fn all_defs() -> Vec<&'static crate::core::preferences::registry::SettingDef> {
     SettingCategory::ALL
@@ -57,6 +58,8 @@ fn registry_covers_the_full_preferences_schema() {
         "autoFullscreen",
         "globalOffset",
         "audioVisualOffset",
+        "audioBufferMs",
+        "compensateOutputLatency",
         "strumlineBackgroundOpacity",
         "enabledDiscordRPC",
         "shouldHideMouse",
@@ -284,7 +287,9 @@ fn options_screen_model_lists_every_setting() {
     });
     let items = build_options_items(&AppScene::default(), Some(&prefs));
 
+    let default_caps = DeviceCapabilities::default();
     for key in CORE_PREFERENCE_KEYS {
+        let def = setting_def(key).unwrap();
         let present = if *key == "noteKeybinds" {
             (0..4).all(|lane| {
                 items
@@ -296,7 +301,14 @@ fn options_screen_model_lists_every_setting() {
                 .iter()
                 .any(|i| i.action == OptionsAction::Setting(key))
         };
-        assert!(present, "{key} missing from the Options screen");
+        if def.is_visible(default_caps) {
+            assert!(present, "{key} missing from the Options screen");
+        } else {
+            assert!(
+                !present,
+                "{key} should be hidden for {default_caps:?} in the Options screen"
+            );
+        }
     }
     for action in [
         OptionsAction::ResetKeybinds,
@@ -363,4 +375,169 @@ fn options_model_without_preferences_still_lists_session_rows() {
             .iter()
             .all(|i| !matches!(i.action, OptionsAction::ModPref { .. }))
     );
+}
+
+#[test]
+fn capability_visibility_adapts_to_connected_gamepad_mouse_and_keyboard() {
+    let prefs = UserPreferences::in_memory();
+    let scene = AppScene::default();
+    let has = |items: &[crate::ui::main_menu::OptionsItem], key: &'static str| {
+        items
+            .iter()
+            .any(|i| i.action == OptionsAction::Setting(key))
+    };
+    let has_keybinds = |items: &[crate::ui::main_menu::OptionsItem]| {
+        (0..4).all(|lane| {
+            items
+                .iter()
+                .any(|i| i.action == OptionsAction::KeybindLane(lane))
+        }) && items
+            .iter()
+            .any(|i| i.action == OptionsAction::ResetKeybinds)
+    };
+    let has_controller_setup = |items: &[crate::ui::main_menu::OptionsItem]| {
+        items
+            .iter()
+            .any(|i| i.action == OptionsAction::ControllerSetup)
+    };
+
+    // 1. Desktop without controller: haptics hidden; mouse/keyboard/window/Discord shown.
+    let desktop_plain = DeviceCapabilities::for_platform(PlatformClass::Desktop);
+    let items = build_options_items_for_caps(&scene, Some(&prefs), desktop_plain);
+    assert!(!has(&items, "hapticsMode"));
+    assert!(!has(&items, "hapticsIntensityMultiplier"));
+    assert!(has(&items, "shouldHideMouse"));
+    assert!(has(&items, "autoFullscreen"));
+    assert!(has(&items, "enabledDiscordRPC"));
+    assert!(has_keybinds(&items));
+    assert!(has_controller_setup(&items));
+
+    // 2. Desktop WITH a controller plugged in: haptics appear because gamepads rumble.
+    let desktop_gamepad = DeviceCapabilities {
+        has_gamepad: true,
+        ..desktop_plain
+    };
+    let items = build_options_items_for_caps(&scene, Some(&prefs), desktop_gamepad);
+    assert_eq!(
+        setting_def("hapticsMode").unwrap().visibility,
+        SettingVisibility::RequiresHaptics
+    );
+    assert!(has(&items, "hapticsMode"));
+    assert!(has(&items, "hapticsIntensityMultiplier"));
+
+    // 3. Mobile touch-only: haptics and Controller Setup shown; mouse/keyboard/fullscreen/Discord hidden.
+    let mobile_touch = DeviceCapabilities::for_platform(PlatformClass::Mobile);
+    let items = build_options_items_for_caps(&scene, Some(&prefs), mobile_touch);
+    assert!(has(&items, "hapticsMode"));
+    assert!(has(&items, "hapticsIntensityMultiplier"));
+    assert!(has_controller_setup(&items));
+    assert!(!has(&items, "shouldHideMouse"));
+    assert!(!has_keybinds(&items));
+    assert!(!has(&items, "autoFullscreen"));
+    assert!(!has(&items, "enabledDiscordRPC"));
+
+    // 4. Mobile WITH external mouse connected: `shouldHideMouse` becomes visible.
+    let mobile_mouse = DeviceCapabilities {
+        has_mouse: true,
+        ..mobile_touch
+    };
+    let items = build_options_items_for_caps(&scene, Some(&prefs), mobile_mouse);
+    assert!(has(&items, "shouldHideMouse"));
+    assert!(!has_keybinds(&items));
+    assert!(!has(&items, "autoFullscreen"));
+
+    // 5. Mobile WITH physical keyboard connected: note keybinds + reset become visible.
+    let mobile_keyboard = DeviceCapabilities {
+        has_keyboard: true,
+        ..mobile_touch
+    };
+    let items = build_options_items_for_caps(&scene, Some(&prefs), mobile_keyboard);
+    assert!(has_keybinds(&items));
+    assert!(!has(&items, "shouldHideMouse"));
+    assert!(!has(&items, "autoFullscreen"));
+
+    // 6. Mobile desktop-mode (Samsung DeX / ChromeOS: mouse + keyboard): fullscreen also appears,
+    //    while Discord RPC stays desktop-only.
+    let mobile_dex = DeviceCapabilities {
+        has_mouse: true,
+        has_keyboard: true,
+        ..mobile_touch
+    };
+    let items = build_options_items_for_caps(&scene, Some(&prefs), mobile_dex);
+    assert!(has(&items, "shouldHideMouse"));
+    assert!(has_keybinds(&items));
+    assert!(has(&items, "autoFullscreen"));
+    assert!(!has(&items, "enabledDiscordRPC"));
+
+    // Schema and scripting access remain intact on every platform.
+    for key in [
+        "hapticsMode",
+        "hapticsIntensityMultiplier",
+        "shouldHideMouse",
+        "autoFullscreen",
+        "enabledDiscordRPC",
+    ] {
+        assert!(prefs.get(key).is_some(), "{key} missing from prefs schema");
+    }
+}
+
+#[test]
+fn device_capabilities_plugin_detects_gamepad_mouse_and_physical_keyboard_live() {
+    use bevy::input::ButtonState;
+    use bevy::input::gamepad::Gamepad;
+    use bevy::input::keyboard::{Key, KeyboardInput};
+    use bevy::input::mouse::{MouseButtonInput, MouseMotion, MouseWheel};
+    use bevy::prelude::*;
+
+    let mut app = App::new();
+    app.add_message::<MouseMotion>()
+        .add_message::<MouseButtonInput>()
+        .add_message::<MouseWheel>()
+        .add_message::<KeyboardInput>()
+        .add_plugins(DeviceCapabilitiesPlugin);
+
+    // Simulate a mobile start (no mouse, no keyboard, no gamepad).
+    app.insert_resource(DeviceCapabilities::for_platform(PlatformClass::Mobile));
+    app.update();
+    let caps = *app.world().resource::<DeviceCapabilities>();
+    assert!(!caps.has_gamepad && !caps.has_mouse && !caps.has_keyboard);
+
+    // Connecting a gamepad flips `has_gamepad` on; disconnecting flips it back off.
+    let pad_entity = app.world_mut().spawn(Gamepad::default()).id();
+    app.update();
+    assert!(app.world().resource::<DeviceCapabilities>().has_gamepad);
+    app.world_mut().despawn(pad_entity);
+    app.update();
+    assert!(!app.world().resource::<DeviceCapabilities>().has_gamepad);
+
+    // System Back button on Android does NOT mark a physical keyboard as connected.
+    let dummy_window = app.world_mut().spawn_empty().id();
+    app.world_mut().write_message(KeyboardInput {
+        key_code: KeyCode::BrowserBack,
+        logical_key: Key::GoBack,
+        state: ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window: dummy_window,
+    });
+    app.update();
+    assert!(!app.world().resource::<DeviceCapabilities>().has_keyboard);
+
+    // Pressing a real physical key flips `has_keyboard` on.
+    app.world_mut().write_message(KeyboardInput {
+        key_code: KeyCode::KeyA,
+        logical_key: Key::Character("a".into()),
+        state: ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window: dummy_window,
+    });
+    app.update();
+    assert!(app.world().resource::<DeviceCapabilities>().has_keyboard);
+
+    // Moving a mouse flips `has_mouse` on.
+    app.world_mut()
+        .write_message(MouseMotion { delta: Vec2::X });
+    app.update();
+    assert!(app.world().resource::<DeviceCapabilities>().has_mouse);
 }

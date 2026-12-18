@@ -438,3 +438,63 @@ fn gameplay_and_menu_scripts_store_results_choices() {
     assert!(look.apply(&ScriptCommand::SetStickerPack(String::new())));
     assert_eq!(look.sticker_pack(), None);
 }
+
+/// Pico's Great/Excellent animation grows its `white` and `black` flash symbols 10x and 15x.
+/// The bounds the pieces are centred on must be measured before that, or the whole
+/// character is drawn tens of thousands of pixels off screen.
+#[test]
+fn symbol_scales_do_not_move_the_atlas_bounds() {
+    use crate::ui::results::character::load_atlas;
+    use crate::ui::results::data::SymbolScale;
+    let dir = std::path::PathBuf::from(
+        "assets/gameplay/playable-characters/pico/results/graphics/results-great",
+    );
+    let scales: Vec<SymbolScale> = serde_json::from_str(
+        r#"[{"symbol": "white", "scale": 10, "offset": 500},
+            {"symbol": "black", "scale": 15, "offset": 500}]"#,
+    )
+    .expect("scales");
+    let plain = load_atlas(dir.clone(), Vec::new(), Vec::new()).expect("atlas");
+    let scaled = load_atlas(dir, Vec::new(), scales).expect("atlas");
+    assert_eq!(scaled.bounds(), plain.bounds());
+    let (_, [w, h]) = plain.bounds();
+    assert!(w < 4_000.0 && h < 2_000.0, "{:?}", plain.bounds());
+}
+
+#[test]
+fn lazer_accuracy_drives_the_rank_and_percent_and_adds_up_in_story_mode() {
+    use data::LazerAccuracy;
+    let t = tallies(10, 0, 0, 0, 0);
+    let all_top = LazerAccuracy {
+        earned: 4.0 * 305.0,
+        max: 4.0 * 305.0,
+        top_tier_only: true,
+    };
+    assert_eq!(
+        data::results_rank_with(&t, Some(all_top)),
+        ClearRank::Marvelous
+    );
+    assert_eq!(data::clear_percent_with(&t, Some(all_top)), 100);
+
+    let mixed = LazerAccuracy {
+        earned: 9.0 * 305.0 + 50.0,
+        max: 10.0 * 305.0,
+        top_tier_only: false,
+    };
+    assert_eq!(data::clear_percent_with(&t, Some(mixed)), 91);
+    assert_eq!(
+        data::results_rank_with(&t, Some(mixed)),
+        ClearRank::Excellent
+    );
+
+    // Without osu!lazer scoring the rank and percent stay V-Slice's.
+    assert_eq!(data::results_rank_with(&t, None), data::results_rank(&t));
+    assert_eq!(data::clear_percent_with(&t, None), data::clear_percent(&t));
+
+    let level = LazerAccuracy::combine(Some(all_top), Some(mixed)).expect("combined");
+    assert_eq!(level.earned, 13.0 * 305.0 + 50.0);
+    assert_eq!(level.max, 14.0 * 305.0);
+    assert!(!level.top_tier_only);
+    assert_eq!(LazerAccuracy::combine(None, Some(mixed)), Some(mixed));
+    assert_eq!(LazerAccuracy::combine(None, None), None);
+}

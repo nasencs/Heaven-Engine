@@ -94,6 +94,8 @@ pub enum ShaderScriptCommand {
     SetCustomShader {
         target: String,
         path: String,
+        /// The shader converted from GLSL, when `path` names a `.frag`/`.glsl` file.
+        glsl: Option<std::sync::Arc<crate::play::shaders::glsl::ConvertedShader>>,
     },
     SetShaderParam {
         target: String,

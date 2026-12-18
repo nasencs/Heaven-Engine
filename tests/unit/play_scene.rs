@@ -703,6 +703,8 @@ fn script_judgement_tiers_drive_hits_popups_and_counts() {
         .filter_map(|p| p.tier.as_deref())
         .collect();
     assert_eq!(tiers, ["marvelous", "sick", "shit"]);
+    // With V-Slice scoring the results screen keeps V-Slice's clear percent.
+    assert_eq!(state.lazer_accuracy(), None);
     // Marvelous overrides the score; only it splashes.
     assert!(state.song_score >= 400.0);
     assert_eq!(state.player_strumline.pending_splashes.len(), 1);
@@ -1035,4 +1037,72 @@ fn lazer_ln_tail_does_not_send_a_sing_hit() {
             ..
         }
     )));
+}
+
+#[test]
+fn lazer_results_show_its_accuracy_not_a_full_clear() {
+    use crate::play::hud::judgement::Judgement;
+    use crate::play::notes::SongNoteData;
+    use crate::play::notes::data::NoteDirection;
+    use crate::play::types::SongChart;
+    use crate::ui::results::data::{clear_percent, clear_percent_with, results_rank_with};
+
+    let note = |id: usize, time_ms: f64, sustain_length_ms: f64| SongNoteData {
+        id,
+        time_ms,
+        direction: 0,
+        sustain_length_ms,
+        kind: None,
+        low_priority: false,
+        scoreable: true,
+    };
+    let chart = SongChart {
+        player_notes: vec![
+            note(1, 1000.0, 500.0),
+            note(2, 2000.0, 0.0),
+            note(3, 3000.0, 0.0),
+        ],
+        ..Default::default()
+    };
+    let mut state = PlayState::new(PlayStateParams {
+        chart,
+        lazer_scoring: true,
+        ..Default::default()
+    });
+    state.is_in_countdown = false;
+    state.generate_song();
+    let press = |state: &mut PlayState, song_ms: f64, release_ms: f64| {
+        state.conductor.update(song_ms);
+        state.player_strumline.update_notes(0.016, song_ms, 0.0);
+        state.process_notes(0.016);
+        state.on_key_press_precise(NoteDirection::Left, None, song_ms, 0.0);
+        state.process_input_queue();
+        state.process_notes(0.016);
+        state.conductor.update(release_ms);
+        state.player_strumline.update_notes(0.016, release_ms, 0.0);
+        state.on_key_release_precise(NoteDirection::Left, None, release_ms, 0.0);
+        state.process_input_queue();
+        state.process_notes(0.016);
+    };
+    // A perfect hold (head and tail judged), a perfect tap and a late one.
+    press(&mut state, 1000.0, 1500.0);
+    press(&mut state, 2000.0, 2010.0);
+    press(&mut state, 3100.0, 3110.0);
+
+    let lazer = state.lazer_accuracy().expect("osu!lazer accuracy");
+    assert!(!lazer.top_tier_only, "{lazer:?}");
+    // V-Slice's completion counts the hold twice and reports a full clear; the results
+    // screen uses the osu!lazer accuracy instead.
+    assert_eq!(clear_percent(&state.tallies), 100);
+    let percent = clear_percent_with(&state.tallies, Some(lazer));
+    assert_eq!(
+        percent,
+        state.lazer_score.accuracy_percent().floor() as u32,
+        "{lazer:?}"
+    );
+    assert!(percent < 100, "{percent}");
+    assert_ne!(
+        results_rank_with(&state.tallies, Some(lazer)),
+        crate::play::hud::judgement::ClearRank::Marvelous
+    );
 }

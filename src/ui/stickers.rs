@@ -437,6 +437,7 @@ impl StickerTransition {
                     mode: PlaybackMode::Despawn,
                     ..default()
                 },
+                crate::core::audio::backend::AudioRoute::UI,
             ));
         }
     }

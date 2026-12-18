@@ -179,6 +179,10 @@ pub struct SongChart {
     pub stage_id: String,
     pub characters: CharactersMeta,
     pub credits: Vec<String>,
+    /// V-Slice album id (e.g. `volume1`, `expansion1`), resolved via `ui/freeplay/albums/<id>.json`.
+    pub album: Option<String>,
+    /// Optional external HTTPS cover URL for Discord Rich Presence (overrides album asset key).
+    pub album_cover_url: Option<String>,
     /// `stickerPack` of the song's metadata; an empty id defers to the playable character.
     pub sticker_pack: Option<String>,
     pub skins: SkinsMeta,
@@ -204,6 +208,8 @@ impl Default for SongChart {
             stage_id: "mainStage".to_string(),
             characters: CharactersMeta::default(),
             credits: Vec::new(),
+            album: None,
+            album_cover_url: None,
             sticker_pack: None,
             skins: SkinsMeta::default(),
             audio: ResolvedAudioConfig::default(),

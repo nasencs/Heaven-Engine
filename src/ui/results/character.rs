@@ -11,7 +11,7 @@ use crate::animations::BaseAnimationData;
 use crate::animations::animate_atlas::AnimateAtlas;
 use crate::animations::atlas_composite::{
     CompositeClip, FlxAnimateTransformParams, build_composite_clip, compose_flx_piece_bevy_affine,
-    compute_atlas_whole_bounds, modulate_color, sample_default_composite_clip,
+    flixel_whole_bounds, modulate_color, sample_default_composite_clip,
 };
 use crate::mods::ModRegistry;
 use crate::play::characters::spawn::CompositeAffine2d;
@@ -125,7 +125,19 @@ pub(crate) struct LoadedAtlas {
     bounds: ([f32; 2], [f32; 2]),
 }
 
-fn load_atlas(dir: PathBuf, labels: Vec<String>, scales: Vec<SymbolScale>) -> Option<LoadedAtlas> {
+impl LoadedAtlas {
+    /// `(min, size)` the pieces are placed against (tests).
+    #[cfg(test)]
+    pub(crate) fn bounds(&self) -> ([f32; 2], [f32; 2]) {
+        self.bounds
+    }
+}
+
+pub(crate) fn load_atlas(
+    dir: PathBuf,
+    labels: Vec<String>,
+    scales: Vec<SymbolScale>,
+) -> Option<LoadedAtlas> {
     let mut atlas = match AnimateAtlas::from_dir(&dir) {
         Ok(atlas) => atlas,
         Err(err) => {
@@ -133,8 +145,14 @@ fn load_atlas(dir: PathBuf, labels: Vec<String>, scales: Vec<SymbolScale>) -> Op
             return None;
         }
     };
-    apply_symbol_scales(&mut atlas, &scales);
     let (_, indices) = atlas.build_layouts();
+    // The bounds the pieces are centred on, measured like flixel-animate (the original game
+    // places these animations against them) and, like it, when the timeline loads, before
+    // `scaleElement` grows any symbol. Measured after, the huge flashes some ranks scale up
+    // (Pico's Great/Excellent `white`/`black`) would move the centre, and with it the whole
+    // character, off screen.
+    let bounds = flixel_whole_bounds(&atlas);
+    apply_symbol_scales(&mut atlas, &scales);
     let mut clips = HashMap::new();
     if let Some(main) = sample_default_composite_clip(&atlas, &indices) {
         clips.insert(MAIN_CLIP.to_string(), main);
@@ -153,7 +171,6 @@ fn load_atlas(dir: PathBuf, labels: Vec<String>, scales: Vec<SymbolScale>) -> Op
             clips.insert(label, clip);
         }
     }
-    let bounds = compute_atlas_whole_bounds(&atlas, &indices);
     Some(LoadedAtlas {
         atlas,
         clips,
@@ -180,6 +197,27 @@ pub(crate) fn apply_symbol_scales(atlas: &mut AnimateAtlas, scales: &[SymbolScal
             element.matrix[5] -= scale.offset;
         }
     }
+}
+
+/// Where to place an atlas sprite at `pos` that was scaled without `updateHitbox()`, as the
+/// original results screen does (`scale.set` only).
+///
+/// `compose_flx_piece_bevy_affine` places a sprite whose hitbox was updated after scaling,
+/// like gameplay characters: its origin lands at `pos + origin * scale`. Without the update,
+/// flixel puts it at `pos + origin`, so the position moves back by `origin * (scale - 1)`.
+/// The origin is half the bounds (times the stage matrix's scale when it is applied).
+pub(crate) fn unhitboxed_top_left(
+    pos: [f32; 2],
+    bounds_size: [f32; 2],
+    scale: f32,
+    stage_matrix: Option<[f32; 6]>,
+) -> [f32; 2] {
+    let [sx, sy] = stage_matrix.map_or([1.0, 1.0], |m| [m[0], m[3]]);
+    let origin = [bounds_size[0] * sx * 0.5, bounds_size[1] * sy * 0.5];
+    [
+        pos[0] - origin[0] * (scale - 1.0),
+        pos[1] - origin[1] * (scale - 1.0),
+    ]
 }
 
 enum Body {
@@ -420,15 +458,21 @@ impl CharacterAnim {
             .and_then(|p| clips.get(&p.clip).and_then(|c| c.frames.get(p.frame)));
         let scale = self.data.scale.unwrap_or(1.0);
         let [ox, oy] = self.data.offsets.unwrap_or([0.0, 0.0]);
+        let apply_stage_matrix = self.data.apply_stage_matrix.unwrap_or(false);
         let params = FlxAnimateTransformParams {
             bounds_min: bounds.0,
             bounds_size: bounds.1,
-            top_left: [ox, oy],
+            top_left: unhitboxed_top_left(
+                [ox, oy],
+                bounds.1,
+                scale,
+                stage_matrix.filter(|_| apply_stage_matrix),
+            ),
             scale: [scale, scale],
             angle_deg: 0.0,
             flip: [false, false],
             stage_matrix: *stage_matrix,
-            apply_stage_matrix: self.data.apply_stage_matrix.unwrap_or(false),
+            apply_stage_matrix,
             post_stage_matrix_apply: false,
             screen_size: [SCREEN_WIDTH, SCREEN_HEIGHT],
             zoom: 1.0,

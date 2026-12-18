@@ -50,6 +50,11 @@ pub(super) fn apply_ecs_script_commands(
     while let Some(cmd_owned) = queue.pop_front() {
         let cmd = &cmd_owned;
         match cmd {
+            ScriptCommand::SetDiscordPresence { .. } | ScriptCommand::ClearDiscordPresence => {
+                if let Some(rpc) = scripts.discord_rpc.as_deref_mut() {
+                    rpc.apply_script_command(cmd, crate::ui::ActiveScene::Play);
+                }
+            }
             ScriptCommand::Log {
                 level,
                 mod_id,
@@ -290,12 +295,26 @@ pub(super) fn apply_ecs_script_commands(
                     });
             }
             ScriptCommand::SetCustomShader { target, path } => {
+                // GLSL shaders are converted here, where their errors can reach the overlay.
+                let glsl = match crate::play::shaders::glsl::load_mod_shader(&scripts.mods, path) {
+                    Ok(glsl) => glsl,
+                    Err((file, err)) => {
+                        warn!("shader({target}): {file}: {err}");
+                        scripts.script_host.report_runtime_message(
+                            &file,
+                            Some("shader"),
+                            err.to_string(),
+                        );
+                        continue;
+                    }
+                };
                 scripts
                     .pending_shaders
                     .0
                     .push(ShaderScriptCommand::SetCustomShader {
                         target: target.clone(),
                         path: path.clone(),
+                        glsl,
                     });
             }
             ScriptCommand::SetShaderParam {
@@ -328,6 +347,26 @@ pub(super) fn apply_ecs_script_commands(
                     .push(ShaderScriptCommand::ClearShader {
                         target: target.clone(),
                     });
+            }
+            ScriptCommand::AudioFx(fx_cmd) => {
+                let env = super::audio_fx::AudioFxEnv {
+                    buses: super::audio_fx::output_buses(audio_res.output.as_deref()),
+                    song: &audio_res.audio,
+                    sounds: Some(&hud_texts.tagged_sounds),
+                    sinks: Some(&audio_res.sinks),
+                    mods: Some(&scripts.mods),
+                };
+                if let Err(err) = audio_res.fx.apply(fx_cmd, &env) {
+                    warn!("[audio_fx] {err}");
+                    // Effect scripts are mod code: their load errors belong in the overlay.
+                    if let crate::core::audio::fx::FxError::Script { id, message } = &err {
+                        scripts.script_host.report_runtime_message(
+                            &format!("effects/{id}"),
+                            Some("fx_add"),
+                            message.clone(),
+                        );
+                    }
+                }
             }
             ScriptCommand::PreloadNoteskins(_)
             | ScriptCommand::SetStrumSkin { .. }

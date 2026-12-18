@@ -112,6 +112,12 @@ struct RawModManifest {
     scripting: Option<String>,
     license: Option<String>,
     homepage: Option<String>,
+    #[serde(
+        alias = "discordAppId",
+        alias = "discord_client_id",
+        alias = "discordClientId"
+    )]
+    discord_app_id: Option<String>,
     enabled: bool,
     priority: i32,
     dependencies: RawDependenciesField,
@@ -135,6 +141,7 @@ impl Default for RawModManifest {
             scripting: None,
             license: None,
             homepage: None,
+            discord_app_id: None,
             enabled: true,
             priority: DEFAULT_MOD_PRIORITY,
             dependencies: RawDependenciesField::List(Vec::new()),
@@ -170,6 +177,9 @@ pub struct ModManifest {
     pub scripting: Option<ScriptLanguage>,
     pub license: Option<String>,
     pub homepage: Option<String>,
+    /// Optional Discord Application ID (numeric snowflake) used for Rich Presence when this mod
+    /// is active (highest-priority mod wins unless `HEAVEN_DISCORD_APP_ID` is set).
+    pub discord_app_id: Option<String>,
     pub enabled: bool,
     pub priority: i32,
     pub dependencies: Vec<ModDependencyEntry>,
@@ -189,6 +199,7 @@ impl ModManifest {
             scripting: None,
             license: None,
             homepage: None,
+            discord_app_id: None,
             enabled: true,
             priority: DEFAULT_MOD_PRIORITY,
             dependencies: Vec::new(),
@@ -309,6 +320,10 @@ fn finalize_raw_manifest(
         scripting,
         license: raw.license,
         homepage: raw.homepage,
+        discord_app_id: raw
+            .discord_app_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
         enabled: raw.enabled && !disabled_marker,
         priority: raw.priority,
         dependencies,
