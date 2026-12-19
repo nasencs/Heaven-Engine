@@ -12,7 +12,7 @@ fn reset_lightning(alpha_val) {
     char_alpha("gf", 1.0);
 }
 
-fn onCreate() {
+fn on_create() {
     this.lightning_strike_beat = 0;
     this.lightning_strike_offset = 8;
     this.char_fading = false;
@@ -46,7 +46,7 @@ fn lightning_fade() {
     tween_prop("stairsLight", "alpha", 0.0, 1.5, "linear");
 }
 
-fn onUpdate() {
+fn on_update() {
     if this.char_fading {
         this.char_fade_elapsed += dt();
         let a = clamp(this.char_fade_elapsed / 1.5, 0.0, 1.0);
@@ -59,7 +59,7 @@ fn onUpdate() {
     }
 }
 
-fn onBeatHit() {
+fn on_beat() {
     let b = beat();
     let strike = false;
     let play_sound = true;
@@ -103,17 +103,17 @@ fn onBeatHit() {
     gf_anim("scared");
 }
 
-fn onCountdownStart() {
+fn on_countdown_start() {
     this.lightning_strike_beat = 0;
     this.lightning_strike_offset = 8;
 }
 
-fn onGameOver() {
+fn on_game_over() {
     this.char_fading = false;
     reset_lightning(0.0);
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.lightning_strike_beat = 0;
     this.lightning_strike_offset = 8;
     this.char_fading = false;

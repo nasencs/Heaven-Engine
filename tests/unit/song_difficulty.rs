@@ -127,13 +127,13 @@ fn scripts_cannot_use_new_difficulty_ids_in_rhai_and_lua() {
     for (ext, bad, good) in [
         (
             "rhai",
-            r#"fn create() { load_song("demo", "maniac"); }"#,
-            r#"fn create() { load_song("demo", "Hard"); set_story_diff_image("week1", "hard", "ui/x"); }"#,
+            r#"fn on_create() { load_song("demo", "maniac"); }"#,
+            r#"fn on_create() { load_song("demo", "Hard"); set_story_diff_image("week1", "hard", "ui/x"); }"#,
         ),
         (
             "lua",
-            r#"function create() set_story_diff_image("week1", "lite", "ui/x") end"#,
-            r#"function create() load_song("demo", "Hard") set_story_diff_image("week1", "hard", "ui/x") end"#,
+            r#"function on_create() set_story_diff_image("week1", "lite", "ui/x") end"#,
+            r#"function on_create() load_song("demo", "Hard") set_story_diff_image("week1", "hard", "ui/x") end"#,
         ),
     ] {
         let (errors, cmds) = run_create(ext, bad);

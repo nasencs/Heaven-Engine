@@ -4,7 +4,7 @@ const TRAIN_SOUND = "gameplay/stages/phillyTrain/sounds/train-passes.ogg";
 const TRAIN_FRAME_TIME = 0.041666666666666664;
 const TRAIN_START_X = 1480.0;
 
-fn onCreate() {
+fn on_create() {
     this.light_colors = ["#31A2FD", "#31FD8C", "#FB33F5", "#FBA633", "#FD4531"];
     this.train_enabled = true;
     this.train_moving = false;
@@ -22,7 +22,7 @@ fn onCreate() {
     set_building("lights", 1.0);
 }
 
-fn onUpdate() {
+fn on_update() {
     let elapsed = dt();
 
     if this.light_alpha > 0.0 {
@@ -77,7 +77,7 @@ fn onUpdate() {
     }
 }
 
-fn onBeatHit() {
+fn on_beat() {
     let b = beat();
 
     if this.train_enabled {
@@ -100,7 +100,7 @@ fn onBeatHit() {
     }
 }
 
-fn onSongEnd() {
+fn on_song_end() {
     this.train_moving = false;
     this.train_frame_timing = 0.0;
     this.train_cars = 8;
@@ -113,7 +113,7 @@ fn onSongEnd() {
     gf_anim("danceLeft");
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.train_moving = false;
     this.train_frame_timing = 0.0;
     this.train_cars = 8;

@@ -39,17 +39,17 @@ fn apply_blazin_middlescroll() {
     strum_visible("opponent", false);
 }
 
-fn onCreate() {
+fn on_create() {
     register_blazin_kinds();
     apply_blazin_middlescroll();
     this.has_played_cutscene = false;
 }
 
-fn onSongRetry() {
+fn on_retry() {
     apply_blazin_middlescroll();
 }
 
-fn onSongEnd(ev) {
+fn on_song_end(ev) {
     if !story_mode() { return; }
     if !this.has_played_cutscene {
         this.has_played_cutscene = true;
@@ -60,21 +60,21 @@ fn onSongEnd(ev) {
     }
 }
 
-fn onNoteHit(ev) {
+fn on_hit(ev) {
     let kind = ev.get("kind");
     if kind != () && kind.starts_with("weekend-1-") {
         ev.set("play_anim", false);
     }
 }
 
-fn onOpponentNoteHit(ev) {
+fn on_opp_hit(ev) {
     let kind = ev.get("kind");
     if kind != () && kind.starts_with("weekend-1-") {
         ev.set("play_anim", false);
     }
 }
 
-fn onNoteMiss(ev) {
+fn on_miss(ev) {
     let kind = ev.get("kind");
     if kind != () && kind.starts_with("weekend-1-") {
         ev.set("play_anim", false);

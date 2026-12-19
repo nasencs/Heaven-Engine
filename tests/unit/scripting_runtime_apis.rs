@@ -87,19 +87,19 @@ fn hud_element_names_accept_vslice_and_snake_case() {
 #[test]
 fn hud_element_visible_works_in_rhai_and_lua() {
     let rhai = r#"
-fn create() {
+fn on_create() {
     log(hud_element_visible("scoreText"));
     hud_element_visible("healthBar", false);
-    hud_elem_vis("comboPopUps", false);
+    hud_element_visible("comboPopUps", false);
     log(hud_element_visible("health_bar"));
     log(hud_element_visible("popups"));
 }
 "#;
     let lua = r#"
-function create()
+function on_create()
     log(hud_element_visible("scoreText"))
     hud_element_visible("healthBar", false)
-    hud_elem_vis("comboPopUps", false)
+    hud_element_visible("comboPopUps", false)
     log(hud_element_visible("health_bar"))
     log(hud_element_visible("popups"))
 end
@@ -161,7 +161,7 @@ fn hud_element_visibility_survives_retry_and_feeds_the_snapshot() {
 #[test]
 fn noteskin_and_popup_skin_swaps_work_in_rhai_and_lua() {
     let rhai = r#"
-fn create() {
+fn on_create() {
     set_noteskin("opponent", "pixel");
     log(noteskin("opponent"));
     log(noteskin());
@@ -170,7 +170,7 @@ fn create() {
 }
 "#;
     let lua = r#"
-function create()
+function on_create()
     set_noteskin("opponent", "pixel")
     log(noteskin("opponent"))
     log(noteskin())
@@ -209,7 +209,7 @@ fn noteskin_swap_rejects_bad_sides_and_ids() {
         let mut host = ScriptHost::with_registry(mods.clone());
         host.load_source(
             "rhai",
-            ScriptSource::inline("bad.rhai", "demo", format!("fn create() {{ {call}; }}")),
+            ScriptSource::inline("bad.rhai", "demo", format!("fn on_create() {{ {call}; }}")),
         )
         .unwrap();
         let mut store = ModStore::with_root(&dir);
@@ -232,15 +232,15 @@ fn noteskin_swap_rejects_bad_sides_and_ids() {
 #[test]
 fn preload_char_accepts_one_id_or_a_list_in_rhai_and_lua() {
     let rhai = r#"
-fn create() {
+fn on_create() {
     preload_char("pico");
-    cache_char(["nene", " ", "darnell"]);
+    preload_char(["nene", " ", "darnell"]);
 }
 "#;
     let lua = r#"
-function create()
+function on_create()
     preload_char("pico")
-    cache_char({"nene", " ", "darnell"})
+    preload_char({"nene", " ", "darnell"})
 end
 "#;
     for (ext, code) in [("rhai", rhai), ("lua", lua)] {
@@ -364,7 +364,7 @@ fn menu_look_picks_the_most_specific_story_difficulty_image() {
 #[test]
 fn menu_hooks_run_global_scripts_in_rhai_and_lua() {
     let rhai = r#"
-fn state_change_end(ev) {
+fn on_state_change_end(ev) {
     if ev.state == "main_menu" {
         set_watermark_text(watermark_text() + "\nMod v1");
         set_watermark_text("right", menu_state());
@@ -372,18 +372,18 @@ fn state_change_end(ev) {
         set_menu_flash_bg("images/menu-red");
     }
 }
-fn story_change(ev) {
+fn on_story_change(ev) {
     if ev.level == "week9" {
         set_story_diff_image("ui/week9/" + story_diff());
     }
     set_story_diff_image("week8", "*", "ui/week8/{diff}");
 }
-fn menu_update(ev) {
+fn on_menu_update(ev) {
     log(ev.state);
 }
 "#;
     let lua = r#"
-function state_change_end(ev)
+function on_state_change_end(ev)
     if ev.state == "main_menu" then
         set_watermark_text(watermark_text() .. "\nMod v1")
         set_watermark_text("right", menu_state())
@@ -391,13 +391,13 @@ function state_change_end(ev)
         set_menu_flash_bg("images/menu-red")
     end
 end
-function story_change(ev)
+function on_story_change(ev)
     if ev.level == "week9" then
         set_story_diff_image("ui/week9/" .. story_diff())
     end
     set_story_diff_image("week8", "*", "ui/week8/{diff}")
 end
-function menu_update(ev)
+function on_menu_update(ev)
     log(ev.state)
 end
 "#;
@@ -411,9 +411,9 @@ end
         .unwrap();
         // A gameplay-only script never runs on menu screens.
         let gameplay = if ext == "rhai" {
-            "fn create() { set_watermark_text(\"gameplay\"); }\nfn update() { set_watermark_text(\"gameplay\"); }"
+            "fn on_create() { set_watermark_text(\"gameplay\"); }\nfn update() { set_watermark_text(\"gameplay\"); }"
         } else {
-            "function create() set_watermark_text(\"gameplay\") end\nfunction update() set_watermark_text(\"gameplay\") end"
+            "function on_create() set_watermark_text(\"gameplay\") end\nfunction update() set_watermark_text(\"gameplay\") end"
         };
         host.load_source(
             ext,
@@ -427,6 +427,7 @@ end
             state: "main_menu",
             entered: true,
             story: None,
+            story_variation: "default",
             story_changed: false,
             dt_s: 1.0 / 60.0,
             results: None,
@@ -462,6 +463,7 @@ end
             state: "story_menu",
             entered: true,
             story: Some(("week9", "hard")),
+            story_variation: "default",
             story_changed: true,
             dt_s: 1.0 / 60.0,
             results: None,
@@ -498,7 +500,7 @@ fn menu_image_paths_must_stay_inside_the_asset_tree() {
         ScriptSource::inline(
             "bad.rhai",
             "demo",
-            "fn state_change_end() { set_menu_bg(\"../../outside\"); }",
+            "fn on_state_change_end() { set_menu_bg(\"../../outside\"); }",
         ),
     )
     .unwrap();
@@ -507,6 +509,7 @@ fn menu_image_paths_must_stay_inside_the_asset_tree() {
         state: "main_menu",
         entered: true,
         story: None,
+        story_variation: "default",
         story_changed: false,
         dt_s: 0.0,
         results: None,
@@ -546,7 +549,7 @@ fn char_id_follows_live_role_character() {
 #[test]
 fn cam_follow_and_target_offset_work_in_rhai_and_lua() {
     let rhai = r#"
-fn create() {
+fn on_create() {
     let f0 = cam_follow();
     log("" + f0[0] + "," + f0[1]);
     set_cam_follow(320.0, -40.0);
@@ -561,7 +564,7 @@ fn create() {
 }
 "#;
     let lua = r#"
-function create()
+function on_create()
     local f0 = cam_follow()
     log(tostring(f0[1]) .. "," .. tostring(f0[2]))
     set_cam_follow(320.0, -40.0)
@@ -682,15 +685,15 @@ fn cam_follow_lerps_with_target_offset_and_resets_cleanly() {
 #[test]
 fn preload_noteskin_works_in_rhai_and_lua_and_rejects_bad_ids() {
     let rhai = r#"
-fn create() {
+fn on_create() {
     preload_noteskin("pixel");
-    cache_noteskin(["funkin", " ", "miku"]);
+    preload_noteskin(["funkin", " ", "miku"]);
 }
 "#;
     let lua = r#"
-function create()
+function on_create()
     preload_noteskin("pixel")
-    cache_noteskin({"funkin", " ", "miku"})
+    preload_noteskin({"funkin", " ", "miku"})
 end
 "#;
     for (ext, code) in [("rhai", rhai), ("lua", lua)] {
@@ -720,7 +723,7 @@ end
         let mut host = ScriptHost::with_registry(mods.clone());
         host.load_source(
             "rhai",
-            ScriptSource::inline("bad.rhai", "demo", format!("fn create() {{ {bad}; }}")),
+            ScriptSource::inline("bad.rhai", "demo", format!("fn on_create() {{ {bad}; }}")),
         )
         .unwrap();
         let mut store = ModStore::with_root(&dir);
@@ -797,7 +800,7 @@ fn hud_camera_zoom_and_bop_apply_to_hud_render_layer() {
 #[test]
 fn prop_idle_suffix_and_pixel_sparrow_spawn_work_in_rhai_and_lua() {
     let rhai = r#"
-fn create() {
+fn on_create() {
     prop_idle_suffix("freaks", "-scared");
     prop_idle_suffix("freaks", "");
     spawn_sparrow("a", "img/a", 1.0, 2.0, 3.0, [#{ name: "idle", prefix: "idle" }], true, true);
@@ -805,7 +808,7 @@ fn create() {
 }
 "#;
     let lua = r#"
-function create()
+function on_create()
     prop_idle_suffix("freaks", "-scared")
     prop_idle_suffix("freaks", "")
     spawn_sparrow("a", "img/a", 1.0, 2.0, 3.0, { { name = "idle", prefix = "idle" } }, true, true)
@@ -840,7 +843,7 @@ end
 #[test]
 fn snd_playing_is_true_from_the_play_snd_call() {
     let rhai = r#"
-fn create() {
+fn on_create() {
     log(snd_playing("cut"));
     play_snd("cut", "sounds/cut.ogg");
     log(snd_playing("cut"));
@@ -849,7 +852,7 @@ fn create() {
 }
 "#;
     let lua = r#"
-function create()
+function on_create()
     log(snd_playing("cut"))
     play_snd("cut", "sounds/cut.ogg")
     log(snd_playing("cut"))
@@ -869,7 +872,7 @@ fn judgement_rank_popup_and_strum_apis_work_in_rhai_and_lua() {
     use crate::play::hud::popups::PopupMode;
 
     let rhai = r#"
-fn create() {
+fn on_create() {
     set_judgements([
         #{ name: "Marvelous", window: 22.5, base: "sick", splash: true },
         #{ name: "sick", window: 45 },
@@ -884,7 +887,7 @@ fn create() {
 }
 "#;
     let lua = r#"
-function create()
+function on_create()
     set_judgements({
         { name = "Marvelous", window = 22.5, base = "sick", splash = true },
         { name = "sick", window = 45 },
@@ -995,7 +998,7 @@ fn judgement_and_popup_apis_reject_bad_input() {
 #[test]
 fn grade_and_clear_type_apis_work_in_rhai_and_lua() {
     let rhai = r#"
-fn create() {
+fn on_create() {
     set_judgements([#{ name: "marvelous", window: 22.5, base: "sick" }, #{ name: "sick", window: 45 }]);
     set_clear_types([#{ name: "MFC", only: ["marvelous"] }, #{ name: "FC", max_breaks: 0 }, #{ name: "Clear" }], "N/A");
     set_grades([#{ name: "SS", clear: "MFC" }, #{ name: "S", accuracy: 95 }, #{ name: "D" }], "?");
@@ -1003,7 +1006,7 @@ fn create() {
 }
 "#;
     let lua = r#"
-function create()
+function on_create()
     set_judgements({ { name = "marvelous", window = 22.5, base = "sick" }, { name = "sick", window = 45 } })
     set_clear_types({ { name = "MFC", only = { "marvelous" } }, { name = "FC", max_breaks = 0 }, { name = "Clear" } }, "N/A")
     set_grades({ { name = "SS", clear = "MFC" }, { name = "S", accuracy = 95 }, { name = "D" } }, "?")
@@ -1055,13 +1058,13 @@ fn hud_bop_and_botplay_text_apis_work_in_rhai_and_lua_and_survive_retry() {
     use crate::play::scene::{BotplayTextPlace, TextAlignX};
 
     let rhai = r#"
-fn create() {
+fn on_create() {
     set_hud_bop(0);
     botplay_text_pos(1262, 706, "right");
 }
 "#;
     let lua = r#"
-function create()
+function on_create()
     set_hud_bop(0)
     botplay_text_pos(1262, 706, "right")
 end
@@ -1115,15 +1118,15 @@ fn sprite_filters_work_in_rhai_and_lua() {
 
     let calls = [
         r#"set_grayscale("capsule")"#,
-        r#"grayscale("capsule", 0.8)"#,
+        r#"set_grayscale("capsule", 0.8)"#,
         r#"set_hsv("notes", 1.0, 0.2, 1.0)"#,
         r#"set_mosaic("nametag", 4)"#,
-        r#"mosaic("nametag", 4, 8)"#,
+        r#"set_mosaic("nametag", 4, 8)"#,
         r#"set_gaussian_blur("rank", 1.2)"#,
         r#"set_inverse_dots("selected")"#,
     ];
-    let rhai = format!("fn create() {{\n{};\n}}", calls.join(";\n"));
-    let lua = format!("function create()\n{}\nend", calls.join("\n"));
+    let rhai = format!("fn on_create() {{\n{};\n}}", calls.join(";\n"));
+    let lua = format!("function on_create()\n{}\nend", calls.join("\n"));
     let expected = [
         ("capsule", SpriteFilter::Grayscale { amount: 1.0 }),
         ("capsule", SpriteFilter::Grayscale { amount: 0.8 }),
@@ -1195,19 +1198,17 @@ fn sprite_filter_config_sets_one_mode_and_safe_params() {
 #[test]
 fn discord_rpc_script_api_works_in_both_rhai_and_lua() {
     let rhai = r#"
-fn onCreate() {
+fn on_create() {
     set_discord_presence("Custom Song", "Phase 2", "mod_logo", "My Mod", "icon_sm", "Hard");
-    discord_rpc("Short Status");
+    set_discord_presence("Short Status");
     clear_discord_presence();
-    reset_discord_presence();
 }
 "#;
     let lua = r#"
-function onCreate()
+function on_create()
     set_discord_presence("Custom Song", "Phase 2", "mod_logo", "My Mod", "icon_sm", "Hard")
-    discord_rpc("Short Status")
+    set_discord_presence("Short Status")
     clear_discord_presence()
-    reset_discord_presence()
 end
 "#;
 
@@ -1222,7 +1223,7 @@ end
                 )
             })
             .collect();
-        assert_eq!(rpc_cmds.len(), 4, "{ext}");
+        assert_eq!(rpc_cmds.len(), 3, "{ext}");
         assert!(matches!(
             &rpc_cmds[0],
             ScriptCommand::SetDiscordPresence {
@@ -1249,6 +1250,59 @@ end
             } if details == "Short Status" && state.is_empty()
         ));
         assert!(matches!(rpc_cmds[2], ScriptCommand::ClearDiscordPresence));
-        assert!(matches!(rpc_cmds[3], ScriptCommand::ClearDiscordPresence));
+    }
+}
+
+#[test]
+fn play_anim_supports_optional_force_in_both_rhai_and_lua() {
+    let rhai = r#"
+fn on_create() {
+    play_anim("bf", "hey");
+    play_anim("bf", "idle", false);
+    play_anim_frame("dad", "singUP", 2);
+    play_anim_frame("dad", "singUP", 2, false);
+}
+"#;
+    let lua = r#"
+function on_create()
+    play_anim("bf", "hey")
+    play_anim("bf", "idle", false)
+    play_anim_frame("dad", "singUP", 2)
+    play_anim_frame("dad", "singUP", 2, false)
+end
+"#;
+
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let cmds = run_create(ext, code, ScriptStateSnapshot::default());
+        let anim_cmds: Vec<_> = cmds
+            .into_iter()
+            .filter(|c| {
+                matches!(
+                    c,
+                    ScriptCommand::PlayAnim { .. } | ScriptCommand::PlayAnimFrame { .. }
+                )
+            })
+            .collect();
+        assert_eq!(anim_cmds.len(), 4, "{ext}");
+        assert!(matches!(
+            &anim_cmds[0],
+            ScriptCommand::PlayAnim { target, anim, force }
+                if target == "bf" && anim == "hey" && *force
+        ));
+        assert!(matches!(
+            &anim_cmds[1],
+            ScriptCommand::PlayAnim { target, anim, force }
+                if target == "bf" && anim == "idle" && !*force
+        ));
+        assert!(matches!(
+            &anim_cmds[2],
+            ScriptCommand::PlayAnimFrame { target, anim, frame, force }
+                if target == "dad" && anim == "singUP" && *frame == 2 && *force
+        ));
+        assert!(matches!(
+            &anim_cmds[3],
+            ScriptCommand::PlayAnimFrame { target, anim, frame, force }
+                if target == "dad" && anim == "singUP" && *frame == 2 && !*force
+        ));
     }
 }

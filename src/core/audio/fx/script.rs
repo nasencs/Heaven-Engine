@@ -236,7 +236,12 @@ impl ScriptFxStatus {
             .take()
     }
 
-    fn fail(&self, message: String) {
+    /// One more block processed (effects run on the audio thread).
+    pub(super) fn count_processed(&self) {
+        self.processed_blocks.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(super) fn fail(&self, message: String) {
         *self.error.lock().unwrap_or_else(PoisonError::into_inner) = Some(message);
         self.failed.store(true, Ordering::Release);
     }

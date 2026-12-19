@@ -8,18 +8,18 @@ fn register_2hot_notekinds() {
     register_notekind("weekend-1-firegun", #{ description: "Pico Fire Gun (2hot)", no_anim: true });
 }
 
-fn onCreate() {
+fn on_create() {
     register_2hot_notekinds();
 }
 
-fn onNoteHit(ev) {
+fn on_hit(ev) {
     let kind = ev.get("kind");
     if kind != () && kind.starts_with("weekend-1-") {
         ev.set("play_anim", false);
     }
 }
 
-fn onOpponentNoteHit(ev) {
+fn on_opp_hit(ev) {
     let kind = ev.get("kind");
     if kind != () && kind.starts_with("weekend-1-") {
         ev.set("play_anim", false);

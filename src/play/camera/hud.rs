@@ -40,7 +40,7 @@ pub fn spawn_hud_camera(commands: &mut Commands) {
     commands.spawn((
         Camera2d,
         Camera {
-            order: 1,
+            order: 10,
             clear_color: ClearColorConfig::None,
             ..default()
         },
@@ -51,7 +51,7 @@ pub fn spawn_hud_camera(commands: &mut Commands) {
     commands.spawn((
         Camera2d,
         Camera {
-            order: 2,
+            order: 20,
             clear_color: ClearColorConfig::None,
             ..default()
         },
@@ -63,8 +63,8 @@ pub fn spawn_hud_camera(commands: &mut Commands) {
     // Render all camera flash/fade overlays:
     // - World (`Game`) sits on `hud_render_layer()` at negative Z below HUD elements yet after
     //   `StageCamera` (`order = 0`) post-processing, so stage fades cover stage overlay shaders.
-    // - HUD (`Hud`) sits at Z = 900..901 above HUD elements.
-    // - Overlay/cutscene (`Overlay`) renders on `overlay_render_layer()` (`order = 2`), always
+    // - HUD (`Hud`) sits at Z = 900..901 above HUD elements (`order = 10`).
+    // - Overlay/cutscene (`Overlay`) renders on `overlay_render_layer()` (`order = 20`), always
     //   unzoomed and independent of `hud_visible(false)`.
     let overlay_size = Vec2::new(SCREEN_WIDTH * 6.0, SCREEN_HEIGHT * 6.0);
     for (layer, render_layer, is_fade, z) in [

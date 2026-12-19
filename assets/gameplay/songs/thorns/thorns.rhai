@@ -8,20 +8,20 @@ fn cleanup_thorns_cutscene() {
     }
 }
 
-fn onCreate() {
+fn on_create() {
     this.has_played_cutscene = false;
     this.crazy_alpha = 0.0;
     this.waiting_die_sfx = false;
     cleanup_thorns_cutscene();
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.has_played_cutscene = true;
     this.waiting_die_sfx = false;
     cleanup_thorns_cutscene();
 }
 
-fn onCountdownStart(ev) {
+fn on_countdown_start(ev) {
     if !story_mode() { return; }
     if !this.has_played_cutscene {
         this.has_played_cutscene = true;
@@ -88,7 +88,7 @@ fn thorns_to_black() {
     }
 }
 
-fn onUpdate() {
+fn on_update() {
     if this.waiting_die_sfx && !snd_playing("thorns_die") {
         this.waiting_die_sfx = false;
         if prop_exists("thorns_red") { despawn("thorns_red"); }

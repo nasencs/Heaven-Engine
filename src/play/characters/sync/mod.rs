@@ -75,7 +75,9 @@ pub fn sync_characters(
     let current_step = state.conductor.current_step;
     let step_range = advance_step_range(&mut sync_state.last_step, current_step, paused, did_reset);
 
-    let elapsed_s = if paused {
+    // The Game Over screen animates the dying character; nothing else drives characters then.
+    let game_over = state.phase == PlayPhase::GameOver;
+    let elapsed_s = if paused && !game_over {
         0.0
     } else {
         f64::from(time.delta_secs())
@@ -101,6 +103,9 @@ pub fn sync_characters(
 
         if did_reset {
             actor.reset_character();
+        } else if game_over {
+            actor.on_update(elapsed_s, None, step_len_ms, false);
+            actor.script_anim_override = false;
         } else if !paused {
             actor.on_update(elapsed_s, song_pos_ms, step_len_ms, player_holding);
             let skip_default_sing = actor.script_anim_override;

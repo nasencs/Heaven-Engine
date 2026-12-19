@@ -1106,3 +1106,109 @@ fn lazer_results_show_its_accuracy_not_a_full_clear() {
         crate::play::hud::judgement::ClearRank::Marvelous
     );
 }
+
+#[test]
+fn a_restart_flies_the_notes_off_then_slides_the_new_ones_in() {
+    use crate::play::notes::SongNoteData;
+    use crate::play::playlist::PlayStatePlaylist;
+    use crate::play::types::{PlayPhase, SongChart};
+    use crate::utils::constants::SCREEN_HEIGHT;
+
+    let note = |id: usize, time_ms: f64| SongNoteData {
+        id,
+        time_ms,
+        direction: 0,
+        sustain_length_ms: 0.0,
+        kind: None,
+        low_priority: false,
+        scoreable: true,
+    };
+    let mut chart = SongChart {
+        player_notes: vec![
+            note(1, 100.0),
+            note(2, 300.0),
+            note(3, 1500.0),
+            note(4, 2000.0),
+        ],
+        ..Default::default()
+    };
+    // Slow enough that the first notes are on screen when the countdown starts.
+    chart.scroll_speed = 0.3;
+    let mut state = PlayState::new(PlayStateParams {
+        chart,
+        ..Default::default()
+    });
+    let mut playlist = PlayStatePlaylist::default();
+    state.is_in_countdown = false;
+    state.generate_song();
+    state.phase = PlayPhase::Playing;
+    state.conductor.update(1000.0);
+    state.player_strumline.update_notes(0.016, 1000.0, 0.0);
+    let strum = &state.player_strumline;
+    let on_screen: Vec<usize> = (strum.active_start_index..strum.next_note_index)
+        .filter(|&i| !strum.notes[i].killed)
+        .collect();
+    assert!(!on_screen.is_empty());
+
+    state.needs_reset = true;
+    state.update(1.0 / 60.0, None, &mut playlist);
+    assert_eq!(state.phase, PlayPhase::Countdown);
+    assert!(state.retry_delay_s > 0.0);
+
+    // Halfway: the old notes stopped where they were and are flying back down.
+    for _ in 0..15 {
+        state.update(1.0 / 60.0, None, &mut playlist);
+    }
+    let strum = &state.player_strumline;
+    assert_eq!(strum.visual_song_position, 1000.0);
+    for &i in &on_screen {
+        let off = strum.notes[i].y_offset;
+        assert!(off > 0.0 && off < SCREEN_HEIGHT, "{off}");
+    }
+    assert_eq!(state.pending_countdown_step, None);
+
+    // After the pause: the countdown starts and the first new notes slide in from below.
+    // The arrows stay up: they only fade in when the song is first played.
+    for rec in &mut state.player_strumline.receptors {
+        rec.alpha = 1.0;
+        rec.fade_tween = None;
+    }
+    for _ in 0..20 {
+        state.update(1.0 / 60.0, None, &mut playlist);
+    }
+    assert_eq!(state.retry_delay_s, 0.0);
+    assert_eq!(state.pending_countdown_step, Some(0));
+    assert!(
+        state
+            .player_strumline
+            .receptors
+            .iter()
+            .all(|r| r.alpha == 1.0 && r.fade_tween.is_none())
+    );
+    let strum = &state.player_strumline;
+    assert_eq!(strum.notes.len(), 4);
+    let spawned: Vec<f32> = (strum.active_start_index..strum.next_note_index)
+        .map(|i| strum.notes[i].y_offset)
+        .collect();
+    assert!(!spawned.is_empty());
+    assert!(
+        spawned.iter().all(|&off| off > 0.0 && off <= 200.0),
+        "{spawned:?}"
+    );
+}
+
+#[test]
+fn a_retry_after_a_death_skips_the_fly_off() {
+    use crate::play::playlist::PlayStatePlaylist;
+    use crate::play::types::PlayPhase;
+
+    let mut state = PlayState::new(PlayStateParams::default());
+    let mut playlist = PlayStatePlaylist::default();
+    state.generate_song();
+    state.move_to_game_over();
+    state.phase = PlayPhase::Playing;
+    state.needs_reset = true;
+    state.update(1.0 / 60.0, None, &mut playlist);
+    assert!(state.player_strumline.vwoosh_tweens.is_empty());
+    assert!(state.retry_delay_s > 0.0);
+}

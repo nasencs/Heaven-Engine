@@ -1122,3 +1122,36 @@ fn week_transition_freeze_waits_for_the_capture_then_for_the_next_song() {
     // Leaving the play scene always drops it.
     assert!(should_release(false, PlayPhase::Loading, 0));
 }
+
+#[test]
+fn a_song_launched_from_the_menu_keeps_the_middlescroll_preference() {
+    run_on_audio_thread(|| {
+        let (mut app, _) = build_portable_test_app(ActiveScene::Play);
+        // As the options menu does: the preference, which reaches the menu options and the
+        // song through the live preference sync.
+        app.world()
+            .resource::<crate::core::preferences::UserPreferences>()
+            .set_override("middlescroll", serde_json::json!(true))
+            .expect("middlescroll is a setting");
+        // Turned on in the menus before the song: the sync has already run when it launches.
+        app.update();
+        assert!(app.world().resource::<AppScene>().options.middlescroll);
+        {
+            let mut scene = app.world_mut().resource_mut::<AppScene>();
+            scene.pending_launch = Some(crate::ui::menu_shared::PendingSongLaunch {
+                song_id: "bopeebo".to_string(),
+                difficulty: "hard".to_string(),
+                variation: "default".to_string(),
+                story_mode: false,
+                playlist_songs: vec!["bopeebo".to_string()],
+                level_title: None,
+            });
+        }
+        app.update();
+        let state = app.world().resource::<PlayState>();
+        assert_eq!(state.chart.song_id, "bopeebo");
+        assert!(state.middlescroll_default);
+        assert!(state.player_strumline.middlescroll);
+        assert!(state.opponent_strumline.middlescroll);
+    });
+}

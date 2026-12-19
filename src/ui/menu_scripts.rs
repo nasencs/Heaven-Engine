@@ -2,7 +2,7 @@
 //!
 //! V-Slice runs its modules in every state. Here the global scripts of each mod (`scripts/`,
 //! `scripts/modules/`, `modules/`) also run on the title and main menu screens, but only
-//! through the menu hooks (`state_change_end`, `menu_update`, `story_change`): a script
+//! through the menu hooks (`on_state_change_end`, `on_menu_update`, `on_story_change`): a script
 //! without them is never executed outside PlayState, so gameplay-only scripts are unaffected.
 //! What the scripts change is kept in [`MenuScriptLook`], which the menu screens draw from.
 
@@ -29,6 +29,28 @@ const MENU_HOOKS: [HookKind; 3] = [
     HookKind::StorySelectionChange,
 ];
 
+/// Script-driven variation nametag image for a Story Mode level.
+#[derive(Debug, Clone)]
+pub struct StoryVariationNametag {
+    pub asset_path: String,
+    pub scale: [f32; 2],
+    pub offsets: [f32; 2],
+}
+
+/// Script-driven overrides for a single Story Mode level (`levels/<id>.json`).
+#[derive(Debug, Clone, Default)]
+pub struct StoryLevelOverride {
+    pub songs: Option<Vec<String>>,
+    pub title: Option<String>,
+    pub bg: Option<String>,
+    pub name: Option<String>,
+    pub prop_assets: HashMap<usize, String>,
+    /// Custom variation selector arrows: `(atlas_path, idle_prefix, toggle_prefix)`.
+    pub selector_arrows: Option<(String, String, String)>,
+    /// Custom variation nametags keyed by lowercase variation id.
+    pub variation_nametags: HashMap<String, StoryVariationNametag>,
+}
+
 /// Script-driven look of the menu screens. Survives leaving and re-entering the menus.
 #[derive(Resource, Debug, Default)]
 pub struct MenuScriptLook {
@@ -39,6 +61,18 @@ pub struct MenuScriptLook {
     menu_bg: [Option<(String, f32)>; 2],
     /// Sticker pack a menu script chose for the next sticker transition.
     sticker_pack: Option<String>,
+    /// Freeplay lock state keyed by lowercase song id.
+    pub freeplay_locked: HashMap<String, bool>,
+    /// Freeplay sort priority keyed by lowercase song id (lower sorts first; default `0`).
+    pub freeplay_order: HashMap<String, i32>,
+    /// Custom title screen background image path and uniform scale.
+    pub title_bg: Option<(String, f32)>,
+    /// Extra title intro text pairs appended before random selection.
+    pub extra_intro_texts: Vec<[String; 2]>,
+    /// Per-level Story Mode overrides keyed by lowercase level id.
+    pub story_level_overrides: HashMap<String, StoryLevelOverride>,
+    /// Per-level selectable Story Mode variations keyed by lowercase level id.
+    pub story_level_variations: HashMap<String, Vec<String>>,
     /// Bumped on every change so screens know to refresh.
     pub generation: u64,
 }
@@ -47,6 +81,198 @@ impl MenuScriptLook {
     /// Sticker pack a menu script chose (`set_sticker_pack`), if any.
     pub fn sticker_pack(&self) -> Option<&str> {
         self.sticker_pack.as_deref()
+    }
+
+    /// Locks or unlocks a Freeplay song by id.
+    pub fn set_freeplay_locked(&mut self, song_id: &str, locked: bool) {
+        self.freeplay_locked
+            .insert(song_id.to_ascii_lowercase(), locked);
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Returns whether a Freeplay song is currently locked by a menu script.
+    pub fn is_freeplay_locked(&self, song_id: &str) -> bool {
+        self.freeplay_locked
+            .get(&song_id.to_ascii_lowercase())
+            .copied()
+            .unwrap_or(false)
+    }
+
+    /// Sets the Freeplay sort priority of a song (lower values appear earlier; default `0`).
+    pub fn set_freeplay_order(&mut self, song_id: &str, priority: i32) {
+        self.freeplay_order
+            .insert(song_id.to_ascii_lowercase(), priority);
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Returns the Freeplay sort priority of a song (`0` if unset).
+    pub fn freeplay_priority(&self, song_id: &str) -> i32 {
+        self.freeplay_order
+            .get(&song_id.to_ascii_lowercase())
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Sets (or clears when `path` is empty) the title screen background image and scale.
+    pub fn set_title_bg(&mut self, path: &str, scale: f32) {
+        self.title_bg = (!path.is_empty()).then(|| (path.to_string(), scale));
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Appends extra `[line1, line2]` pairs to the title intro text candidates.
+    /// Adds intro text pairs; a pair already added is skipped, so a script that adds its
+    /// texts each time a menu is entered does not repeat them.
+    pub fn add_intro_texts(&mut self, pairs: Vec<[String; 2]>) {
+        let before = self.extra_intro_texts.len();
+        for pair in pairs {
+            if !self.extra_intro_texts.contains(&pair) {
+                self.extra_intro_texts.push(pair);
+            }
+        }
+        if self.extra_intro_texts.len() != before {
+            self.generation = self.generation.wrapping_add(1);
+        }
+    }
+
+    /// Overrides the song playlist of a Story Mode level (empty clears the override).
+    pub fn set_story_level_songs(&mut self, level_id: &str, songs: Vec<String>) {
+        let entry = self
+            .story_level_overrides
+            .entry(level_id.to_ascii_lowercase())
+            .or_default();
+        entry.songs = (!songs.is_empty()).then_some(songs);
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Overrides the title image path of a Story Mode level (empty clears the override).
+    pub fn set_story_level_title(&mut self, level_id: &str, title: &str) {
+        let entry = self
+            .story_level_overrides
+            .entry(level_id.to_ascii_lowercase())
+            .or_default();
+        entry.title = (!title.is_empty()).then(|| title.to_string());
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Overrides the background hex color (`#RRGGBB`) of a Story Mode level (empty clears).
+    pub fn set_story_level_bg(&mut self, level_id: &str, hex: &str) {
+        let entry = self
+            .story_level_overrides
+            .entry(level_id.to_ascii_lowercase())
+            .or_default();
+        entry.bg = (!hex.is_empty()).then(|| hex.to_string());
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Overrides the display name shown in the Story Mode header (empty clears the override).
+    pub fn set_story_level_name(&mut self, level_id: &str, name: &str) {
+        let entry = self
+            .story_level_overrides
+            .entry(level_id.to_ascii_lowercase())
+            .or_default();
+        entry.name = (!name.is_empty()).then(|| name.to_string());
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Overrides the asset path of a Story Mode level prop slot (empty removes the override).
+    pub fn set_story_level_prop(&mut self, level_id: &str, index: usize, asset_path: &str) {
+        let entry = self
+            .story_level_overrides
+            .entry(level_id.to_ascii_lowercase())
+            .or_default();
+        if asset_path.is_empty() {
+            entry.prop_assets.remove(&index);
+        } else {
+            entry.prop_assets.insert(index, asset_path.to_string());
+        }
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Sets custom variation selector arrows for a Story Mode level (empty `atlas_path` clears).
+    pub fn set_story_selector_arrows(
+        &mut self,
+        level_id: &str,
+        atlas_path: &str,
+        idle_prefix: &str,
+        toggle_prefix: &str,
+    ) {
+        let entry = self
+            .story_level_overrides
+            .entry(level_id.to_ascii_lowercase())
+            .or_default();
+        entry.selector_arrows = (!atlas_path.is_empty()).then(|| {
+            (
+                atlas_path.to_string(),
+                idle_prefix.to_string(),
+                toggle_prefix.to_string(),
+            )
+        });
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Sets a custom variation nametag image for `(level_id, variation)` (empty `asset_path` removes).
+    pub fn set_story_variation_nametag(
+        &mut self,
+        level_id: &str,
+        variation: &str,
+        asset_path: &str,
+        scale: [f32; 2],
+        offsets: [f32; 2],
+    ) {
+        let entry = self
+            .story_level_overrides
+            .entry(level_id.to_ascii_lowercase())
+            .or_default();
+        let var_key = variation.to_ascii_lowercase();
+        if asset_path.is_empty() {
+            entry.variation_nametags.remove(&var_key);
+        } else {
+            entry.variation_nametags.insert(
+                var_key,
+                StoryVariationNametag {
+                    asset_path: asset_path.to_string(),
+                    scale,
+                    offsets,
+                },
+            );
+        }
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Returns the custom variation nametag registered for `(level_id, variation)`, if any.
+    pub fn story_variation_nametag(
+        &self,
+        level_id: &str,
+        variation: &str,
+    ) -> Option<&StoryVariationNametag> {
+        self.story_level_overrides
+            .get(&level_id.to_ascii_lowercase())?
+            .variation_nametags
+            .get(&variation.to_ascii_lowercase())
+    }
+
+    /// Returns any script overrides registered for `level_id`.
+    pub fn story_level_override(&self, level_id: &str) -> Option<&StoryLevelOverride> {
+        self.story_level_overrides
+            .get(&level_id.to_ascii_lowercase())
+    }
+
+    /// Sets the selectable variations for a Story Mode level (empty clears the list).
+    pub fn set_story_level_variations(&mut self, level_id: &str, variations: Vec<String>) {
+        let key = level_id.to_ascii_lowercase();
+        if variations.is_empty() {
+            self.story_level_variations.remove(&key);
+        } else {
+            self.story_level_variations.insert(key, variations);
+        }
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Returns the selectable variations registered for `level_id`, if any.
+    pub fn story_level_variations(&self, level_id: &str) -> Option<&[String]> {
+        self.story_level_variations
+            .get(&level_id.to_ascii_lowercase())
+            .map(Vec::as_slice)
     }
 
     /// Applies a menu command; returns `false` for commands that are not menu commands.
@@ -73,6 +299,72 @@ impl MenuScriptLook {
             }
             ScriptCommand::SetStickerPack(id) => {
                 self.sticker_pack = (!id.is_empty()).then(|| id.clone());
+            }
+            ScriptCommand::SetFreeplayLocked { song_id, locked } => {
+                self.set_freeplay_locked(song_id, *locked);
+                return true;
+            }
+            ScriptCommand::SetFreeplayOrder { song_id, priority } => {
+                self.set_freeplay_order(song_id, *priority);
+                return true;
+            }
+            ScriptCommand::SetTitleBg { path, scale } => {
+                self.set_title_bg(path, *scale);
+                return true;
+            }
+            ScriptCommand::AddIntroTexts(pairs) => {
+                self.add_intro_texts(pairs.clone());
+                return true;
+            }
+            ScriptCommand::SetStoryLevelSongs { level_id, songs } => {
+                self.set_story_level_songs(level_id, songs.clone());
+                return true;
+            }
+            ScriptCommand::SetStoryLevelTitle { level_id, title } => {
+                self.set_story_level_title(level_id, title);
+                return true;
+            }
+            ScriptCommand::SetStoryLevelBg { level_id, hex } => {
+                self.set_story_level_bg(level_id, hex);
+                return true;
+            }
+            ScriptCommand::SetStoryLevelName { level_id, name } => {
+                self.set_story_level_name(level_id, name);
+                return true;
+            }
+            ScriptCommand::SetStoryLevelProp {
+                level_id,
+                index,
+                asset_path,
+            } => {
+                self.set_story_level_prop(level_id, *index, asset_path);
+                return true;
+            }
+            ScriptCommand::SetStoryLevelVariations {
+                level_id,
+                variations,
+            } => {
+                self.set_story_level_variations(level_id, variations.clone());
+                return true;
+            }
+            ScriptCommand::SetStorySelectorArrows {
+                level_id,
+                atlas_path,
+                idle_prefix,
+                toggle_prefix,
+            } => {
+                self.set_story_selector_arrows(level_id, atlas_path, idle_prefix, toggle_prefix);
+                return true;
+            }
+            ScriptCommand::SetStoryVariationNametag {
+                level_id,
+                variation,
+                asset_path,
+                scale,
+                offsets,
+            } => {
+                self.set_story_variation_nametag(level_id, variation, asset_path, *scale, *offsets);
+                return true;
             }
             _ => return false,
         }
@@ -121,6 +413,8 @@ pub struct MenuFrame<'a> {
     pub entered: bool,
     /// Story Mode level id and difficulty, while Story Mode is open.
     pub story: Option<(&'a str, &'a str)>,
+    /// Selected Story Mode variation while Story Mode is open.
+    pub story_variation: &'a str,
     pub story_changed: bool,
     pub dt_s: f64,
     /// The results screen's values, while it is open.
@@ -140,6 +434,7 @@ pub fn run_menu_hooks(
         menu_state: frame.state.to_string(),
         story_level: story_level.to_string(),
         story_difficulty: story_difficulty.to_string(),
+        story_variation: frame.story_variation.to_string(),
         watermark_text: [
             look.watermark_text(false).to_string(),
             look.watermark_text(true).to_string(),
@@ -162,7 +457,8 @@ pub fn run_menu_hooks(
     {
         let mut ev = ScriptEvent::new(HookKind::StorySelectionChange)
             .with_field("level", level.to_string())
-            .with_field("difficulty", diff.to_string());
+            .with_field("difficulty", diff.to_string())
+            .with_field("variation", frame.story_variation.to_string());
         host.dispatch(&HookKind::StorySelectionChange, &mut ev, &mut ctx);
     }
     if host.has_hook_listeners(&HookKind::MenuUpdate) {
@@ -177,7 +473,7 @@ pub fn run_menu_hooks(
     std::mem::take(&mut ctx.commands)
 }
 
-/// The results screen's values as `state_change_end` fields.
+/// The results screen's values as `on_state_change_end` fields.
 fn with_results_fields(ev: ScriptEvent, r: &crate::ui::results::ResultsSummary) -> ScriptEvent {
     let t = &r.params.tallies;
     ev.with_field("rank", crate::ui::results::data::rank_script_id(r.rank))
@@ -220,7 +516,7 @@ pub struct MenuScriptRuntime {
     host: Option<ScriptHost>,
     has_menu_hooks: bool,
     last_state: Option<&'static str>,
-    last_story: Option<(String, String)>,
+    last_story: Option<(String, String, String)>,
 }
 
 fn load_menu_host(mods: &ModRegistry, preferences: Option<&UserPreferences>) -> ScriptHost {
@@ -270,7 +566,18 @@ pub(crate) fn tick_menu_scripts_system(
     let entered = runtime.last_state != Some(state);
     runtime.last_state = Some(state);
     let story = (state == "story_menu").then(|| menu.story_selection());
-    let story_key = story.map(|(level, diff)| (level.to_string(), diff.to_string()));
+    let story_variation = if state == "story_menu" {
+        menu.story_variation()
+    } else {
+        "default"
+    };
+    let story_key = story.map(|(level, diff)| {
+        (
+            level.to_string(),
+            diff.to_string(),
+            story_variation.to_string(),
+        )
+    });
     let story_changed = story_key.is_some() && runtime.last_story != story_key;
     runtime.last_story = story_key;
 
@@ -286,6 +593,7 @@ pub(crate) fn tick_menu_scripts_system(
         state,
         entered,
         story,
+        story_variation,
         story_changed,
         dt_s: f64::from(time.delta_secs().min(0.1)),
         results: results.as_deref().and_then(|r| r.summary()),

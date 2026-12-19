@@ -63,7 +63,7 @@ fn make_finish_car1(prev_car) {
 
 fn make_car_normal() {
     let v = rand_int(1, 4);
-    anim("phillyCars", "car" + v);
+    play_anim("phillyCars", "car" + v);
     let vp = variant_params(v, false);
     let ex = vp[0];
     let ey = vp[1];
@@ -90,7 +90,7 @@ fn make_car_normal() {
 
 fn make_car_lights() {
     let v = rand_int(1, 4);
-    anim("phillyCars", "car" + v);
+    play_anim("phillyCars", "car" + v);
     let vp = variant_params(v, true);
     let ex = vp[0];
     let ey = vp[1];
@@ -117,7 +117,7 @@ fn make_car_lights() {
 
 fn make_car_back() {
     let v = rand_int(1, 4);
-    anim("phillyCars2", "car" + v);
+    play_anim("phillyCars2", "car" + v);
     let vp = variant_params(v, false);
     let ex = vp[0];
     let ey = vp[1];
@@ -200,7 +200,7 @@ fn setup_mist() {
     prop_vel("mist5", 20.0, 0.0);
 }
 
-fn onCreate() {
+fn on_create() {
     this.cars_enabled = true;
     this.lights_stop = false;
     this.last_change = 0;
@@ -229,10 +229,10 @@ fn onCreate() {
     }
 
     set_rain(3.6, this.rain_start, this.rain_end, "#6680CC", false);
-    anim("phillyTraffic", "togreen");
+    play_anim("phillyTraffic", "togreen");
 }
 
-fn onUpdate() {
+fn on_update() {
     let delta_s = dt();
     if delta_s <= 0.0 { return; }
 
@@ -268,7 +268,7 @@ fn onUpdate() {
     }
 }
 
-fn onBeatHit() {
+fn on_beat() {
     let b = beat();
     let next_change = this.last_change + this.change_interval;
 
@@ -290,10 +290,10 @@ fn onBeatHit() {
         this.last_change = b;
         this.lights_stop = !this.lights_stop;
         if this.lights_stop {
-            anim("phillyTraffic", "tored");
+            play_anim("phillyTraffic", "tored");
             this.change_interval = 20;
         } else {
-            anim("phillyTraffic", "togreen");
+            play_anim("phillyTraffic", "togreen");
             this.change_interval = 30;
             if this.car_waiting {
                 this.car_waiting = false;
@@ -303,11 +303,11 @@ fn onBeatHit() {
     }
 }
 
-fn onGameOver() {
+fn on_game_over() {
     clear_shader("camera");
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.last_change = 0;
     this.change_interval = 8;
     this.lights_stop = false;
@@ -322,6 +322,6 @@ fn onSongRetry() {
     prop_pos("phillyCars2", 1200.0, 818.0);
     prop_angle("phillyCars2", 0.0);
     setup_mist();
-    anim("phillyTraffic", "togreen");
+    play_anim("phillyTraffic", "togreen");
     set_rain(3.6, this.rain_start, this.rain_end, "#6680CC", false);
 }

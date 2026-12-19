@@ -425,6 +425,120 @@ pub(super) fn apply_shader_script_command(
                 actors,
             );
         }
+        ShaderScriptCommand::SetCamShader { camera, path, glsl } => {
+            let trimmed = path.trim();
+            if trimmed.is_empty() {
+                let cam_key = camera.trim().to_ascii_lowercase();
+                commands.queue(move |world: &mut World| {
+                    let targets = resolve_cam_shader_entities(world, &cam_key);
+                    for ent in targets {
+                        if let Ok(mut e) = world.get_entity_mut(ent) {
+                            e.remove::<(
+                                crate::play::shaders::custom_post::CustomCameraPost,
+                                crate::play::shaders::custom_post::CustomCameraPostShader,
+                                crate::play::shaders::custom_post::CustomCameraPostUniform,
+                            )>();
+                        }
+                    }
+                });
+                return;
+            }
+            let shader = if let Some(converted) = &glsl {
+                let srv_path = mods
+                    .resolve_with_extensions(trimmed, &crate::play::shaders::glsl::GLSL_EXTENSIONS)
+                    .map_or_else(|| trimmed.to_string(), |f| mods.to_asset_server_path(&f));
+                Shader::from_wesl(converted.wesl.clone(), format!("{srv_path}.post.wesl"))
+            } else {
+                let Some(shader_file) = mods.resolve_with_extensions(trimmed, &["wgsl", "wesl"])
+                else {
+                    warn!("set_cam_shader({camera}): could not find '{trimmed}'");
+                    return;
+                };
+                let Ok(src) = std::fs::read_to_string(&shader_file) else {
+                    warn!(
+                        "set_cam_shader({camera}): failed to read '{}'",
+                        shader_file.display()
+                    );
+                    return;
+                };
+                let srv_path = mods.to_asset_server_path(&shader_file);
+                let is_wesl = shader_file
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("wesl"));
+                if is_wesl {
+                    Shader::from_wesl(src, srv_path)
+                } else {
+                    Shader::from_wgsl(src, srv_path)
+                }
+            };
+            let uuid = deterministic_shader_uuid(&format!("post:{}", shader.path));
+            if let Some(shader_assets) = shaders {
+                let _ = shader_assets.insert(bevy::asset::AssetId::Uuid { uuid }, shader);
+            }
+            let shader_handle: Handle<Shader> = Handle::Uuid(uuid, std::marker::PhantomData);
+            let layout = glsl
+                .as_ref()
+                .map(|c| c.uniforms.clone())
+                .unwrap_or_default();
+            let cam_key = camera.trim().to_ascii_lowercase();
+            commands.queue(move |world: &mut World| {
+                let targets = resolve_cam_shader_entities(world, &cam_key);
+                for ent in targets {
+                    let post = crate::play::shaders::custom_post::CustomCameraPost::new(
+                        shader_handle.clone(),
+                        layout.clone(),
+                    );
+                    let post_shader = crate::play::shaders::custom_post::CustomCameraPostShader(
+                        shader_handle.clone(),
+                    );
+                    let post_uniform = post.uniforms;
+                    if let Ok(mut e) = world.get_entity_mut(ent) {
+                        e.insert((post, post_shader, post_uniform));
+                    }
+                }
+            });
+        }
+        ShaderScriptCommand::SetCamShaderVal {
+            camera,
+            key,
+            values,
+        } => {
+            let cam_key = camera.trim().to_ascii_lowercase();
+            let key_name = key.trim().to_string();
+            let vals = values;
+            commands.queue(move |world: &mut World| {
+                let targets = resolve_cam_shader_entities(world, &cam_key);
+                for ent in targets {
+                    if let Some(mut post) =
+                        world.get_mut::<crate::play::shaders::custom_post::CustomCameraPost>(ent)
+                    {
+                        if !post.set_vec(&key_name, vals) {
+                            let _ = post.set_float(&key_name, vals[0]);
+                        }
+                        let updated = post.uniforms;
+                        if let Some(mut u) = world.get_mut::<crate::play::shaders::custom_post::CustomCameraPostUniform>(ent) {
+                            *u = updated;
+                        }
+                    }
+                }
+            });
+        }
+        ShaderScriptCommand::ClearCamShader { camera } => {
+            let cam_key = camera.trim().to_ascii_lowercase();
+            commands.queue(move |world: &mut World| {
+                let targets = resolve_cam_shader_entities(world, &cam_key);
+                for ent in targets {
+                    if let Ok(mut e) = world.get_entity_mut(ent) {
+                        e.remove::<(
+                            crate::play::shaders::custom_post::CustomCameraPost,
+                            crate::play::shaders::custom_post::CustomCameraPostShader,
+                            crate::play::shaders::custom_post::CustomCameraPostUniform,
+                        )>();
+                    }
+                }
+            });
+        }
         ShaderScriptCommand::ClearShader { target } => {
             let lower = target.trim().to_ascii_lowercase();
             if matches!(lower.as_str(), "all" | "reload" | "__reload__") {
@@ -1028,4 +1142,40 @@ fn deterministic_shader_uuid(key: &str) -> bevy::asset::uuid::Uuid {
     bytes[..8].copy_from_slice(&h1.to_le_bytes());
     bytes[8..].copy_from_slice(&h2.to_le_bytes());
     bevy::asset::uuid::Uuid::from_bytes(bytes)
+}
+
+fn resolve_cam_shader_entities(world: &mut World, cam_key: &str) -> Vec<Entity> {
+    let mut out = Vec::new();
+    match cam_key {
+        "game" | "cam" | "camera" | "camgame" | "stage" | "world" => {
+            let mut q = world.query_filtered::<Entity, (
+                With<Camera2d>,
+                With<IsDefaultUiCamera>,
+                Without<HudCamera>,
+                Without<OverlayCamera>,
+            )>();
+            out.extend(q.iter(world));
+        }
+        "hud" | "camhud" => {
+            let mut q = world.query_filtered::<Entity, With<HudCamera>>();
+            out.extend(q.iter(world));
+        }
+        "overlay" | "camoverlay" => {
+            let mut q = world.query_filtered::<Entity, With<OverlayCamera>>();
+            out.extend(q.iter(world));
+        }
+        "all" => {
+            let mut q = world.query_filtered::<Entity, With<Camera2d>>();
+            out.extend(q.iter(world));
+        }
+        _ => {
+            let mut q = world.query::<(Entity, &crate::play::camera::sub_camera::SubCamera)>();
+            for (ent, sub) in q.iter(world) {
+                if sub.id.eq_ignore_ascii_case(cam_key) {
+                    out.push(ent);
+                }
+            }
+        }
+    }
+    out
 }

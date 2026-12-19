@@ -1,18 +1,18 @@
 // Senpai song script (ported from senpai.hxc to heaven-engine Rhai)
 
-fn onCreate() {
+fn on_create() {
     this.has_played_cutscene = false;
     this.fade_step = 0;
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.has_played_cutscene = true;
     if prop_exists("senpai_black") {
         despawn("senpai_black");
     }
 }
 
-fn onCountdownStart(ev) {
+fn on_countdown_start(ev) {
     if !story_mode() || variation() == "pico" { return; }
     if !this.has_played_cutscene {
         this.has_played_cutscene = true;

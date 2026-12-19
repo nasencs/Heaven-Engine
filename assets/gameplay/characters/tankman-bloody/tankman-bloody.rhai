@@ -6,19 +6,19 @@ fn get_target() {
     ""
 }
 
-fn onCreate() {
+fn on_create() {
     this.is_bloody = false;
     this.last_anim = "";
     this.played_ending = false;
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.is_bloody = false;
     this.last_anim = "";
     this.played_ending = false;
 }
 
-fn onUpdate() {
+fn on_update() {
     let target = get_target();
     if target == "" { return; }
     let cur = char_anim(target);
@@ -49,13 +49,13 @@ fn handle_note(state, target, ev) {
     }
 }
 
-fn onOpponentNoteHit(ev) {
+fn on_opp_hit(ev) {
     if char_id("dad") == "tankman-bloody" {
         handle_note(this, "dad", ev);
     }
 }
 
-fn onNoteHit(ev) {
+fn on_hit(ev) {
     if char_id("bf") == "tankman-bloody" {
         handle_note(this, "bf", ev);
     }

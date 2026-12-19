@@ -11,13 +11,13 @@ fn handle_can_note(target, ev) {
     }
 }
 
-fn onOpponentNoteHit(ev) {
+fn on_opp_hit(ev) {
     if char_id("dad") == "darnell" {
         handle_can_note("dad", ev);
     }
 }
 
-fn onNoteHit(ev) {
+fn on_hit(ev) {
     if char_id("bf") == "darnell" {
         handle_can_note("bf", ev);
     }

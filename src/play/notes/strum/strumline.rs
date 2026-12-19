@@ -5,8 +5,9 @@ use bevy::prelude::KeyCode;
 use crate::utils::easing::EaseKind;
 
 use crate::utils::constants::{
-    GHOST_TAP_DELAY_S, HIT_WINDOW_MS, KEY_COUNT, NOTE_NUDGE, NOTE_SPACING, PIXELS_PER_MS,
-    SCREEN_HEIGHT, STRUMLINE_X_OFFSET, STRUMLINE_Y_OFFSET,
+    GHOST_TAP_DELAY_S, HIT_WINDOW_MS, KEY_COUNT, MIDDLESCROLL_OPPONENT_ALPHA,
+    MIDDLESCROLL_OPPONENT_MARGIN, MIDDLESCROLL_OPPONENT_SCALE, NOTE_NUDGE, NOTE_SPACING,
+    PIXELS_PER_MS, SCREEN_HEIGHT, STRUMLINE_SIZE, STRUMLINE_X_OFFSET, STRUMLINE_Y_OFFSET,
 };
 
 use super::receptor::{NoteVibrationStatus, NoteVibrationsState, ReceptorAnimState, ReceptorState};
@@ -199,12 +200,38 @@ impl Strumline {
         }
     }
 
+    /// Size factor of the middlescroll layout: the opponent's strumline is drawn smaller.
+    pub fn middlescroll_scale(&self) -> f32 {
+        if self.middlescroll && !self.is_player {
+            MIDDLESCROLL_OPPONENT_SCALE
+        } else {
+            1.0
+        }
+    }
+
+    /// Opacity factor of the middlescroll layout: the opponent's strumline is see-through.
+    pub fn middlescroll_alpha(&self) -> f32 {
+        if self.middlescroll && !self.is_player {
+            MIDDLESCROLL_OPPONENT_ALPHA
+        } else {
+            1.0
+        }
+    }
+
+    /// Scale receptors, notes and their effects are drawn at.
+    pub fn display_scale(&self) -> f32 {
+        self.strumline_scale * self.middlescroll_scale()
+    }
+
     pub fn lane_x(&self, lane: usize) -> f32 {
-        let spacing = NOTE_SPACING * self.note_spacing_scale * self.strumline_scale;
+        let spacing = NOTE_SPACING * self.note_spacing_scale * self.display_scale();
         let group_w = spacing * 3.0;
         let mod_x = self.receptors.get(lane).map_or(0.0, |r| r.mod_offset[0]);
         let start_x = if self.middlescroll && self.is_player {
             -group_w * 0.5
+        } else if self.middlescroll {
+            // Lane x is the receptor's centre: keep the first one clear of the edge.
+            -640.0 + MIDDLESCROLL_OPPONENT_MARGIN + STRUMLINE_SIZE * self.display_scale() * 0.5
         } else if self.is_player ^ self.strums_swapped {
             640.0 - STRUMLINE_X_OFFSET - group_w - 72.0
         } else {

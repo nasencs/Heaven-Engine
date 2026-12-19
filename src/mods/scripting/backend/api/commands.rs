@@ -744,4 +744,131 @@ pub enum ScriptCommand {
         small_text: Option<String>,
     },
     ClearDiscordPresence,
+    // Camera post-process shaders
+    SetCamShader {
+        camera: String,
+        path: String,
+    },
+    SetCamShaderVal {
+        camera: String,
+        key: String,
+        values: [f32; 4],
+    },
+    ClearCamShader {
+        camera: String,
+    },
+    // Secondary / picture-in-picture cameras
+    CreateCam {
+        id: String,
+        rect: [f32; 4],
+        zoom: f32,
+        pos: [f32; 2],
+        layer: u8,
+        order: isize,
+    },
+    SetCamViewport {
+        id: String,
+        rect: [f32; 4],
+    },
+    SetCamPosId {
+        id: String,
+        x: f32,
+        y: f32,
+    },
+    SetCamZoomId {
+        id: String,
+        zoom: f32,
+    },
+    SetCamAngleId {
+        id: String,
+        angle_deg: f32,
+    },
+    DestroyCam {
+        id: String,
+    },
+    // Animate atlas symbol frame override
+    SetAtlasSymbolFrame {
+        target: String,
+        symbol: String,
+        frame: i32,
+    },
+    // Runtime stage swap
+    SwapStage {
+        stage_id: String,
+    },
+    // GameOver customization
+    SetGameOverSuffix {
+        music: String,
+        sfx: String,
+        anim: String,
+    },
+    SetGameOverQuote(Option<String>),
+    SetGameOverChar(Option<String>),
+    SetGameOverBg([f32; 4]),
+    SetGameOverMusic {
+        music: Option<String>,
+        confirm: Option<String>,
+    },
+    SetGameOverSound(Option<String>),
+    SetGameOverFlash {
+        color: Option<[f32; 4]>,
+        duration_s: f32,
+    },
+    SetGameOverCanExit(bool),
+    // Menu & UI modding
+    SetFreeplayLocked {
+        song_id: String,
+        locked: bool,
+    },
+    SetFreeplayOrder {
+        song_id: String,
+        priority: i32,
+    },
+    SetTitleBg {
+        path: String,
+        scale: f32,
+    },
+    AddIntroTexts(Vec<[String; 2]>),
+    SetStoryLevelSongs {
+        level_id: String,
+        songs: Vec<String>,
+    },
+    SetStoryLevelTitle {
+        level_id: String,
+        title: String,
+    },
+    SetStoryLevelBg {
+        level_id: String,
+        hex: String,
+    },
+    SetStoryLevelName {
+        level_id: String,
+        name: String,
+    },
+    SetStoryLevelProp {
+        level_id: String,
+        index: usize,
+        asset_path: String,
+    },
+    SetStoryLevelVariations {
+        level_id: String,
+        variations: Vec<String>,
+    },
+    SetStorySelectorArrows {
+        level_id: String,
+        atlas_path: String,
+        idle_prefix: String,
+        toggle_prefix: String,
+    },
+    SetStoryVariationNametag {
+        level_id: String,
+        variation: String,
+        asset_path: String,
+        scale: [f32; 2],
+        offsets: [f32; 2],
+    },
+    SetPropClip {
+        id: String,
+        rect: Option<[f32; 4]>,
+    },
 }

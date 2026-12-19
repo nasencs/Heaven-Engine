@@ -16,7 +16,7 @@ use crate::play::cutscene::runner::tick_cutscene_timeline;
 use crate::play::cutscene::timeline::{
     ApiCall, CutsceneAction, CutsceneError, CutsceneFrame, CutsceneOrigin, CutscenePlayer,
     CutsceneQueue, CutsceneSource, MEDIA_START_FRAMES, StepWait, TriggerAt, load_cutscene,
-    parse_cutscene,
+    parse_cutscene, trigger_matches_difficulty_variation,
 };
 use crate::play::playlist::PlayStatePlaylist;
 use crate::play::scene::PlayState;
@@ -560,4 +560,125 @@ fn the_song_end_waits_for_end_cutscenes() {
     plain.audio_finished = true;
     plain.update(0.016, Some(1500.0), &mut playlist);
     assert_eq!(plain.phase, PlayPhase::Ended);
+}
+
+fn filtered_cutscene(
+    id: &str,
+    trigger: serde_json::Value,
+) -> Arc<crate::play::cutscene::timeline::Cutscene> {
+    let value = json!({
+        "steps": [{ "type": "wait", "seconds": 0.1 }],
+        "triggers": [trigger]
+    });
+    Arc::new(parse_cutscene(id, &value).expect("valid cutscene"))
+}
+
+#[test]
+fn parse_trigger_reads_difficulties_and_variations() {
+    let c = filtered_cutscene(
+        "intro",
+        json!({
+            "song": "darnell",
+            "at": "start",
+            "difficulties": ["Pico-Hard", "erect"],
+            "variations": ["Pico", ""]
+        }),
+    );
+    let t = &c.triggers[0];
+    assert_eq!(t.difficulties, vec!["pico-hard", "erect"]);
+    assert_eq!(t.variations, vec!["pico", ""]);
+}
+
+#[test]
+fn filter_by_difficulties_requires_case_insensitive_exact_match() {
+    let c = filtered_cutscene(
+        "diff_only",
+        json!({
+            "song": "test",
+            "at": "start",
+            "difficulties": ["Pico-Hard", "hard"]
+        }),
+    );
+    let t = &c.triggers[0];
+    assert!(trigger_matches_difficulty_variation(t, "pico-hard", "pico"));
+    assert!(trigger_matches_difficulty_variation(t, "HARD", "default"));
+    assert!(!trigger_matches_difficulty_variation(
+        t,
+        "pico-normal",
+        "pico"
+    ));
+    assert!(!trigger_matches_difficulty_variation(t, "easy", ""));
+}
+
+#[test]
+fn filter_by_variations_matches_pico_and_default() {
+    let pico = filtered_cutscene(
+        "pico_only",
+        json!({
+            "song": "test",
+            "at": "start",
+            "variations": ["pico"]
+        }),
+    );
+    let tp = &pico.triggers[0];
+    assert!(trigger_matches_difficulty_variation(
+        tp,
+        "pico-easy",
+        "pico"
+    ));
+    assert!(trigger_matches_difficulty_variation(
+        tp,
+        "pico-normal",
+        "pico"
+    ));
+    assert!(trigger_matches_difficulty_variation(tp, "pico-hard", ""));
+    assert!(!trigger_matches_difficulty_variation(tp, "hard", "default"));
+    assert!(!trigger_matches_difficulty_variation(tp, "erect", ""));
+
+    let def = filtered_cutscene(
+        "default_only",
+        json!({
+            "song": "test",
+            "at": "start",
+            "variations": ["default"]
+        }),
+    );
+    let td = &def.triggers[0];
+    assert!(trigger_matches_difficulty_variation(td, "easy", ""));
+    assert!(trigger_matches_difficulty_variation(
+        td, "normal", "default"
+    ));
+    assert!(trigger_matches_difficulty_variation(td, "hard", ""));
+    assert!(trigger_matches_difficulty_variation(td, "erect", ""));
+    assert!(trigger_matches_difficulty_variation(
+        td,
+        "nightmare",
+        "default"
+    ));
+    assert!(!trigger_matches_difficulty_variation(
+        td,
+        "pico-hard",
+        "pico"
+    ));
+    assert!(!trigger_matches_difficulty_variation(td, "pico-hard", ""));
+}
+
+#[test]
+fn queue_triggered_respects_context() {
+    let pico = filtered_cutscene(
+        "pico_intro",
+        json!({ "song": "bopeebo", "at": "start", "variations": ["pico"] }),
+    );
+    let base = filtered_cutscene(
+        "base_intro",
+        json!({ "song": "bopeebo", "at": "start", "variations": ["default"] }),
+    );
+
+    let mut q = CutsceneQueue::default();
+    q.set_context("pico-hard", "pico");
+    q.register("bopeebo", false, vec![pico, base]);
+    assert!(q.trigger_start());
+    let (played, _) = q.take_next().expect("queued pico cutscene");
+    assert_eq!(played.id, "pico_intro");
+    assert!(q.take_next().is_none());
 }

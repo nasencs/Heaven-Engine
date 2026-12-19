@@ -84,7 +84,7 @@ pub(crate) struct StoryWeekEntry {
 
 #[derive(Debug, Clone)]
 pub(crate) struct FreeplaySongEntry {
-    id: String,
+    pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) difficulties: Vec<String>,
     variation: String,
@@ -143,6 +143,8 @@ pub struct MainMenuState {
     pub week_idx: usize,
     /// Selected Story Mode difficulty id; kept across weeks that have it.
     pub story_difficulty: String,
+    /// Selected Story Mode variation id (defaults to `"default"`).
+    pub selected_story_variation: String,
     pub songs: Vec<FreeplaySongEntry>,
     pub song_idx: usize,
     /// Every difficulty found in Freeplay songs (lowercase); one is selected for all songs.
@@ -173,6 +175,7 @@ impl Default for MainMenuState {
             weeks: Vec::new(),
             week_idx: 0,
             story_difficulty: "normal".to_string(),
+            selected_story_variation: "default".to_string(),
             songs: Vec::new(),
             song_idx: 0,
             freeplay_diffs: Vec::new(),
@@ -191,6 +194,55 @@ impl MainMenuState {
     pub(crate) fn story_selection(&self) -> (&str, &str) {
         let level = self.weeks.get(self.week_idx).map_or("", |w| w.id.as_str());
         (level, self.story_diff())
+    }
+
+    /// Selected Story Mode variation id (never empty; defaults to `"default"`).
+    pub(crate) fn story_variation(&self) -> &str {
+        if self.selected_story_variation.is_empty() {
+            "default"
+        } else {
+            &self.selected_story_variation
+        }
+    }
+
+    /// Resets `selected_story_variation` to the selected week's first registered variation, or
+    /// `"default"` if none are registered.
+    pub(crate) fn reset_story_variation(
+        &mut self,
+        look: Option<&super::menu_scripts::MenuScriptLook>,
+    ) {
+        let first = self
+            .weeks
+            .get(self.week_idx)
+            .and_then(|w| look.and_then(|l| l.story_level_variations(&w.id)))
+            .and_then(|vars| vars.first())
+            .map(String::as_str)
+            .unwrap_or("default");
+        self.selected_story_variation = first.to_string();
+    }
+
+    /// Cycles `selected_story_variation` within the selected week's registered variations when
+    /// it has more than one. Returns `true` if the variation changed.
+    pub(crate) fn cycle_story_variation(
+        &mut self,
+        look: Option<&super::menu_scripts::MenuScriptLook>,
+    ) -> bool {
+        let Some(week) = self.weeks.get(self.week_idx) else {
+            return false;
+        };
+        let Some(vars) = look.and_then(|l| l.story_level_variations(&week.id)) else {
+            return false;
+        };
+        if vars.len() <= 1 {
+            return false;
+        }
+        let cur_idx = vars
+            .iter()
+            .position(|v| v.eq_ignore_ascii_case(self.story_variation()))
+            .unwrap_or(0);
+        let next = &vars[(cur_idx + 1) % vars.len()];
+        self.selected_story_variation = next.clone();
+        true
     }
 
     /// Difficulty selected in Freeplay (lowercase).
@@ -215,6 +267,17 @@ impl MainMenuState {
         } else {
             visible
         }
+    }
+
+    /// Indexes of the visible Freeplay songs, stably sorted by
+    /// `(look.freeplay_priority(&song.id), original_index)`.
+    pub(crate) fn freeplay_visible_sorted(
+        &self,
+        look: &super::menu_scripts::MenuScriptLook,
+    ) -> Vec<usize> {
+        let mut visible = self.freeplay_visible();
+        visible.sort_by_key(|&i| (look.freeplay_priority(&self.songs[i].id), i));
+        visible
     }
 
     /// Keeps `song_idx` on a visible song after the difficulty filter changed.
@@ -289,7 +352,7 @@ pub(crate) fn collect_freeplay_difficulties(songs: &[FreeplaySongEntry]) -> Vec<
 }
 
 /// `songName` from a song's `meta.json`, or the id when it has none.
-fn song_display_name(mods: &ModRegistry, id: &str) -> String {
+pub(crate) fn song_display_name(mods: &ModRegistry, id: &str) -> String {
     mods.read_to_string_merged(&format!("gameplay/songs/{id}/chart/meta.json"))
         .ok()
         .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
@@ -1008,6 +1071,7 @@ pub fn tick_main_menu_system(
     preferences: Option<Res<crate::core::preferences::UserPreferences>>,
     device_caps: Option<Res<DeviceCapabilities>>,
     quick_panel: Option<Res<crate::ui::QuickPanelState>>,
+    look: Option<Res<super::menu_scripts::MenuScriptLook>>,
     mut app_scene: ResMut<AppScene>,
     mut shared: ResMut<MenuSharedState>,
     mut menu: ResMut<MainMenuState>,
@@ -1029,6 +1093,7 @@ pub fn tick_main_menu_system(
         menu.songs = load_freeplay_songs(&mods, &menu.weeks);
         menu.week_idx = menu.week_idx.min(menu.weeks.len().saturating_sub(1));
         menu.settle_story_difficulty();
+        menu.reset_story_variation(look.as_deref());
         let previous_diff = menu.freeplay_diffs.get(menu.freeplay_diff_idx).cloned();
         menu.freeplay_diffs = collect_freeplay_difficulties(&menu.songs);
         let wanted = previous_diff.unwrap_or_else(|| "normal".to_string());
@@ -1239,14 +1304,18 @@ pub fn tick_main_menu_system(
         }
         MainMenuSubScreen::StorySelect => {
             let count = menu.weeks.len().max(1);
+            let cycle_var_hit =
+                keys.just_pressed(KeyCode::KeyQ) || keys.just_pressed(KeyCode::KeyE);
             if up_hit {
                 menu.week_idx = (menu.week_idx + count - 1) % count;
                 menu.settle_story_difficulty();
+                menu.reset_story_variation(look.as_deref());
                 menu.overlay_dirty = true;
                 play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
             } else if down_hit {
                 menu.week_idx = (menu.week_idx + 1) % count;
                 menu.settle_story_difficulty();
+                menu.reset_story_variation(look.as_deref());
                 menu.overlay_dirty = true;
                 play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
             } else if left_hit || right_hit {
@@ -1255,21 +1324,41 @@ pub fn tick_main_menu_system(
                     menu.overlay_dirty = true;
                     play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
                 }
+            } else if cycle_var_hit {
+                if menu.cycle_story_variation(look.as_deref()) {
+                    menu.overlay_dirty = true;
+                    play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
+                }
             } else if accept_hit {
-                if let Some(week) = menu.weeks.get(menu.week_idx)
-                    && let Some(first_song) = week.songs.first()
-                {
-                    let launch = PendingSongLaunch {
-                        song_id: first_song.clone(),
-                        difficulty: menu.story_diff().to_string(),
-                        variation: "default".to_string(),
-                        story_mode: true,
-                        playlist_songs: week.songs.clone(),
-                        level_title: Some(week.name.clone()),
-                    };
-                    play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.7);
-                    menu.pending_confirm = Some((launch, MenuReturnScreen::StorySelect));
-                    menu.confirm_timer_s = STORY_CONFIRM_S;
+                if let Some(week) = menu.weeks.get(menu.week_idx) {
+                    let override_songs = look
+                        .as_deref()
+                        .and_then(|l| l.story_level_override(&week.id))
+                        .and_then(|ov| ov.songs.as_ref())
+                        .filter(|s| !s.is_empty());
+                    let songs = override_songs.unwrap_or(&week.songs);
+                    if let Some(first_song) = songs.first() {
+                        let variation = menu.story_variation().to_string();
+                        let base_diff = menu.story_diff();
+                        let difficulty = if variation != "default"
+                            && !base_diff.starts_with(&format!("{variation}-"))
+                        {
+                            format!("{variation}-{base_diff}")
+                        } else {
+                            base_diff.to_string()
+                        };
+                        let launch = PendingSongLaunch {
+                            song_id: first_song.clone(),
+                            difficulty,
+                            variation,
+                            story_mode: true,
+                            playlist_songs: songs.clone(),
+                            level_title: Some(week.name.clone()),
+                        };
+                        play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.7);
+                        menu.pending_confirm = Some((launch, MenuReturnScreen::StorySelect));
+                        menu.confirm_timer_s = STORY_CONFIRM_S;
+                    }
                 }
             } else if back_hit {
                 menu.sub_screen = MainMenuSubScreen::Root;
@@ -1278,7 +1367,10 @@ pub fn tick_main_menu_system(
             }
         }
         MainMenuSubScreen::FreeplaySelect => {
-            let visible = menu.freeplay_visible();
+            let visible = match look.as_deref() {
+                Some(l) => menu.freeplay_visible_sorted(l),
+                None => menu.freeplay_visible(),
+            };
             if !visible.is_empty() && menu.song_idx < menu.songs.len() {
                 let pos = visible
                     .iter()
@@ -1306,27 +1398,34 @@ pub fn tick_main_menu_system(
                     play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
                 } else if accept_hit {
                     let entry = &menu.songs[menu.song_idx];
-                    let wanted = menu.freeplay_diff();
-                    let diff = if entry.difficulties.iter().any(|d| d == wanted) {
-                        wanted.to_string()
+                    if look
+                        .as_deref()
+                        .is_some_and(|l| l.is_freeplay_locked(&entry.id))
+                    {
+                        play_menu_sfx(&mut commands, &mods, &asset_server, CANCEL_SFX_PATH, 0.7);
                     } else {
-                        entry
-                            .difficulties
-                            .first()
-                            .cloned()
-                            .unwrap_or_else(|| "normal".to_string())
-                    };
-                    let launch = PendingSongLaunch {
-                        song_id: entry.id.clone(),
-                        difficulty: diff,
-                        variation: entry.variation.clone(),
-                        story_mode: false,
-                        playlist_songs: Vec::new(),
-                        level_title: None,
-                    };
-                    play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.7);
-                    menu.pending_confirm = Some((launch, MenuReturnScreen::FreeplaySelect));
-                    menu.confirm_timer_s = FREEPLAY_CONFIRM_S;
+                        let wanted = menu.freeplay_diff();
+                        let diff = if entry.difficulties.iter().any(|d| d == wanted) {
+                            wanted.to_string()
+                        } else {
+                            entry
+                                .difficulties
+                                .first()
+                                .cloned()
+                                .unwrap_or_else(|| "normal".to_string())
+                        };
+                        let launch = PendingSongLaunch {
+                            song_id: entry.id.clone(),
+                            difficulty: diff,
+                            variation: entry.variation.clone(),
+                            story_mode: false,
+                            playlist_songs: Vec::new(),
+                            level_title: None,
+                        };
+                        play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.7);
+                        menu.pending_confirm = Some((launch, MenuReturnScreen::FreeplaySelect));
+                        menu.confirm_timer_s = FREEPLAY_CONFIRM_S;
+                    }
                 }
             }
             if back_hit {

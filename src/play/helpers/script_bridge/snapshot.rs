@@ -151,6 +151,7 @@ impl PlayState {
             menu_state: "play".to_string(),
             story_level: String::new(),
             story_difficulty: String::new(),
+            story_variation: String::new(),
             watermark_text: [String::new(), String::new()],
             char_positions: self.script_char_positions.clone(),
             char_top_left: self.script_char_top_left.clone(),

@@ -8,15 +8,15 @@ fn apply_freaks_suffix() {
     prop_idle_suffix("freaks", if song() == "roses" { "-scared" } else { "" });
 }
 
-fn onCreate() {
+fn on_create() {
     apply_freaks_suffix();
 }
 
 // Stage props may still be spawning during onCreate; set it again before the first beat.
-fn onCountdownStart(ev) {
+fn on_countdown_start(ev) {
     apply_freaks_suffix();
 }
 
-fn onSongRetry() {
+fn on_retry() {
     apply_freaks_suffix();
 }

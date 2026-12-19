@@ -196,7 +196,7 @@ fn sync_receptors(
             let t: &Transform = &transform;
             t.translation.z
         };
-        let base_scale = style.strum_scale * strum.strumline_scale * strum.bop.factor(beat_time);
+        let base_scale = style.strum_scale * strum.display_scale() * strum.bop.factor(beat_time);
         let sx = base_scale * rec_state.mod_scale[0];
         let sy = base_scale * rec_state.mod_scale[1];
         let f_off = anim.current_frame_offset();
@@ -212,11 +212,7 @@ fn sync_receptors(
             0.0
         };
         let rot = Quat::from_rotation_z(-rec_state.mod_angle_deg.to_radians() + frame_rot);
-        let middle_alpha = if strum.middlescroll && !strum.is_player {
-            0.0
-        } else {
-            1.0
-        };
+        let middle_alpha = strum.middlescroll_alpha();
         set_sprite_flip(&mut sprite, flip[0], flip[1]);
         set_transform_full(
             &mut transform,
@@ -362,10 +358,6 @@ fn apply_note_transform(
     visibility: &mut Mut<'_, Visibility>,
 ) {
     let lane_idx = note.lane.index();
-    if strum.middlescroll && !strum.is_player {
-        set_visibility(visibility, Visibility::Hidden);
-        return;
-    }
     let rec_state = strum.receptors.get(lane_idx);
     let mod_scale = rec_state.map_or([1.0, 1.0], |r| r.mod_scale);
     let mod_alpha = rec_state.map_or(1.0, |r| r.mod_alpha);
@@ -383,7 +375,7 @@ fn apply_note_transform(
         let t: &Mut<'_, Transform> = &*transform;
         t.translation.z
     };
-    let base_scale = style.notes_scale * strum.strumline_scale;
+    let base_scale = style.notes_scale * strum.display_scale();
     let sx = base_scale * mod_scale[0];
     let sy = base_scale * mod_scale[1];
     let rot_z = -mod_angle.to_radians() + if rotated { FRAC_PI_2 } else { 0.0 };
@@ -405,7 +397,7 @@ fn apply_note_transform(
             tint,
             tint,
             tint,
-            style.notes_alpha * note.alpha * mod_alpha * hud_alpha,
+            style.notes_alpha * note.alpha * mod_alpha * strum.middlescroll_alpha() * hud_alpha,
         ),
     );
 }

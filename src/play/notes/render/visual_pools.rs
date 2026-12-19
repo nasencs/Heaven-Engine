@@ -231,7 +231,7 @@ fn spawn_receptors(
         commands.spawn((
             sprite,
             Transform::from_xyz(strum.lane_x(lane), rec_y, 12.0)
-                .with_scale(Vec3::splat(style.strum_scale * strum.strumline_scale)),
+                .with_scale(Vec3::splat(style.strum_scale * strum.display_scale())),
             anim,
             hud_render_layer(),
             ReceptorVisual {

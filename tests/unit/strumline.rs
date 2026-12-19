@@ -1,5 +1,5 @@
 //! Strumline bookkeeping under dense or malformed charts: sorted dynamic inserts, overlapping
-//! holds and render-pool growth.
+//! holds and render-pool growth; and the middlescroll layout.
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
@@ -286,4 +286,54 @@ fn swapping_one_strumline_skin_rebuilds_only_that_side() {
         .find(|(n, _)| !n.is_player)
         .map(|(_, t)| t.scale.x);
     assert_eq!(opp_scale, Some(6.0));
+}
+
+#[test]
+fn middlescroll_centres_the_player_and_shrinks_the_opponent_on_the_left() {
+    use crate::utils::constants::{
+        MIDDLESCROLL_OPPONENT_ALPHA, MIDDLESCROLL_OPPONENT_SCALE, STRUMLINE_SIZE,
+    };
+
+    let mut player = Strumline::new(true, 1.0, NoteStyle::default());
+    let mut opponent = Strumline::new(false, 1.0, NoteStyle::default());
+    let normal_gap = opponent.lane_x(1) - opponent.lane_x(0);
+    let normal_left = opponent.lane_x(0);
+    player.middlescroll = true;
+    opponent.middlescroll = true;
+
+    let centre = (player.lane_x(0) + player.lane_x(3)) * 0.5;
+    assert!(centre.abs() < 1e-3, "{centre}");
+    assert_eq!(player.display_scale(), 1.0);
+    assert_eq!(player.middlescroll_alpha(), 1.0);
+
+    assert_eq!(opponent.display_scale(), MIDDLESCROLL_OPPONENT_SCALE);
+    assert_eq!(opponent.middlescroll_alpha(), MIDDLESCROLL_OPPONENT_ALPHA);
+    let gap = opponent.lane_x(1) - opponent.lane_x(0);
+    assert!((gap - normal_gap * MIDDLESCROLL_OPPONENT_SCALE).abs() < 1e-3);
+    assert!(opponent.lane_x(0) < normal_left);
+    // On screen, and clear of the player's strumline.
+    let half_note = STRUMLINE_SIZE * MIDDLESCROLL_OPPONENT_SCALE * 0.5;
+    assert!(opponent.lane_x(0) - half_note >= -640.0);
+    assert!(opponent.lane_x(3) + half_note < player.lane_x(0) - STRUMLINE_SIZE * 0.5);
+}
+
+#[test]
+fn a_retry_keeps_the_middlescroll_preference() {
+    use crate::play::scene::PlayState;
+    use crate::play::types::PlayStateParams;
+
+    let mut state = PlayState::new(PlayStateParams {
+        middlescroll: true,
+        ..PlayStateParams::default()
+    });
+    assert!(state.player_strumline.middlescroll && state.opponent_strumline.middlescroll);
+    // A script turns it off for one attempt; the retry goes back to the preference.
+    state.player_strumline.middlescroll = false;
+    state.opponent_strumline.middlescroll = false;
+    state.reset_song();
+    assert!(state.player_strumline.middlescroll && state.opponent_strumline.middlescroll);
+
+    state.set_middlescroll_default(false);
+    state.reset_song();
+    assert!(!state.player_strumline.middlescroll);
 }

@@ -1,13 +1,13 @@
 // Tankman Battlefield stage script (ported from tankmanBattlefield.hxc to heaven-engine Rhai)
 
-fn onCreate() {
+fn on_create() {
     this.tank_speed = rand_range(5.0, 7.0);
     this.tank_x = 400.0;
     this.clouds_x = -1100.0;
     spawn_sprite("tankClouds", "gameplay/stages/tankmanBattlefield/tank-clouds.png", -1100.0, 20.0, 0.12);
 }
 
-fn onUpdate() {
+fn on_update() {
     let elapsed = dt();
     this.clouds_x += elapsed * 8.0;
     set_prop("tankClouds", "x", this.clouds_x);

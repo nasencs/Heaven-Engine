@@ -135,20 +135,25 @@ impl Default for TitleState {
     }
 }
 
-fn load_wacky_pair(mods: &ModRegistry) -> [String; 2] {
-    let Ok(raw) = mods.read_to_string_merged(TITLE_INTRO_PATH) else {
-        return ["FRIDAY NIGHT".to_string(), "FUNKIN".to_string()];
-    };
+fn load_wacky_pair(
+    mods: &ModRegistry,
+    look: Option<&super::menu_scripts::MenuScriptLook>,
+) -> [String; 2] {
     let mut pairs: Vec<[String; 2]> = Vec::new();
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
+    if let Ok(raw) = mods.read_to_string_merged(TITLE_INTRO_PATH) {
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let mut parts = trimmed.split("--");
+            let a = parts.next().unwrap_or("").trim().to_string();
+            let b = parts.next().unwrap_or("").trim().to_string();
+            pairs.push([a, b]);
         }
-        let mut parts = trimmed.split("--");
-        let a = parts.next().unwrap_or("").trim().to_string();
-        let b = parts.next().unwrap_or("").trim().to_string();
-        pairs.push([a, b]);
+    }
+    if let Some(look) = look {
+        pairs.extend(look.extra_intro_texts.iter().cloned());
     }
     if pairs.is_empty() {
         return ["FRIDAY NIGHT".to_string(), "FUNKIN".to_string()];
@@ -232,19 +237,41 @@ fn spawn_title_visuals(
     mods: &ModRegistry,
     asset_server: &AssetServer,
     layouts: &mut Assets<TextureAtlasLayout>,
+    look: Option<&super::menu_scripts::MenuScriptLook>,
     title: &mut TitleState,
     shared: &mut MenuSharedState,
 ) {
-    // Solid black BG
-    commands.spawn((
-        Sprite::from_color(
-            Color::BLACK,
-            Vec2::new(SCREEN_WIDTH + 4.0, SCREEN_HEIGHT + 4.0),
-        ),
-        Transform::from_xyz(0.0, 0.0, 0.0),
-        Visibility::Visible,
-        TitleSceneEntity,
-    ));
+    // Background: script-provided title image if available, else solid black.
+    let custom_bg = look
+        .and_then(|l| l.title_bg.as_ref())
+        .and_then(|(path, scale)| {
+            mods.resolve_asset_server_path(path)
+                .map(|srv| (srv, *scale))
+        });
+    if let Some((bg_srv, scale)) = custom_bg {
+        let bg_tex: Handle<Image> = crate::core::render::texture_quality::load_texture(
+            asset_server,
+            bg_srv,
+            crate::core::render::texture_quality::TextureLoad::plain(false),
+        );
+        commands.spawn((
+            Sprite::from_image(bg_tex),
+            Anchor::CENTER,
+            Transform::from_xyz(0.0, 0.0, 0.0).with_scale(Vec3::splat(scale)),
+            Visibility::Visible,
+            TitleSceneEntity,
+        ));
+    } else {
+        commands.spawn((
+            Sprite::from_color(
+                Color::BLACK,
+                Vec2::new(SCREEN_WIDTH + 4.0, SCREEN_HEIGHT + 4.0),
+            ),
+            Transform::from_xyz(0.0, 0.0, 0.0),
+            Visibility::Visible,
+            TitleSceneEntity,
+        ));
+    }
 
     // Logo Bumpin
     let logo_anims = vec![BaseAnimationData {
@@ -540,6 +567,7 @@ pub fn tick_title_system(
     controls: Res<Controls>,
     app_scene: Res<AppScene>,
     quick_panel: Option<Res<crate::ui::QuickPanelState>>,
+    look: Option<Res<super::menu_scripts::MenuScriptLook>>,
     mut shared: ResMut<MenuSharedState>,
     mut title: ResMut<TitleState>,
     mut exit: MessageWriter<AppExit>,
@@ -559,7 +587,7 @@ pub fn tick_title_system(
         title.active = true;
         title.started_intro = false;
         title.boot_delay_s = if title.initialized { 0.0 } else { 1.0 };
-        title.cur_wacky = load_wacky_pair(&mods);
+        title.cur_wacky = load_wacky_pair(&mods, look.as_deref());
         title.last_beat = 0;
         title.cheat_pos = 0;
         for (mut tf, mut proj) in &mut queries.cam_q {
@@ -576,6 +604,7 @@ pub fn tick_title_system(
                 &mods,
                 &asset_server,
                 &mut layouts,
+                look.as_deref(),
                 &mut title,
                 &mut shared,
             );
@@ -592,6 +621,7 @@ pub fn tick_title_system(
                 &mods,
                 &asset_server,
                 &mut layouts,
+                look.as_deref(),
                 &mut title,
                 &mut shared,
             );

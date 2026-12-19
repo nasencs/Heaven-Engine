@@ -40,7 +40,7 @@ fn multi_root_mod_registry_loads_primary_and_extra_roots_and_maps_asset_paths() 
     .unwrap();
     fs::write(
         primary_mods.join("internal-mod/scripts/init.rhai"),
-        "fn onCreate() {}\n",
+        "fn on_create() {}\n",
     )
     .unwrap();
 
@@ -130,7 +130,7 @@ fn saf_stream_import_stages_valid_mod_with_metadata_and_is_discovered() {
             "mod.toml",
             b"id = \"saf-cool-mod\"\nname = \"SAF Cool Mod\"\nscripting = \"rhai\"\n".as_slice(),
         ),
-        ("scripts/hello.rhai", b"fn onCreate() {}\n".as_slice()),
+        ("scripts/hello.rhai", b"fn on_create() {}\n".as_slice()),
         ("gameplay/note.txt", b"staged via SAF".as_slice()),
     ];
 

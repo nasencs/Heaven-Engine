@@ -48,7 +48,7 @@ fn rgb_gray_hex(byte_val) {
     "#FF" + pair + pair + pair
 }
 
-fn onCreate() {
+fn on_create() {
     register_2hot_kinds();
     this.has_played_cutscene = false;
     this.gun_cocked = false;
@@ -63,7 +63,7 @@ fn onCreate() {
     this.blacken_timer = -1.0;
 }
 
-fn onSongRetry() {
+fn on_retry() {
     for can in this.cans {
         if prop_exists(can.id) {
             despawn(can.id);
@@ -85,7 +85,7 @@ fn onSongRetry() {
     set_stage_tints("#FFFFFFFF", true);
 }
 
-fn onOpponentNoteHit(ev) {
+fn on_opp_hit(ev) {
     let kind = ev.get("kind");
     if kind == () { return; }
 
@@ -127,12 +127,12 @@ fn onOpponentNoteHit(ev) {
     }
 }
 
-fn onNoteHit(ev) {
+fn on_hit(ev) {
     let kind = ev.get("kind");
     if kind == () { return; }
 
     if kind == "weekend-1-lightcan" || kind == "weekend-1-kneecan" || kind == "weekend-1-kickcan" {
-        onOpponentNoteHit(ev);
+        on_opp_hit(ev);
     } else if kind == "weekend-1-cockgun" {
         ev.set("play_anim", false);
         this.gun_cocked = true;
@@ -165,7 +165,7 @@ fn onNoteHit(ev) {
     }
 }
 
-fn onNoteMiss(ev) {
+fn on_miss(ev) {
     let kind = ev.get("kind");
     if kind == () { return; }
 
@@ -192,9 +192,7 @@ fn onNoteMiss(ev) {
         // Can explosion damage (0.5 out of 2.0 health bar, matching 2hot.hxc HEALTH_LOSS = 0.25 * 2).
         add_hp(-0.5);
         if hp() <= 0.0 {
-            global_set("gameover_music_suffix", "-pico-explode");
-            global_set("gameover_blueball_suffix", "-pico-explode");
-            global_set("gameover_anim_suffix", "-explosion");
+            set_gameover_suffix("-pico-explode", "-pico-explode", "-explosion");
             if !practice() {
                 set_stage_tints("#FF000000", true);
                 this.blacken_timer = 1.0;
@@ -203,7 +201,7 @@ fn onNoteMiss(ev) {
     }
 }
 
-fn onUpdate() {
+fn on_update() {
     let elapsed = dt();
 
     if this.gun_cocked {
@@ -309,7 +307,7 @@ fn onUpdate() {
     this.fxs = next_fxs;
 }
 
-fn onSongEnd(ev) {
+fn on_song_end(ev) {
     if !story_mode() { return; }
     if !this.has_played_cutscene {
         this.has_played_cutscene = true;

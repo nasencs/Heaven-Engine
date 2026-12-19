@@ -253,45 +253,88 @@ fn api_clear_shader(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Scr
     Ok(ScriptValue::Null)
 }
 
+fn api_set_cam_shader(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetCamShader {
+        camera: arg_str(args, 0)?.to_string(),
+        path: arg_str(args, 1)?.to_string(),
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_cam_shader_val(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let v = arg_f64(args, 2)? as f32;
+    ctx.commands.push(ScriptCommand::SetCamShaderVal {
+        camera: arg_str(args, 0)?.to_string(),
+        key: arg_str(args, 1)?.to_string(),
+        values: [v, 0.0, 0.0, 0.0],
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_cam_shader_vec(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let z = if args.len() >= 5 {
+        arg_f32(args, 4)?
+    } else {
+        0.0
+    };
+    let w = if args.len() >= 6 {
+        arg_f32(args, 5)?
+    } else {
+        0.0
+    };
+    ctx.commands.push(ScriptCommand::SetCamShaderVal {
+        camera: arg_str(args, 0)?.to_string(),
+        key: arg_str(args, 1)?.to_string(),
+        values: [arg_f32(args, 2)?, arg_f32(args, 3)?, z, w],
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_clear_cam_shader(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let camera = if args.is_empty() {
+        "game".to_string()
+    } else {
+        arg_str(args, 0)?.to_string()
+    };
+    ctx.commands.push(ScriptCommand::ClearCamShader { camera });
+    Ok(ScriptValue::Null)
+}
+
 pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
     vec![
-        ScriptApiEntry::new(
-            &["set_adjust_color", "adjust_color"],
-            &[5],
-            api_adjust_color,
-        ),
-        ScriptApiEntry::new(
-            &["set_drop_shadow", "drop_shadow"],
-            &[6, 10, 12],
-            api_drop_shadow,
-        ),
-        ScriptApiEntry::new(&["set_wiggle", "wiggle"], &[5], api_wiggle),
-        ScriptApiEntry::new(&["set_rain", "rain"], &[3, 4, 5], api_rain),
-        ScriptApiEntry::new(
-            &["set_overlay_blend", "overlay_blend"],
-            &[2],
-            api_overlay_blend,
-        ),
-        ScriptApiEntry::new(&["set_rain_sprite", "rain_sprite"], &[4], api_rain_sprite),
-        ScriptApiEntry::new(&["set_building", "building"], &[1, 2], api_building),
-        ScriptApiEntry::new(&["set_grayscale", "grayscale"], &[1, 2], api_grayscale),
-        ScriptApiEntry::new(&["set_hsv", "hsv"], &[4], api_hsv),
-        ScriptApiEntry::new(&["set_mosaic", "mosaic"], &[2, 3], api_mosaic),
-        ScriptApiEntry::new(
-            &["set_gaussian_blur", "gaussian_blur"],
-            &[1, 2],
-            api_gaussian_blur,
-        ),
-        ScriptApiEntry::new(
-            &["set_inverse_dots", "inverse_dots"],
-            &[1, 2],
-            api_inverse_dots,
-        ),
-        ScriptApiEntry::new(&["blend", "set_blend"], &[2], api_blend),
-        ScriptApiEntry::new(&["shader", "set_shader"], &[2], api_shader),
+        ScriptApiEntry::new(&["set_adjust_color"], &[5], api_adjust_color),
+        ScriptApiEntry::new(&["set_drop_shadow"], &[6, 10, 12], api_drop_shadow),
+        ScriptApiEntry::new(&["set_wiggle"], &[5], api_wiggle),
+        ScriptApiEntry::new(&["set_rain"], &[3, 4, 5], api_rain),
+        ScriptApiEntry::new(&["set_overlay_blend"], &[2], api_overlay_blend),
+        ScriptApiEntry::new(&["set_rain_sprite"], &[4], api_rain_sprite),
+        ScriptApiEntry::new(&["set_building"], &[1, 2], api_building),
+        ScriptApiEntry::new(&["set_grayscale"], &[1, 2], api_grayscale),
+        ScriptApiEntry::new(&["set_hsv"], &[4], api_hsv),
+        ScriptApiEntry::new(&["set_mosaic"], &[2, 3], api_mosaic),
+        ScriptApiEntry::new(&["set_gaussian_blur"], &[1, 2], api_gaussian_blur),
+        ScriptApiEntry::new(&["set_inverse_dots"], &[1, 2], api_inverse_dots),
+        ScriptApiEntry::new(&["set_blend"], &[2], api_blend),
+        ScriptApiEntry::new(&["set_shader"], &[2], api_shader),
         ScriptApiEntry::new(&["shader_val"], &[3], api_shader_val),
         ScriptApiEntry::new(&["shader_vec"], &[6], api_shader_vec),
         ScriptApiEntry::new(&["shader_tex"], &[2], api_shader_tex),
         ScriptApiEntry::new(&["clear_shader"], &[1], api_clear_shader),
+        ScriptApiEntry::new(&["set_cam_shader"], &[2], api_set_cam_shader),
+        ScriptApiEntry::new(&["cam_shader_val"], &[3], api_cam_shader_val),
+        ScriptApiEntry::new(&["cam_shader_vec"], &[4, 5, 6], api_cam_shader_vec),
+        ScriptApiEntry::new(&["clear_cam_shader"], &[0, 1], api_clear_cam_shader),
     ]
 }

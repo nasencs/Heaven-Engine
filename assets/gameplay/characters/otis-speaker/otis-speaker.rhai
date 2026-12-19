@@ -62,7 +62,7 @@ fn load_otis_timings() {
     sort_notes(list)
 }
 
-fn onCreate() {
+fn on_create() {
     import "gameplay/characters/nene/ABotAtlasSprite" as abot_mod;
     import "gameplay/characters/nene/ABotVisualizer" as viz_mod;
     this.shoot_notes = load_otis_timings();
@@ -77,24 +77,24 @@ fn onCreate() {
     }
 }
 
-fn onSongStart() {
+fn on_song_start() {
     import "gameplay/characters/nene/ABotVisualizer" as viz_mod;
     this.viz = viz_mod::start_viz(this.viz);
 }
 
-fn onSongRetry() {
+fn on_retry() {
     import "gameplay/characters/nene/ABotVisualizer" as viz_mod;
     this.shoot_idx = 0;
     this.last_now_ms = 0.0;
     this.viz = viz_mod::reset_viz(this.viz);
 }
 
-fn onSongEnd() {
+fn on_song_end() {
     import "gameplay/characters/nene/ABotVisualizer" as viz_mod;
     this.viz = viz_mod::reset_viz(this.viz);
 }
 
-fn onUpdate() {
+fn on_update() {
     import "gameplay/characters/nene/ABotVisualizer" as viz_mod;
     viz_mod::pulse_viz(this.viz);
     let target = find_slot("otis-speaker");
@@ -120,19 +120,19 @@ fn onUpdate() {
     }
 }
 
-fn onBeatHit() {
+fn on_beat() {
     import "gameplay/characters/nene/ABotAtlasSprite" as abot_mod;
     import "gameplay/characters/nene/ABotVisualizer" as viz_mod;
     abot_mod::dance_abot();
     viz_mod::pulse_viz(this.viz);
 }
 
-fn onSongEvent(ev) {
+fn on_event(ev) {
     import "gameplay/characters/nene/ABotAtlasSprite" as abot_mod;
     this.abot = abot_mod::on_FocusCamera(this.abot, ev);
 }
 
-fn onNoteHit(ev) {
+fn on_hit(ev) {
     import "gameplay/characters/nene/ABotVisualizer" as viz_mod;
     viz_mod::pulse_viz(this.viz);
 }

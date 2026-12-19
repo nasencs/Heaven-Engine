@@ -48,6 +48,26 @@ fn main() {
         LaunchFlags::print_help();
         return;
     }
+    if let Some(target_path) = flags.dump_lua_defs {
+        let defs = crate::mods::scripting::backend::api::docs::generate_lua_definitions();
+        match target_path {
+            Some(path) => {
+                if let Some(parent) = path.parent()
+                    && !parent.as_os_str().is_empty()
+                    && let Err(err) = std::fs::create_dir_all(parent)
+                {
+                    eprintln!("failed to create directory {}: {err}", parent.display());
+                    std::process::exit(1);
+                }
+                if let Err(err) = std::fs::write(&path, defs) {
+                    eprintln!("failed to write {}: {err}", path.display());
+                    std::process::exit(1);
+                }
+            }
+            None => print!("{defs}"),
+        }
+        return;
+    }
     if flags.test_crash {
         crash_handler::trigger_test_crash();
     }
@@ -87,6 +107,7 @@ fn main() {
         play_hud_spawned: false,
         options: MenuGameplayOptions {
             downscroll: pref_snap.downscroll,
+            middlescroll: pref_snap.middlescroll,
             ghost_tap: pref_snap.ghost_tap,
             note_splashes: pref_snap.note_splashes,
             lazer_scoring: pref_snap.lazer_scoring,

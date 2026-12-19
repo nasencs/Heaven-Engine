@@ -9,7 +9,9 @@
 //! name in use replaces it. A kind `script:<id>` adds the effect script `effects/<id>.rhai` or
 //! `.lua` (see `mods::scripting::effects`); it runs on its own thread and delays its target by
 //! about 48 ms, which stems hide (they are read ahead) and the song clock accounts for on the
-//! `music` and `master` buses. Durations of `fx_tween` are in beats at the current BPM and follow the
+//! `music` and `master` buses. A kind `wasm:<id>` adds the WebAssembly effect
+//! `effects/<id>.wasm` (`core::audio::fx::wasm`): it runs on the audio thread without delay,
+//! within an instruction budget, and is disabled and reported if it exceeds it or traps. Durations of `fx_tween` are in beats at the current BPM and follow the
 //! song clock, so they pause with the song.
 //!
 //! `audio_bands`, `audio_level` and `audio_bars` read a bus's output or a stem's audio
@@ -87,6 +89,12 @@ pub enum AudioFxCommand {
         name: String,
         id: String,
     },
+    /// Adds the WebAssembly effect `effects/<id>.wasm`.
+    AddWasm {
+        target: AudioTarget,
+        name: String,
+        id: String,
+    },
     Remove {
         name: String,
     },
@@ -153,10 +161,18 @@ fn api_fx_add(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptVal
         let id = id.to_string();
         return push(ctx, AudioFxCommand::AddScript { target, name, id });
     }
+    if let Some(id) = raw_kind.trim().strip_prefix("wasm:") {
+        let id = id.trim();
+        if id.is_empty() {
+            return Err("empty effect module id in 'wasm:'".to_string());
+        }
+        let id = id.to_string();
+        return push(ctx, AudioFxCommand::AddWasm { target, name, id });
+    }
     let kind = EffectKind::parse(raw_kind).ok_or_else(|| {
         let known: Vec<&str> = EffectKind::ALL.iter().map(|k| k.name()).collect();
         format!(
-            "unknown effect kind '{raw_kind}'; known: {}, or script:<id>",
+            "unknown effect kind '{raw_kind}'; known: {}, script:<id> or wasm:<id>",
             known.join(", ")
         )
     })?;

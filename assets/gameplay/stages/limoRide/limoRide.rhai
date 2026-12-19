@@ -7,7 +7,7 @@ fn reset_fast_car() {
     prop_pos("fastCar", -12600.0, rand_int(350, 380) * 1.0);
 }
 
-fn onCreate() {
+fn on_create() {
     this.cars_enabled = true;
     this.fast_car_x = -12600.0;
     this.fast_car_vx = 0.0;
@@ -16,14 +16,14 @@ fn onCreate() {
     set_overlay_blend("limoSunset", "gameplay/stages/limoRide/limo-overlay.png");
 }
 
-fn onUpdate() {
+fn on_update() {
     if this.fast_car_vx > 0.0 {
         this.fast_car_x += this.fast_car_vx * dt();
         set_prop("fastCar", "x", this.fast_car_x);
     }
 }
 
-fn onBeatHit() {
+fn on_beat() {
     if !this.cars_enabled || !this.fast_car_can_drive {
         return;
     }
@@ -38,7 +38,7 @@ fn onBeatHit() {
     after(2.0, "reset_fast_car");
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.fast_car_x = -12600.0;
     this.fast_car_vx = 0.0;
     this.fast_car_can_drive = true;

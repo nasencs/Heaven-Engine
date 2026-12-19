@@ -136,7 +136,7 @@ impl PlayState {
     ) -> Vec<ScriptCommand> {
         let paused = matches!(
             self.phase,
-            PlayPhase::Loading | PlayPhase::Paused(_) | PlayPhase::GameOver | PlayPhase::Ended
+            PlayPhase::Loading | PlayPhase::Paused(_) | PlayPhase::Ended
         );
         let run_update = include_update && !self.critical_failure && host.has_frame_update_work();
         let cutscene_calls = std::mem::take(&mut self.cutscenes.pending_calls);
@@ -403,9 +403,38 @@ impl PlayState {
                 }
             }
             HookKind::OpponentNoteHit => {
-                let suppressed = ev.canceled || ev.get_bool("play_anim") == Some(false);
-                if suppressed {
-                    let dir_i = orig.get_i64("dir").unwrap_or(-1);
+                let dir_i = orig.get_i64("dir").unwrap_or(-1);
+                let note_id = orig.get_i64("id").unwrap_or(0).max(0) as usize;
+                let note_idx = orig.get_i64("note_idx").unwrap_or(-1);
+                if ev.canceled {
+                    if note_idx >= 0
+                        && let Some(n) = self.opponent_strumline.notes.get_mut(note_idx as usize)
+                        && n.data.id == note_id
+                    {
+                        n.has_been_hit = false;
+                        n.killed = false;
+                        n.desaturated = false;
+                        n.alpha = 1.0;
+                        n.hold_hit = false;
+                        n.hold_killed = false;
+                        n.hold_remaining_ms = n.data.sustain_length_ms;
+                    }
+                    if orig.get_bool("started_hold").unwrap_or(false)
+                        && dir_i >= 0
+                        && let Some(slot) =
+                            self.opponent_strumline.active_holds.get_mut(dir_i as usize)
+                        && slot.is_some_and(|h| h.note_id == note_id)
+                    {
+                        *slot = None;
+                    }
+                    if let Some(vb) = orig.get_f64("vocals_before") {
+                        self.opponent_vocals_volume = vb;
+                    }
+                    pop_matching_char_event(
+                        &mut self.opponent_strumline,
+                        |sig| matches!(sig, CharNoteSignal::Hit { direction, .. } if direction.index() as i64 == dir_i),
+                    );
+                } else if ev.get_bool("play_anim") == Some(false) {
                     pop_matching_char_event(
                         &mut self.opponent_strumline,
                         |sig| matches!(sig, CharNoteSignal::Hit { direction, .. } if direction.index() as i64 == dir_i),
@@ -604,8 +633,23 @@ impl PlayState {
                 if ev.canceled {
                     self.health = (self.health - orig_hd).clamp(HEALTH_MIN, HEALTH_MAX);
                     self.song_score -= orig_sd;
+                    if self.lazer_scoring {
+                        if let Some(cb) = orig.get_i64("combo_before") {
+                            self.tallies.combo = cb.max(0) as u32;
+                        }
+                        if let Some(cbb) = orig.get_i64("combo_breaks_before") {
+                            self.tallies.combo_breaks = cbb.max(0) as u32;
+                        }
+                        if self
+                            .pending_popups
+                            .last()
+                            .is_some_and(|p| p.judgement.is_none() && p.combo == Some(0))
+                        {
+                            self.pending_popups.pop();
+                        }
+                    }
                     self.pending_miss_sfx = false;
-                    self.player_vocals_volume = 1.0;
+                    self.player_vocals_volume = orig.get_f64("vocals_before").unwrap_or(1.0);
                     pop_matching_char_event(
                         &mut self.player_strumline,
                         |sig| matches!(sig, CharNoteSignal::GhostMiss { direction } if direction.index() == dir_idx),

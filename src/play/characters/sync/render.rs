@@ -103,13 +103,33 @@ pub(super) fn sync_actor_visuals(
             source_idx,
             clip,
             stage_matrix,
-            ..
+            atlas,
+            indices,
+            anim_data,
         }) => {
             hide_entities(&[actor.sheet_entity], parts);
-            let base_pieces = clip
-                .frames
-                .get(actor.controller.frame_cursor)
-                .map(Vec::as_slice)
+            let override_pieces = if !actor.symbol_frame_overrides.is_empty()
+                && let (Some(atlas), Some(indices), Some(anim_data)) =
+                    (atlas.as_ref(), indices.as_ref(), anim_data.as_ref())
+            {
+                actor.symbol_overrides_dirty = false;
+                crate::core::render::animations::atlas_composite::evaluate_frame_with_overrides(
+                    atlas,
+                    indices,
+                    anim_data,
+                    actor.controller.frame_cursor,
+                    &actor.symbol_frame_overrides,
+                )
+            } else {
+                None
+            };
+            let base_pieces = override_pieces
+                .as_deref()
+                .or_else(|| {
+                    clip.frames
+                        .get(actor.controller.frame_cursor)
+                        .map(Vec::as_slice)
+                })
                 .unwrap_or(&[]);
             let merged_pieces;
             let pieces: &[CompositePiece] = if !actor.attachments.is_empty()

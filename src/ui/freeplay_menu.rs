@@ -19,6 +19,7 @@ use super::genesis_style::{
     flx, lerp_factor, lerp_rgb, load_menu_image, png_size, rect_tl, vcr_font, vcr_text, week_rgb,
 };
 use super::main_menu::{FREEPLAY_CONFIRM_S, MainMenuState, MainMenuSubScreen};
+use super::menu_scripts::MenuScriptLook;
 use super::menu_shared::{ActiveScene, AppScene};
 
 const MENU_DESAT_PATH: &str = "ui/main-menu/menu-desat.png";
@@ -32,6 +33,7 @@ const LETTER_HEIGHT: f32 = 70.0;
 const ROW_X: f32 = 100.0;
 const ROW_SPACING: f32 = LETTER_HEIGHT * ROW_SCALE + 50.0;
 const UNSELECTED_ALPHA: f32 = 0.6;
+const LOCKED_ALPHA: f32 = 0.45;
 const FLICKER_STEP_S: f32 = 0.09;
 
 const BOX_W: f32 = 260.0;
@@ -45,6 +47,7 @@ struct FreeplayView {
     row_y: Vec<f32>,
     color: [f32; 3],
     last_diff: String,
+    last_look_gen: u64,
 }
 
 #[derive(Component)]
@@ -106,11 +109,13 @@ pub(crate) fn flicker_alpha(elapsed_s: f32) -> f32 {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // One Bevy system reading its inputs; no shared state to group.
 fn draw_freeplay_system(
     time: Res<Time>,
     mut commands: Commands,
     app_scene: Res<AppScene>,
     menu: Res<MainMenuState>,
+    look: Option<Res<MenuScriptLook>>,
     mut view: ResMut<FreeplayView>,
     mut assets: FreeplayAssets,
     mut q: FreeplayQueries,
@@ -127,8 +132,15 @@ fn draw_freeplay_system(
         }
         return;
     }
-    if !view.open {
-        spawn_screen(&mut commands, &menu, &mut view, &mut assets);
+    let look_ref = look.as_deref();
+    let look_gen = look_ref.map_or(0, |l| l.generation);
+    if !view.open || view.last_look_gen != look_gen {
+        if view.open {
+            for e in &q.entities {
+                commands.entity(e).despawn();
+            }
+        }
+        spawn_screen(&mut commands, &menu, look_ref, &mut view, &mut assets);
         return;
     }
 
@@ -142,7 +154,10 @@ fn draw_freeplay_system(
         sprite.color = Color::srgb(view.color[0], view.color[1], view.color[2]);
     }
 
-    let visible = menu.freeplay_visible();
+    let visible = match look_ref {
+        Some(l) => menu.freeplay_visible_sorted(l),
+        None => menu.freeplay_visible(),
+    };
     let selected_pos = visible
         .iter()
         .position(|&i| i == menu.song_idx)
@@ -161,7 +176,13 @@ fn draw_freeplay_system(
         };
         *y += (target_y - *y) * t;
         tf.translation = flx(ROW_X, *y, Z_ROWS);
-        let alpha = if row.0 != menu.song_idx {
+        let locked = menu
+            .songs
+            .get(row.0)
+            .is_some_and(|s| look_ref.is_some_and(|l| l.is_freeplay_locked(&s.id)));
+        let alpha = if locked {
+            LOCKED_ALPHA
+        } else if row.0 != menu.song_idx {
             UNSELECTED_ALPHA
         } else if menu.confirming() {
             flicker_alpha(flicker_elapsed)
@@ -185,10 +206,12 @@ fn draw_freeplay_system(
 fn spawn_screen(
     commands: &mut Commands,
     menu: &MainMenuState,
+    look: Option<&MenuScriptLook>,
     view: &mut FreeplayView,
     assets: &mut FreeplayAssets,
 ) {
     view.open = true;
+    view.last_look_gen = look.map_or(0, |l| l.generation);
     let mods = &*assets.mods;
     let asset_server = &*assets.asset_server;
 
@@ -218,7 +241,10 @@ fn spawn_screen(
     ));
 
     // Song rows, placed at their final positions on the first frame.
-    let visible = menu.freeplay_visible();
+    let visible = match look {
+        Some(l) => menu.freeplay_visible_sorted(l),
+        None => menu.freeplay_visible(),
+    };
     let selected_pos = visible
         .iter()
         .position(|&i| i == menu.song_idx)
@@ -234,16 +260,23 @@ fn spawn_screen(
             let pos = visible.iter().position(|&v| v == i);
             let y = pos.map_or(-2000.0, |p| row_target_y(p as f32 - selected_pos));
             view.row_y[i] = y;
-            let alpha = if i == menu.song_idx {
+            let locked = look.is_some_and(|l| l.is_freeplay_locked(&song.id));
+            let alpha = if locked {
+                LOCKED_ALPHA
+            } else if i == menu.song_idx {
                 1.0
             } else {
                 UNSELECTED_ALPHA
             };
+            let mut label = song.name.to_uppercase();
+            if locked {
+                label.push_str(" [LOCKED]");
+            }
             let ent = spawn_alphabet_text(
                 commands,
                 AtlasFont::Bold,
                 font,
-                &song.name.to_uppercase(),
+                &label,
                 flx(ROW_X, y, Z_ROWS),
                 ROW_SCALE,
                 alpha,
@@ -309,7 +342,9 @@ impl Plugin for FreeplayMenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<FreeplayView>().add_systems(
             Update,
-            draw_freeplay_system.after(super::main_menu::tick_main_menu_system),
+            draw_freeplay_system
+                .after(super::main_menu::tick_main_menu_system)
+                .after(super::menu_scripts::tick_menu_scripts_system),
         );
     }
 }

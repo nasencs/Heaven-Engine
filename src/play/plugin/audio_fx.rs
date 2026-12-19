@@ -14,7 +14,7 @@ use crate::core::audio::backend::{AudioOutput, AudioRoute, AudioSink};
 use crate::core::audio::fx::param::ParamSet;
 use crate::core::audio::fx::{BusId, FxChain, FxError, MixBuses, ScriptEffect, ScriptFxStatus};
 use crate::mods::ModRegistry;
-use crate::scripting::effects::load_effect_script;
+use crate::scripting::effects::{load_effect_script, load_effect_wasm};
 use crate::scripting::{AudioFxCommand, AudioTarget, ScriptHost};
 use crate::utils::easing::EaseKind;
 
@@ -266,6 +266,39 @@ impl ScriptAudioFx {
                     RunningEffectScript {
                         file: loaded.file,
                         status,
+                        late_reported: 0,
+                    },
+                );
+            }
+            AudioFxCommand::AddWasm { target, name, id } => {
+                let wasm_err = |message: String| FxError::Script {
+                    id: format!("wasm:{id}"),
+                    message,
+                };
+                let mods = env
+                    .mods
+                    .ok_or_else(|| wasm_err("no mod files available".to_string()))?;
+                if let Some(old) = self.effects.get(name).cloned()
+                    && &old != target
+                    && let Ok((chain, _)) = self.resolve(&old, env)
+                {
+                    chain.remove(name);
+                }
+                let (chain, rate) = self.resolve(target, env)?;
+                let loaded = load_effect_wasm(mods, id, rate).map_err(wasm_err)?;
+                chain.insert_effect(
+                    name,
+                    Cow::Owned(format!("wasm:{id}")),
+                    Box::new(loaded.effect),
+                    loaded.params,
+                )?;
+                self.effects.insert(name.clone(), target.clone());
+                // Reported like effect scripts (a failure disables it; it is never late).
+                self.scripts.insert(
+                    name.clone(),
+                    RunningEffectScript {
+                        file: loaded.file,
+                        status: loaded.status,
                         late_reported: 0,
                     },
                 );

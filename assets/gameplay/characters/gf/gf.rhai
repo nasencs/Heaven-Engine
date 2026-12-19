@@ -7,11 +7,11 @@ fn get_target() {
     ""
 }
 
-fn onCreate() {
+fn on_create() {
     this.was_hair_playing = false;
 }
 
-fn onUpdate() {
+fn on_update() {
     let target = get_target();
     if target == "" { return; }
     let cur = char_anim(target);

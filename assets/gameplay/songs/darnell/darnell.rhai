@@ -9,19 +9,19 @@ fn cleanup_darnell_cutscene() {
     stop_snd("darnell_cutscene_mus");
 }
 
-fn onCreate() {
+fn on_create() {
     this.has_played_video = false;
     this.has_played_in_game = false;
     cleanup_darnell_cutscene();
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.has_played_video = true;
     this.has_played_in_game = true;
     cleanup_darnell_cutscene();
 }
 
-fn onCountdownStart(ev) {
+fn on_countdown_start(ev) {
     if !story_mode() { return; }
     if !this.has_played_video {
         this.has_played_video = true;
@@ -61,7 +61,7 @@ fn darnell_intro_cutscene() {
             #{ name: "up", prefix: "can kicked up0", fps: 24.0, looped: false }
         ]
     );
-    prop_vis("darnell_cutscene_can", false);
+    prop_visible("darnell_cutscene_can", false);
 
     spawn_atlas(
         "darnell_new_can",
@@ -71,7 +71,7 @@ fn darnell_intro_cutscene() {
         pile_z + 1.0,
         [#{ name: "shot", prefix: "can shot", fps: 24.0, looped: false }]
     );
-    prop_vis("darnell_new_can", false);
+    prop_visible("darnell_new_can", false);
 
     play_anim("bf", "intro1");
 
@@ -136,7 +136,7 @@ fn darnell_step_kick_up() {
     play_anim("dad", "kickCan");
     sfx("gameplay/songs/2hot/sounds/kick-can-up.ogg", 1.0);
     if prop_exists("darnell_cutscene_can") {
-        prop_vis("darnell_cutscene_can", true);
+        prop_visible("darnell_cutscene_can", true);
         play_anim("darnell_cutscene_can", "up");
     }
 }
@@ -156,11 +156,11 @@ fn darnell_step_shoot() {
     sfx("gameplay/characters/pico-playable/sounds/shot-" + shot_idx + ".ogg", 1.0);
     pan_cam(darnell_pos[0] + 100.0, darnell_pos[1], 1.0, "quadInOut");
     if prop_exists("darnell_new_can") {
-        prop_vis("darnell_new_can", true);
+        prop_visible("darnell_new_can", true);
         play_anim("darnell_new_can", "shot");
     }
     if prop_exists("darnell_cutscene_can") {
-        prop_vis("darnell_cutscene_can", false);
+        prop_visible("darnell_cutscene_can", false);
     }
 }
 

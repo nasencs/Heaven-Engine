@@ -93,10 +93,9 @@ Accepted aliases in `mod.toml` / `mod.json`: `discord_app_id`, `discordAppId`,
 Both gameplay scripts and global menu scripts can override or restore Rich Presence at any time:
 
 - `set_discord_presence(details[, state[, large_image[, large_text[, small_image[, small_text]]]]])`
-  (alias: `discord_rpc(...)`)
   - Overrides the automatic presence with custom text and optional Developer Portal asset keys.
   - Omitting `large_image` / `large_text` keeps the default (`heaven_icon` / `Heaven Engine`).
-- `clear_discord_presence()` (alias: `reset_discord_presence()`)
+- `clear_discord_presence()`
   - Clears the script override and restores automatic engine presence.
 
 Overrides set by a PlayState script are cleared automatically when leaving PlayState; overrides
@@ -105,11 +104,11 @@ set by a menu script are cleared automatically when entering PlayState.
 #### Rhai example
 
 ```rhai
-fn onCreate() {
+fn on_create() {
     set_discord_presence("Vs. Boss — Phase 2", "Hard Mode", "boss_icon", "My Cool Mod");
 }
 
-fn onSongEnd() {
+fn on_song_end() {
     clear_discord_presence();
 }
 ```
@@ -117,11 +116,11 @@ fn onSongEnd() {
 #### Lua example
 
 ```lua
-function onCreate()
+function on_create()
     set_discord_presence("Vs. Boss — Phase 2", "Hard Mode", "boss_icon", "My Cool Mod")
 end
 
-function onSongEnd()
+function on_song_end()
     clear_discord_presence()
 end
 ```

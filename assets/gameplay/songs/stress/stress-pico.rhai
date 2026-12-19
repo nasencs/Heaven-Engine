@@ -15,20 +15,20 @@ fn cleanup_stress_pico_end() {
     }
 }
 
-fn onCreate() {
+fn on_create() {
     this.has_played_cutscene = false;
     this.has_played_end_cutscene = false;
     cleanup_stress_pico_end();
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.has_played_cutscene = true;
     this.has_played_end_cutscene = false;
     cleanup_stress_pico_end();
     reset_stress_pico_actors();
 }
 
-fn onCountdownStart(ev) {
+fn on_countdown_start(ev) {
     if !this.has_played_cutscene {
         this.has_played_cutscene = true;
         ev.cancel();
@@ -36,7 +36,7 @@ fn onCountdownStart(ev) {
     }
 }
 
-fn onSongEnd(ev) {
+fn on_song_end(ev) {
     if !this.has_played_end_cutscene {
         this.has_played_end_cutscene = true;
         ev.cancel();

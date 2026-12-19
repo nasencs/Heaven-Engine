@@ -52,7 +52,6 @@ coverage. Current ignored tests:
 | `chart_scale::chart_scale_troll_200k` | slow benchmark: 200k-note synthetic chart |
 | `chart_scale::chart_scale_meme_1m` | slow benchmark: 1M-note synthetic chart (~150 MiB) |
 | `cutscene_video::extracts_embedded_mkv_subtitles_for_week7_cutscenes` | working `ffmpeg` |
-| `scripting_host::spaghetti_lua_external_mod_executes_without_errors` | `mods/spaghetti-lua` |
 
 ## Adding a test
 

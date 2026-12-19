@@ -60,7 +60,7 @@ fn snapshot_at(song_ms: f64, beat_ms: f64) -> ScriptStateSnapshot {
 #[test]
 fn both_backends_queue_the_same_audio_fx_commands() {
     let rhai = r#"
-fn create() {
+fn on_create() {
     fx_add("stem:opponent", "radio_hp", "hpf");
     fx_set("radio_hp", "cutoff_hz", 400);
     fx_tween("radio_hp", "cutoff_hz", 1200, 2, "quadOut");
@@ -75,7 +75,7 @@ fn create() {
 }
 "#;
     let lua = r#"
-function create()
+function on_create()
     fx_add("stem:opponent", "radio_hp", "hpf")
     fx_set("radio_hp", "cutoff_hz", 400)
     fx_tween("radio_hp", "cutoff_hz", 1200, 2, "quadOut")
@@ -169,8 +169,8 @@ fn bad_kinds_targets_and_eases_are_script_errors() {
         ("bus_create(\"a:b\")", "invalid bus name"),
     ];
     for (call, want) in cases {
-        let rhai = format!("fn create() {{ {call}; }}");
-        let lua = format!("function create() {call} end");
+        let rhai = format!("fn on_create() {{ {call}; }}");
+        let lua = format!("function on_create() {call} end");
         for (ext, code) in [("rhai", rhai.as_str()), ("lua", lua.as_str())] {
             let (cmds, errors) = run(ext, code, snapshot_at(0.0, 500.0));
             assert!(cmds.is_empty(), "{ext} {call}: no command queued");
@@ -355,11 +355,11 @@ fn audio_bands_read_silence_without_audio_and_check_their_arguments() {
     for (ext, code) in [
         (
             "rhai",
-            "fn create() { let b = audio_bands(\"music\", 7); if b.len() != 7 || b[0] != 0.0 || audio_level(\"music\") != 0.0 { throw \"bad\"; } audio_bands(\"music\", 4, 50.0, 8000.0); }",
+            "fn on_create() { let b = audio_bands(\"music\", 7); if b.len() != 7 || b[0] != 0.0 || audio_level(\"music\") != 0.0 { throw \"bad\"; } audio_bands(\"music\", 4, 50.0, 8000.0); }",
         ),
         (
             "lua",
-            "function create() local b = audio_bands(\"music\", 7); if #b ~= 7 or b[1] ~= 0 or audio_level(\"music\") ~= 0 then error(\"bad\") end audio_bands(\"music\", 4, 50, 8000) end",
+            "function on_create() local b = audio_bands(\"music\", 7); if #b ~= 7 or b[1] ~= 0 or audio_level(\"music\") ~= 0 then error(\"bad\") end audio_bands(\"music\", 4, 50, 8000) end",
         ),
     ] {
         let (_, errors) = run(ext, code, snapshot_at(0.0, 500.0));
@@ -374,8 +374,8 @@ fn audio_bands_read_silence_without_audio_and_check_their_arguments() {
         ),
         ("audio_level(\"\")", "empty audio target"),
     ] {
-        let rhai = format!("fn create() {{ {call}; }}");
-        let lua = format!("function create() {call} end");
+        let rhai = format!("fn on_create() {{ {call}; }}");
+        let lua = format!("function on_create() {call} end");
         for (ext, code) in [("rhai", rhai.as_str()), ("lua", lua.as_str())] {
             let (_, errors) = run(ext, code, snapshot_at(0.0, 500.0));
             assert!(
@@ -391,11 +391,11 @@ fn audio_bars_read_silence_without_audio_and_check_their_arguments() {
     for (ext, code) in [
         (
             "rhai",
-            "fn create() { let b = audio_bars(\"stem:inst\", 7); if b.len() != 7 || b[6] != 0.0 { throw \"bad\"; } audio_bars(\"music\", 3, 30.0, 0.0); audio_level(\"stem:player\"); }",
+            "fn on_create() { let b = audio_bars(\"stem:inst\", 7); if b.len() != 7 || b[6] != 0.0 { throw \"bad\"; } audio_bars(\"music\", 3, 30.0, 0.0); audio_level(\"stem:player\"); }",
         ),
         (
             "lua",
-            "function create() local b = audio_bars(\"stem:inst\", 7); if #b ~= 7 or b[7] ~= 0 then error(\"bad\") end audio_bars(\"music\", 3, 30, 0) audio_level(\"stem:player\") end",
+            "function on_create() local b = audio_bars(\"stem:inst\", 7); if #b ~= 7 or b[7] ~= 0 then error(\"bad\") end audio_bars(\"music\", 3, 30, 0) audio_level(\"stem:player\") end",
         ),
     ] {
         let (_, errors) = run(ext, code, snapshot_at(0.0, 500.0));
@@ -407,8 +407,8 @@ fn audio_bars_read_silence_without_audio_and_check_their_arguments() {
         ("audio_bars(\"snd:boom\", 7)", "cannot be analysed"),
         ("audio_bands(\"stem:drums\", 7)", "unknown stem 'drums'"),
     ] {
-        let rhai = format!("fn create() {{ {call}; }}");
-        let lua = format!("function create() {call} end");
+        let rhai = format!("fn on_create() {{ {call}; }}");
+        let lua = format!("function on_create() {call} end");
         for (ext, code) in [("rhai", rhai.as_str()), ("lua", lua.as_str())] {
             let (_, errors) = run(ext, code, snapshot_at(0.0, 500.0));
             assert!(
@@ -424,11 +424,11 @@ fn fx_add_takes_effect_scripts_in_both_backends() {
     for (ext, code) in [
         (
             "rhai",
-            "fn create() { fx_add(\"stem:inst\", \"wobble\", \"script: tremolo \"); }",
+            "fn on_create() { fx_add(\"stem:inst\", \"wobble\", \"script: tremolo \"); }",
         ),
         (
             "lua",
-            "function create() fx_add(\"stem:inst\", \"wobble\", \"script: tremolo \") end",
+            "function on_create() fx_add(\"stem:inst\", \"wobble\", \"script: tremolo \") end",
         ),
     ] {
         let (cmds, errors) = run(ext, code, ScriptStateSnapshot::default());
@@ -442,10 +442,26 @@ fn fx_add_takes_effect_scripts_in_both_backends() {
             }],
             "{ext}"
         );
-        let bad = if ext == "rhai" {
-            "fn create() { fx_add(\"music\", \"x\", \"script:\"); }"
+        let wasm = if ext == "rhai" {
+            "fn on_create() { fx_add(\"music\", \"crunch\", \"wasm: bitcrush \"); }"
         } else {
-            "function create() fx_add(\"music\", \"x\", \"script:\") end"
+            "function on_create() fx_add(\"music\", \"crunch\", \"wasm: bitcrush \") end"
+        };
+        let (cmds, errors) = run(ext, wasm, ScriptStateSnapshot::default());
+        assert!(errors.is_empty(), "{ext}: {errors:?}");
+        assert_eq!(
+            cmds,
+            vec![AudioFxCommand::AddWasm {
+                target: AudioTarget::Bus("music".into()),
+                name: "crunch".into(),
+                id: "bitcrush".into(),
+            }],
+            "{ext}"
+        );
+        let bad = if ext == "rhai" {
+            "fn on_create() { fx_add(\"music\", \"x\", \"script:\"); }"
+        } else {
+            "function on_create() fx_add(\"music\", \"x\", \"script:\") end"
         };
         let (cmds, errors) = run(ext, bad, ScriptStateSnapshot::default());
         assert!(cmds.is_empty(), "{ext}");

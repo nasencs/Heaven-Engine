@@ -535,6 +535,18 @@ const SETTINGS: &[SettingDef] = &[
         set: |p, v| set_bool(v, "downscroll", &mut p.downscroll),
     },
     SettingDef {
+        key: "middlescroll",
+        aliases: &[],
+        category: SettingCategory::Gameplay,
+        label: "Middlescroll",
+        description: "Your strumline in the middle; the opponent's small and faded on the left.",
+        kind: ON_OFF,
+        apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
+        get: |p| json!(p.middlescroll),
+        set: |p, v| set_bool(v, "middlescroll", &mut p.middlescroll),
+    },
+    SettingDef {
         key: "ghostTap",
         aliases: &["ghosttapping"],
         category: SettingCategory::Gameplay,

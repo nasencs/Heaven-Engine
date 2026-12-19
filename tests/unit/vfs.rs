@@ -50,10 +50,14 @@ fn enforces_manifest_scripting_language_and_blocks_cross_scripting() {
     .unwrap();
     fs::write(
         mixed_lua.join("scripts/main.lua"),
-        "function onCreate() end\n",
+        "function on_create() end\n",
     )
     .unwrap();
-    fs::write(mixed_lua.join("scripts/illegal.rhai"), "fn onCreate() {}\n").unwrap();
+    fs::write(
+        mixed_lua.join("scripts/illegal.rhai"),
+        "fn on_create() {}\n",
+    )
+    .unwrap();
 
     // Mod 2: declares rhai -> .rhai allowed
     let pure_rhai = mods.join("pure_rhai");
@@ -63,7 +67,7 @@ fn enforces_manifest_scripting_language_and_blocks_cross_scripting() {
         "id = \"pure-rhai\"\nscripting = \"rhai\"\n",
     )
     .unwrap();
-    fs::write(pure_rhai.join("scripts/main.rhai"), "fn onCreate() {}\n").unwrap();
+    fs::write(pure_rhai.join("scripts/main.rhai"), "fn on_create() {}\n").unwrap();
 
     // Mod 3: omits scripting declaration but contains scripts -> scripts rejected with warning
     let undeclared = mods.join("undeclared");
@@ -71,7 +75,7 @@ fn enforces_manifest_scripting_language_and_blocks_cross_scripting() {
     fs::write(undeclared.join("mod.toml"), "id = \"undeclared\"\n").unwrap();
     fs::write(
         undeclared.join("scripts/oops.lua"),
-        "function onCreate() end\n",
+        "function on_create() end\n",
     )
     .unwrap();
 

@@ -375,6 +375,37 @@ pub(super) fn handle_prop_cmd(
                 });
             }
         }
+        ScriptCommand::SetPropClip { id, rect } => {
+            let mut matched_prop = false;
+            let bevy_rect =
+                rect.map(|[x, y, w, h]| Rect::new(x, y, x + w.max(0.0), y + h.max(0.0)));
+            for (_, mut vis, mut sprite, _, _, _) in props.iter_mut() {
+                if vis.name == *id {
+                    sprite.rect = bevy_rect;
+                    if let Some([_, _, w, h]) = *rect {
+                        sprite.custom_size = None;
+                        vis.raw_size = [w.max(0.0), h.max(0.0)];
+                    } else {
+                        sprite.custom_size = None;
+                        vis.raw_size = [0.0, 0.0];
+                    }
+                    matched_prop = true;
+                }
+            }
+            if !matched_prop {
+                let r = *rect;
+                patch_pending_prop(commands, pending_spawned, id, move |vis, sprite| {
+                    sprite.rect =
+                        r.map(|[x, y, w, h]| Rect::new(x, y, x + w.max(0.0), y + h.max(0.0)));
+                    sprite.custom_size = None;
+                    if let Some([_, _, w, h]) = r {
+                        vis.raw_size = [w.max(0.0), h.max(0.0)];
+                    } else {
+                        vis.raw_size = [0.0, 0.0];
+                    }
+                });
+            }
+        }
         ScriptCommand::SetPropVelocity { id, vx, vy, ax, ay } => {
             let mut matched_prop = false;
             for (_, mut vis, _, _, _, _) in props.iter_mut() {

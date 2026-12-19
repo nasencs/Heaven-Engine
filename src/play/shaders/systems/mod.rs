@@ -109,6 +109,19 @@ pub enum ShaderScriptCommand {
     ClearShader {
         target: String,
     },
+    SetCamShader {
+        camera: String,
+        path: String,
+        glsl: Option<std::sync::Arc<crate::play::shaders::glsl::ConvertedShader>>,
+    },
+    SetCamShaderVal {
+        camera: String,
+        key: String,
+        values: [f32; 4],
+    },
+    ClearCamShader {
+        camera: String,
+    },
 }
 
 #[derive(Resource, Default, Debug)]

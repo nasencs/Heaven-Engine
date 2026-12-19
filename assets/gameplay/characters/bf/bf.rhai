@@ -18,18 +18,18 @@ fn pick_tankman_death_quote() {
     "gameplay/characters/bf-holding-gf/sounds/jeff-gameover-" + choice
 }
 
-fn onCreate() {
+fn on_create() {
     this.fakeout_active = false;
     this.fakeout_sound_played = false;
     this.slot = find_slot("bf");
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.fakeout_active = false;
     this.fakeout_sound_played = false;
 }
 
-fn onUpdate() {
+fn on_update() {
     let target = if this.slot == "" { find_slot("bf") } else { this.slot };
     if target == "" { return; }
     let cur = char_anim(target);
@@ -46,8 +46,8 @@ fn onUpdate() {
     }
 }
 
-fn onGameOver() {
+fn on_game_over() {
     if char_id("dad") == "tankman" {
-        global_set("death_quote_sfx", pick_tankman_death_quote());
+        set_gameover_quote(pick_tankman_death_quote());
     }
 }

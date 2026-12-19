@@ -79,19 +79,27 @@ pub struct Step {
     pub wait: StepWait,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum TriggerAt {
     Start,
     End,
     Beat(f64),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Trigger {
     /// Song id, compared without case.
     pub song: String,
     pub at: TriggerAt,
+    #[serde(default)]
     pub story_only: bool,
+    /// Optional difficulty ids (case-insensitive exact match against current difficulty id).
+    #[serde(default)]
+    pub difficulties: Vec<String>,
+    /// Optional variation ids (case-insensitive match against current variation;
+    /// `"default"` or `""` matches non-prefixed diffs / default variation).
+    #[serde(default)]
+    pub variations: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -296,6 +304,68 @@ fn parse_track(value: &Value) -> Result<Vec<Step>, String> {
         .collect()
 }
 
+fn obj_str_list(obj: &serde_json::Map<String, Value>, key: &str) -> Result<Vec<String>, String> {
+    match obj.get(key) {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| {
+                item.as_str()
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .ok_or_else(|| format!("'{key}' must contain strings"))
+            })
+            .collect(),
+        Some(_) => Err(format!("'{key}' must be a list of strings")),
+    }
+}
+
+/// Checks whether a cutscene trigger matches the current difficulty id and variation.
+///
+/// - Non-empty `difficulties` requires a case-insensitive exact match against `difficulty`.
+/// - Non-empty `variations` requires a case-insensitive match against `variation`
+///   (or, when `variation` is empty, a `<variation>-` prefix on `difficulty`).
+///   `"default"` or `""` matches non-prefixed difficulties / default variation.
+pub fn trigger_matches_difficulty_variation(
+    trigger: &Trigger,
+    difficulty: &str,
+    variation: &str,
+) -> bool {
+    let diff = difficulty.trim().to_ascii_lowercase();
+    let var = variation.trim().to_ascii_lowercase();
+
+    if !trigger.difficulties.is_empty()
+        && !trigger
+            .difficulties
+            .iter()
+            .any(|d| d.trim().eq_ignore_ascii_case(&diff))
+    {
+        return false;
+    }
+
+    if !trigger.variations.is_empty() {
+        let matched = trigger.variations.iter().any(|v| {
+            let vl = v.trim().to_ascii_lowercase();
+            if vl.is_empty() || vl == "default" {
+                if !var.is_empty() {
+                    var == "default"
+                } else {
+                    !diff.contains('-')
+                }
+            } else if !var.is_empty() {
+                var == vl
+            } else {
+                diff.strip_prefix(vl.as_str())
+                    .is_some_and(|rest| rest.starts_with('-'))
+            }
+        });
+        if !matched {
+            return false;
+        }
+    }
+
+    true
+}
+
 fn parse_trigger(value: &Value) -> Result<Trigger, String> {
     let obj = value
         .as_object()
@@ -316,6 +386,8 @@ fn parse_trigger(value: &Value) -> Result<Trigger, String> {
         song,
         at,
         story_only: obj_bool(obj, "story_only")?.unwrap_or(false),
+        difficulties: obj_str_list(obj, "difficulties")?,
+        variations: obj_str_list(obj, "variations")?,
     })
 }
 
@@ -568,6 +640,10 @@ pub struct CutsceneQueue {
     queued: VecDeque<(CutsceneSource, CutsceneOrigin)>,
     /// Song whose triggers are registered.
     registered_song: Option<String>,
+    /// Current difficulty id for trigger filtering.
+    registered_difficulty: String,
+    /// Current variation id for trigger filtering.
+    registered_variation: String,
     triggers: Vec<(Arc<Cutscene>, Trigger)>,
     fired: Vec<bool>,
     start_done: bool,
@@ -583,6 +659,17 @@ pub struct CutsceneQueue {
 impl CutsceneQueue {
     pub fn registered_song(&self) -> Option<&str> {
         self.registered_song.as_deref()
+    }
+
+    /// Updates the difficulty and variation context used when matching cutscene triggers.
+    /// Called every frame: copies only when the context changed.
+    pub fn set_context(&mut self, difficulty: &str, variation: &str) {
+        if self.registered_difficulty != difficulty {
+            self.registered_difficulty = difficulty.to_string();
+        }
+        if self.registered_variation != variation {
+            self.registered_variation = variation.to_string();
+        }
     }
 
     /// Registers the triggers of `cutscenes` that apply to `song_id` and forgets those of the
@@ -610,10 +697,15 @@ impl CutsceneQueue {
         &mut self,
         wanted: impl Fn(TriggerAt) -> bool,
         origin: CutsceneOrigin,
+        difficulty: &str,
+        variation: &str,
     ) -> bool {
         let mut any = false;
         for ((cutscene, trigger), fired) in self.triggers.iter().zip(self.fired.iter_mut()) {
-            if !*fired && wanted(trigger.at) {
+            if !*fired
+                && wanted(trigger.at)
+                && trigger_matches_difficulty_variation(trigger, difficulty, variation)
+            {
                 *fired = true;
                 self.queued
                     .push_back((CutsceneSource::Ready(Arc::clone(cutscene)), origin));
@@ -629,7 +721,14 @@ impl CutsceneQueue {
             return false;
         }
         self.start_done = true;
-        self.queue_triggered(|at| at == TriggerAt::Start, CutsceneOrigin::SongStart)
+        let diff = self.registered_difficulty.clone();
+        let var = self.registered_variation.clone();
+        self.queue_triggered(
+            |at| at == TriggerAt::Start,
+            CutsceneOrigin::SongStart,
+            &diff,
+            &var,
+        )
     }
 
     /// Queues the `end` cutscenes the first time the song finishes; true if any.
@@ -638,14 +737,25 @@ impl CutsceneQueue {
             return false;
         }
         self.end_done = true;
-        self.queue_triggered(|at| at == TriggerAt::End, CutsceneOrigin::SongEnd)
+        let diff = self.registered_difficulty.clone();
+        let var = self.registered_variation.clone();
+        self.queue_triggered(
+            |at| at == TriggerAt::End,
+            CutsceneOrigin::SongEnd,
+            &diff,
+            &var,
+        )
     }
 
     /// Queues the `beat` cutscenes the song has reached.
     pub fn trigger_beats(&mut self, beat: f64) {
+        let diff = self.registered_difficulty.clone();
+        let var = self.registered_variation.clone();
         self.queue_triggered(
             |at| matches!(at, TriggerAt::Beat(b) if b <= beat),
             CutsceneOrigin::Other,
+            &diff,
+            &var,
         );
     }
 

@@ -981,12 +981,8 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["paused"], &[0], api_paused),
         ScriptApiEntry::new(&["in_cutscene"], &[0], api_in_cutscene),
         ScriptApiEntry::new(&["set_cutscene"], &[1], api_set_cutscene),
-        ScriptApiEntry::new(
-            &["start_dialogue", "start_conversation"],
-            &[1],
-            api_start_dialogue,
-        ),
-        ScriptApiEntry::new(&["skip_dialogue", "end_dialogue"], &[0], api_skip_dialogue),
+        ScriptApiEntry::new(&["start_dialogue"], &[1], api_start_dialogue),
+        ScriptApiEntry::new(&["skip_dialogue"], &[0], api_skip_dialogue),
         ScriptApiEntry::new(&["in_dialogue"], &[0], api_in_dialogue),
         ScriptApiEntry::new(&["dialogue_speaker"], &[0], api_dialogue_speaker),
         ScriptApiEntry::new(&["dialogue_box"], &[0], api_dialogue_box),
@@ -999,58 +995,21 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["set_can_pause"], &[1], api_set_can_pause),
         ScriptApiEntry::new(&["lock_keys"], &[1], api_lock_keys),
         ScriptApiEntry::new(&["scroll"], &[0, 1], api_scroll),
-        ScriptApiEntry::new(&["set_scroll", "set_scroll_speed"], &[1, 2], api_set_scroll),
-        ScriptApiEntry::new(
-            &["tween_scroll", "tween_scroll_speed"],
-            &[3, 4],
-            api_tween_scroll,
-        ),
-        ScriptApiEntry::new(
-            &["scroll_vel", "scroll_velocity", "get_scroll_velocity"],
-            &[0, 1],
-            api_scroll_vel,
-        ),
-        ScriptApiEntry::new(
-            &["scroll_vel_at", "scroll_velocity_at"],
-            &[1, 2],
-            api_scroll_vel_at,
-        ),
-        ScriptApiEntry::new(
-            &["scroll_pos", "scroll_position"],
-            &[0, 1, 2],
-            api_scroll_pos,
-        ),
-        ScriptApiEntry::new(
-            &["set_scroll_vel", "set_scroll_velocity"],
-            &[1, 2],
-            api_set_scroll_vel,
-        ),
-        ScriptApiEntry::new(
-            &["add_scroll_vel", "add_scroll_velocity"],
-            &[2, 3, 4, 5, 6],
-            api_add_scroll_vel,
-        ),
-        ScriptApiEntry::new(
-            &["tween_scroll_vel", "tween_scroll_velocity"],
-            &[2, 3, 4],
-            api_tween_scroll_vel,
-        ),
+        ScriptApiEntry::new(&["set_scroll_speed"], &[1, 2], api_set_scroll),
+        ScriptApiEntry::new(&["tween_scroll_speed"], &[3, 4], api_tween_scroll),
+        ScriptApiEntry::new(&["scroll_vel"], &[0, 1], api_scroll_vel),
+        ScriptApiEntry::new(&["scroll_vel_at"], &[1, 2], api_scroll_vel_at),
+        ScriptApiEntry::new(&["scroll_pos"], &[0, 1, 2], api_scroll_pos),
+        ScriptApiEntry::new(&["set_scroll_vel"], &[1, 2], api_set_scroll_vel),
+        ScriptApiEntry::new(&["add_scroll_vel"], &[2, 3, 4, 5, 6], api_add_scroll_vel),
+        ScriptApiEntry::new(&["tween_scroll_vel"], &[2, 3, 4], api_tween_scroll_vel),
         ScriptApiEntry::new(
             &["set_scroll_velocities"],
             &[1, 2],
             api_set_scroll_velocities,
         ),
         ScriptApiEntry::new(&["scroll_teleport"], &[1, 2, 3], api_scroll_teleport),
-        ScriptApiEntry::new(
-            &[
-                "clear_scroll_vel",
-                "clear_scroll_velocities",
-                "reset_scroll_vel",
-                "reset_scroll_velocities",
-            ],
-            &[0, 1],
-            api_clear_scroll_vel,
-        ),
+        ScriptApiEntry::new(&["clear_scroll_vel"], &[0, 1], api_clear_scroll_vel),
         ScriptApiEntry::new(&["rate"], &[0], api_rate),
         ScriptApiEntry::new(&["set_rate"], &[1], api_set_rate),
         ScriptApiEntry::new(&["downscroll"], &[0], api_downscroll),
@@ -1075,9 +1034,9 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["add_note"], &[4], api_add_note),
         ScriptApiEntry::new(&["trigger_event"], &[2], api_trigger_event),
         ScriptApiEntry::new(&["sfx"], &[1, 2], api_sfx),
-        ScriptApiEntry::new(&["preload_snd", "preload_sfx"], &[1], api_preload_snd),
-        ScriptApiEntry::new(&["play_snd", "sound"], &[2, 3, 4, 5], api_play_snd),
-        ScriptApiEntry::new(&["stop_snd", "stop_sound"], &[1], api_stop_snd),
+        ScriptApiEntry::new(&["preload_snd"], &[1], api_preload_snd),
+        ScriptApiEntry::new(&["play_snd"], &[2, 3, 4, 5], api_play_snd),
+        ScriptApiEntry::new(&["stop_snd"], &[1], api_stop_snd),
         ScriptApiEntry::new(&["pause_snd"], &[1], api_pause_snd),
         ScriptApiEntry::new(&["resume_snd"], &[1], api_resume_snd),
         ScriptApiEntry::new(&["snd_vol"], &[2], api_snd_vol),
@@ -1096,5 +1055,137 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["campaign_score"], &[0], api_campaign_score),
         ScriptApiEntry::new(&["set_campaign_score"], &[1], api_set_campaign_score),
         ScriptApiEntry::new(&["load_song"], &[1, 2, 3], api_load_song),
+        ScriptApiEntry::new(
+            &["set_gameover_suffix"],
+            &[1, 2, 3],
+            api_set_gameover_suffix,
+        ),
+        ScriptApiEntry::new(&["set_gameover_quote"], &[1], api_set_gameover_quote),
+        ScriptApiEntry::new(&["set_gameover_char"], &[1], api_set_gameover_char),
+        ScriptApiEntry::new(&["set_gameover_bg"], &[1], api_set_gameover_bg),
+        ScriptApiEntry::new(&["set_gameover_music"], &[1, 2], api_set_gameover_music),
+        ScriptApiEntry::new(&["set_gameover_sound"], &[1], api_set_gameover_sound),
+        ScriptApiEntry::new(&["set_gameover_flash"], &[1, 2], api_set_gameover_flash),
+        ScriptApiEntry::new(&["set_gameover_can_exit"], &[1], api_set_gameover_can_exit),
+        ScriptApiEntry::new(&["swap_stage"], &[1], api_swap_stage),
     ]
+}
+
+fn api_set_gameover_suffix(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let music = arg_str(args, 0)?.trim().to_string();
+    let sfx = if args.len() >= 2 {
+        arg_str(args, 1)?.trim().to_string()
+    } else {
+        music.clone()
+    };
+    let anim = if args.len() >= 3 {
+        arg_str(args, 2)?.trim().to_string()
+    } else {
+        String::new()
+    };
+    ctx.commands
+        .push(ScriptCommand::SetGameOverSuffix { music, sfx, anim });
+    Ok(ScriptValue::Null)
+}
+
+/// An optional audio or character id argument: blank clears it.
+fn optional_arg(args: &[ScriptValue], idx: usize) -> Result<Option<String>, String> {
+    let raw = arg_str(args, idx)?.trim();
+    Ok((!raw.is_empty()).then(|| raw.to_string()))
+}
+
+fn api_set_gameover_quote(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands
+        .push(ScriptCommand::SetGameOverQuote(optional_arg(args, 0)?));
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_gameover_char(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands
+        .push(ScriptCommand::SetGameOverChar(optional_arg(args, 0)?));
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_gameover_bg(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let raw = arg_str(args, 0)?.trim();
+    let color = if raw.is_empty() {
+        [0.0, 0.0, 0.0, 1.0]
+    } else {
+        crate::scripting::api::parse_hex_rgba(raw)
+    };
+    ctx.commands.push(ScriptCommand::SetGameOverBg(color));
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_gameover_music(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let raw = arg_str(args, 0)?.trim();
+    let confirm = if args.len() >= 2 {
+        let c = arg_str(args, 1)?.trim();
+        (!c.is_empty()).then(|| c.to_string())
+    } else {
+        None
+    };
+    ctx.commands.push(ScriptCommand::SetGameOverMusic {
+        music: (!raw.is_empty()).then(|| raw.to_string()),
+        confirm,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_gameover_sound(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let raw = arg_str(args, 0)?.trim();
+    ctx.commands.push(ScriptCommand::SetGameOverSound(
+        (!raw.is_empty()).then(|| raw.to_string()),
+    ));
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_gameover_flash(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let raw = arg_str(args, 0)?.trim();
+    let color = (!raw.is_empty()).then(|| crate::scripting::api::parse_hex_rgba(raw));
+    let duration_s = if args.len() >= 2 {
+        arg_f32(args, 1)?.max(0.0)
+    } else {
+        0.25
+    };
+    ctx.commands
+        .push(ScriptCommand::SetGameOverFlash { color, duration_s });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_gameover_can_exit(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands
+        .push(ScriptCommand::SetGameOverCanExit(arg_bool(args, 0)?));
+    Ok(ScriptValue::Null)
+}
+
+fn api_swap_stage(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SwapStage {
+        stage_id: arg_str(args, 0)?.trim().to_string(),
+    });
+    Ok(ScriptValue::Null)
 }

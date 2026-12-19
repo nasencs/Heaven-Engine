@@ -40,6 +40,7 @@ explicitly. Unknown flags are ignored.
 | `--hot-reload` | | bool | on in debug, off in release | Enable the file watcher and live asset hot reload. |
 | `--no-hot-reload` | | | | Disable hot reload (including in debug builds). |
 | `--test-crash` | | | | Trigger a simulated crash to show the crash dialog (also in debug builds). |
+| `--dump-lua-defs[:<path>]` | | optional path | stdout | Emit Lua Language Server (`---@meta`) scripting API definitions (`docs/heaven_api.lua`) and exit. |
 | `--help` | `-h` | | | Print the flag list and exit. |
 
 ## Environment variables

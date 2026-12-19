@@ -90,7 +90,7 @@ fn transition_nene_state(nene_state, target) {
     next
 }
 
-fn onCreate() {
+fn on_create() {
     import "./ABotAtlasSprite" as abot_mod;
     import "./ABotVisualizer" as viz_mod;
     this.nene_state = "DEFAULT";
@@ -105,12 +105,12 @@ fn onCreate() {
     }
 }
 
-fn onSongStart() {
+fn on_song_start() {
     import "./ABotVisualizer" as viz_mod;
     this.viz = viz_mod::start_viz(this.viz);
 }
 
-fn onSongRetry() {
+fn on_retry() {
     import "./ABotVisualizer" as viz_mod;
     this.nene_state = "DEFAULT";
     this.blink_countdown = 3;
@@ -122,12 +122,12 @@ fn onSongRetry() {
     }
 }
 
-fn onSongEnd() {
+fn on_song_end() {
     import "./ABotVisualizer" as viz_mod;
     this.viz = viz_mod::reset_viz(this.viz);
 }
 
-fn onBeatHit() {
+fn on_beat() {
     import "./ABotAtlasSprite" as abot_mod;
     import "./ABotVisualizer" as viz_mod;
     if char_id("bf") == "pico-blazin" { return; }
@@ -160,7 +160,7 @@ fn onBeatHit() {
     }
 }
 
-fn onUpdate() {
+fn on_update() {
     if char_id("bf") == "pico-blazin" { return; }
     import "./ABotVisualizer" as viz_mod;
     viz_mod::pulse_viz(this.viz);
@@ -169,12 +169,12 @@ fn onUpdate() {
     this.nene_state = transition_nene_state(this.nene_state, target);
 }
 
-fn onSongEvent(ev) {
+fn on_event(ev) {
     import "./ABotAtlasSprite" as abot_mod;
     this.abot = abot_mod::on_FocusCamera(this.abot, ev);
 }
 
-fn onNoteHit(ev) {
+fn on_hit(ev) {
     import "./ABotAtlasSprite" as abot_mod;
     import "./ABotVisualizer" as viz_mod;
     viz_mod::pulse_viz(this.viz);

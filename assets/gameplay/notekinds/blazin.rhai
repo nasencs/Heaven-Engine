@@ -34,25 +34,25 @@ fn register_blazin_notekinds() {
     }
 }
 
-fn onCreate() {
+fn on_create() {
     register_blazin_notekinds();
 }
 
-fn onNoteHit(ev) {
+fn on_hit(ev) {
     let kind = ev.get("kind");
     if kind != () && kind.starts_with("weekend-1-") {
         ev.set("play_anim", false);
     }
 }
 
-fn onOpponentNoteHit(ev) {
+fn on_opp_hit(ev) {
     let kind = ev.get("kind");
     if kind != () && kind.starts_with("weekend-1-") {
         ev.set("play_anim", false);
     }
 }
 
-fn onNoteMiss(ev) {
+fn on_miss(ev) {
     let kind = ev.get("kind");
     if kind != () && kind.starts_with("weekend-1-") {
         ev.set("play_anim", false);

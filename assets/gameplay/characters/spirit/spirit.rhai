@@ -6,7 +6,7 @@ fn find_slot(id) {
     ""
 }
 
-fn onCreate() {
+fn on_create() {
     let slot = find_slot("spirit");
     if slot != "" {
         char_trail(slot, 4, 0.4, 0.3, 0.069, 190);

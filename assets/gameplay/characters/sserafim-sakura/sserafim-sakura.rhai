@@ -46,7 +46,7 @@ fn apply_idle_pose(target, offsets) {
     char_attach_pose(target, "lipsync", p.offset[0], p.offset[1], p.angle);
 }
 
-fn onCreate() {
+fn on_create() {
     register_notekind("sakura-joint", #{ description: "Sakura Joint Sing (Spaghetti)", suffix: "joint", scoreable: true });
     register_notekind("sakura-bf1", #{ description: "Sakura BF Pose 1 (Spaghetti)", suffix: "bf1", scoreable: true });
     register_notekind("sakura-bf2", #{ description: "Sakura BF Pose 2 (Spaghetti)", suffix: "bf2", scoreable: true });
@@ -64,7 +64,7 @@ fn onCreate() {
     apply_idle_pose(slot, this.offsets);
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.shader_cleared = false;
     this.should_sing = false;
     this.last_anim = "";
@@ -74,7 +74,7 @@ fn onSongRetry() {
     apply_idle_pose(slot, this.offsets);
 }
 
-fn onGameOver() {
+fn on_game_over() {
     if char_id("bf") == "sserafim-sakura" {
         char_visible("bf", true);
         icon_visible("dad", false);
@@ -83,7 +83,7 @@ fn onGameOver() {
     }
 }
 
-fn onSongEvent(ev) {
+fn on_event(ev) {
     let kind = ev.get("kind");
     let raw_val = ev.get("value");
     let event_name = kind;
@@ -110,7 +110,7 @@ fn onSongEvent(ev) {
     }
 }
 
-fn onNoteMiss(ev) {
+fn on_miss(ev) {
     if !this.should_sing {
         return;
     }
@@ -127,7 +127,7 @@ fn onNoteMiss(ev) {
     }
 }
 
-fn onUpdate() {
+fn on_update() {
     let target = find_slot();
     let cur = char_anim(target);
     if cur != this.last_anim {

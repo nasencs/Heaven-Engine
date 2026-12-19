@@ -3,6 +3,7 @@ pub mod characters;
 pub mod cutscene;
 pub mod editor_bridge;
 pub mod events;
+pub mod game_over;
 pub mod helpers;
 pub mod hot_reload;
 pub mod hud;

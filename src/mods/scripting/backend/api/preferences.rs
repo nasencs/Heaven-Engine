@@ -496,8 +496,8 @@ fn api_mod_pref_all(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Scr
 
 pub(super) fn api_entries() -> &'static [ScriptApiEntry] {
     const ENTRIES: &[ScriptApiEntry] = &[
-        ScriptApiEntry::new(&["pref", "pref_get"], &[1], api_pref_get),
-        ScriptApiEntry::new(&["pref_saved", "pref_get_saved"], &[1], api_pref_get_saved),
+        ScriptApiEntry::new(&["pref"], &[1], api_pref_get),
+        ScriptApiEntry::new(&["pref_saved"], &[1], api_pref_get_saved),
         ScriptApiEntry::new(&["pref_override"], &[2], api_pref_override),
         ScriptApiEntry::new(&["pref_set_saved"], &[2], api_pref_set_saved),
         ScriptApiEntry::new(&["pref_set"], &[2, 3], api_pref_set),
@@ -511,12 +511,8 @@ pub(super) fn api_entries() -> &'static [ScriptApiEntry] {
         ScriptApiEntry::new(&["mod_pref_number"], &[7], api_mod_pref_number),
         ScriptApiEntry::new(&["mod_pref_percentage"], &[4], api_mod_pref_percentage),
         ScriptApiEntry::new(&["mod_pref_enum"], &[5], api_mod_pref_enum),
-        ScriptApiEntry::new(&["mod_pref", "mod_pref_get"], &[1, 2], api_mod_pref_get),
-        ScriptApiEntry::new(
-            &["mod_pref_saved", "mod_pref_get_saved"],
-            &[1, 2],
-            api_mod_pref_get_saved,
-        ),
+        ScriptApiEntry::new(&["mod_pref"], &[1, 2], api_mod_pref_get),
+        ScriptApiEntry::new(&["mod_pref_saved"], &[1, 2], api_mod_pref_get_saved),
         ScriptApiEntry::new(&["mod_pref_set"], &[2, 3, 4], api_mod_pref_set),
         ScriptApiEntry::new(&["mod_pref_override"], &[2, 3], api_mod_pref_override),
         ScriptApiEntry::new(

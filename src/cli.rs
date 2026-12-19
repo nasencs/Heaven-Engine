@@ -28,6 +28,8 @@ pub struct LaunchFlags {
     /// `Some` when `--hot-reload` / `--no-hot-reload` was given; see [`Self::hot_reload_enabled`].
     pub hot_reload: Option<bool>,
     pub test_crash: bool,
+    /// `Some(None)` prints LuaLS definitions to stdout; `Some(Some(path))` writes them to `path`.
+    pub dump_lua_defs: Option<Option<PathBuf>>,
     pub show_help: bool,
 }
 
@@ -54,6 +56,7 @@ impl Default for LaunchFlags {
             editor_paused: false,
             hot_reload: None,
             test_crash: false,
+            dump_lua_defs: None,
             show_help: false,
         }
     }
@@ -202,6 +205,13 @@ impl LaunchFlags {
                 "--test-crash" => {
                     out.test_crash = true;
                 }
+                "--dump-lua-defs" => {
+                    let path = inline_val
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(PathBuf::from);
+                    out.dump_lua_defs = Some(path);
+                }
                 _ => {}
             }
         }
@@ -234,6 +244,7 @@ impl LaunchFlags {
              \x20                             (default: on in debug builds, off in release builds)\n\
              \x20 --no-hot-reload             Disable hot reload (also in debug builds)\n\
              \x20 --test-crash                Trigger a simulated fatal crash dialog (works in debug builds)\n\
+             \x20 --dump-lua-defs[:<path>]    Print or write LuaLS (`heaven_api.lua`) scripting definitions and exit\n\
              \x20 -h, --help                  Show this help message"
         );
     }

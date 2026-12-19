@@ -368,8 +368,10 @@ pub(super) fn tick_play_state(
         state.load_song_subtitles(loaded.cues);
     }
     let mut ecs_cmds: Vec<ScriptCommand> = std::mem::take(&mut scripts.pending_ecs.0);
-    let run_update = !is_paused && scripts.script_host.has_frame_update_work();
-    let step_dt = if is_paused { 0.0 } else { dt };
+    // Scripts keep running on the Game Over screen (death animations, quotes, effects).
+    let scripts_run = !is_paused || state.phase == PlayPhase::GameOver;
+    let run_update = scripts_run && scripts.script_host.has_frame_update_work();
+    let step_dt = if scripts_run { dt } else { 0.0 };
     if !hooks.is_empty() || run_update || !state.cutscenes.pending_calls.is_empty() {
         sync_script_entity_maps(&mut state, &scripts, &hud_texts, &audio_res.sinks);
         let frame_cmds = state.run_script_hooks(

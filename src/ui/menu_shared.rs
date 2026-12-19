@@ -46,6 +46,7 @@ use crate::play::hud::subtitles::{SubtitleConfig, SubtitleHighlightMode, Subtitl
 #[derive(Debug, Clone)]
 pub struct MenuGameplayOptions {
     pub downscroll: bool,
+    pub middlescroll: bool,
     pub ghost_tap: bool,
     pub note_splashes: bool,
     pub lazer_scoring: bool,
@@ -65,6 +66,7 @@ impl Default for MenuGameplayOptions {
     fn default() -> Self {
         Self {
             downscroll: false,
+            middlescroll: false,
             ghost_tap: true,
             note_splashes: true,
             lazer_scoring: false,

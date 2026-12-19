@@ -8,6 +8,79 @@ History before this file exists only in `git log`.
 ## [Unreleased]
 
 ### Added
+- WebAssembly audio effects: `fx_add(target, name, "wasm:<id>")` adds `effects/<id>.wasm`, run
+  by an interpreter inside the mixer callback (`core::audio::fx::wasm`), so unlike effect scripts
+  it adds no delay and needs no worker thread. The module imports nothing and exports `memory`,
+  `buffer`, `process(frames, channels)` and optionally `init(rate)` and `set_param(index, value)`;
+  parameters are declared in `effects/<id>.json` (`[["name", min, max, default], ...]`, index =
+  order). Each module is sandboxed: memory capped at 4 MiB and an instruction budget per block
+  (400 per frame); a module that exceeds it or traps is disabled, plays dry and is reported in
+  the script error overlay. Measured on this machine (release): a gain module costs 11 µs per
+  1024-frame block. New dependency: `wasmi` 2.0.6 (MIT OR Apache-2.0, pure Rust; default
+  features off, adds `wasmparser`, `wasmi_core`/`_ir`/`_collections`, `spin`,
+  `string-interner`); dev-dependency `wat` 1 (MIT OR Apache-2.0) to write test modules.
+- Generalized sprite cropping API `set_prop_clip(id, x, y, w, h)` and `clear_prop_clip(id)`
+  backed by Bevy `Sprite::rect` so progress/timer bars crop cleanly without stretching.
+- Generalized camera post-process shader pipeline (`play::shaders::custom_post`,
+  `glsl::convert_post` / `load_mod_post_shader`) and scripting API: `set_cam_shader`,
+  `cam_shader_val`, `cam_shader_vec`, `clear_cam_shader` supporting WGSL/WESL and OpenFL GLSL
+  `.frag` shaders on `game`, `hud`, `overlay`, or named sub-cameras.
+- Dynamic secondary / picture-in-picture cameras (`play::camera::sub_camera`) and scripting
+  API: `create_cam`, `set_cam_viewport`, `set_cam_pos_id`, `set_cam_zoom_id`, `set_cam_angle_id`,
+  `destroy_cam` (logical 1280x720 viewports synced to window physical dimensions).
+- Animate atlas per-symbol frame overrides (`evaluate_frame_with_overrides`,
+  `CharacterActor::set_symbol_frame`) and scripting API `set_atlas_symbol_frame(target, symbol, frame)`.
+- Generalized runtime stage swapping (`play::stage::swap_stage_runtime`, shared with hot-reload)
+  and scripting API `swap_stage(stage_id)`.
+- Generalized `GameOverConfig` on `PlayState` and scripting API: `set_gameover_suffix`,
+  `set_gameover_music`, `set_gameover_sound`, `set_gameover_flash`, `set_gameover_can_exit`.
+- A real Game Over screen (`play::game_over`), replacing the frozen stage with "Press R":
+  backdrop over the stage, the player's `firstDeath` → `deathLoop` → `deathConfirm` animations
+  (with the rare `fakeoutDeath`), the camera moving to the character's `death.cameraOffsets` and
+  zooming to `death.cameraZoom`, `death.preTransitionDelay`, the loss sound and `game-over`
+  intro/loop/end music of the playable character that owns the player (falling back to `bf` and
+  to shorter suffixes), death quotes over lowered music, and confirm (Enter: end jingle, fade
+  out, retry; stepped fade with `-pixel` music) or back (Escape: menu, death counter reset).
+  Script `on_update`, timers, tweens and character animations keep running on the screen.
+- V-Slice's restart animation: restarting a song stops the notes on screen and flies them back
+  the way they came (0.5 s, expo-in), the song waits that long, then the first new notes slide
+  in (expo-out) as the countdown starts. Retrying from the Game Over screen keeps the pause and
+  slide-in only. The arrows no longer fade in again on a retry, only when the song is first
+  played, as in V-Slice.
+- Middlescroll option (Gameplay settings, `middlescroll` in `preferences.json`): your strumline
+  in the middle of the screen, the opponent's on the left at 0.7× size and 35% opacity. It is
+  the same layout `set_middlescroll(true)` gives scripts, which used to hide the opponent's
+  strumline (the scripts that use it already hide it themselves). A retry returns to the
+  preference instead of turning middlescroll off.
+- Scripting API `set_gameover_quote(path)`, `set_gameover_char(char_id)` (another character
+  shown on the screen) and `set_gameover_bg(hex)`; `set_gameover_suffix(music[, sfx[, anim]])`
+  now sets the music, loss-sound and death-animation suffixes separately.
+- Base character scripts (`bf`, `bf-pixel`, `bf-holding-gf`, `pico-*`) and `2hot` use these
+  APIs instead of `gameover_*` / `death_quote_sfx` globals that nothing read.
+- Continuous per-side strumline alpha scripting API `set_strum_alpha(side, alpha)`.
+- Cutscene trigger filtering by `difficulties` and `variations` in `play::cutscene::timeline`.
+- Full V-Slice cancellation parity for `on_opp_hit` (restoring opponent note, active hold,
+  vocals, and character signal) and `on_ghost_miss` (restoring combo/combo_breaks under
+  osu!lazer scoring and prior player vocal volume).
+- Generalized menu & UI modding APIs on `MenuScriptLook`: `set_freeplay_locked`,
+  `set_freeplay_order`, `set_title_bg`, `add_intro_texts`, `set_story_level_name`,
+  `set_story_level_songs`, `set_story_level_title`, `set_story_level_bg`,
+  `set_story_level_prop`, `set_story_level_variations`, `set_story_selector_arrows`,
+  `set_story_variation_nametag`, and `story_variation()` (with `Q`/`E` cycling in Story Mode,
+  optional animated arrow/nametag selector UI, and pulsing `[Q/E] <VARIATION>` label so `Tab`
+  remains dedicated to QuickPanel).
+- Fixed `SubCamera` viewport clipping/deactivation when offscreen (`camera.is_active = false`),
+  Flixel-to-Bevy stage-space camera positioning relative to `PlayState`, and bumped `HudCamera`
+  (`order: 10`) / `OverlayCamera` (`order: 20`) above default `SubCamera` (`order: 1`).
+
+- Optional `force` parameter for scripting `play_anim(target, anim[, force])` and
+  `play_anim_frame(target, anim, frame[, force])` (defaults to `true`, matching existing
+  behaviour; passing `false` avoids restarting an already-playing animation in both Rhai and Lua).
+- Lua Language Server (`---@meta`) definition generator (`generate_lua_definitions` in
+  `src/mods/scripting/backend/api/docs.rs`), CLI flag `--dump-lua-defs[:<path>]`, generated
+  `docs/heaven_api.lua` for VS Code autocomplete, sync unit test
+  `scripting_bindings::lua_definitions_file_matches_generator`, and bilingual scripting API
+  guides (`docs/SCRIPTING-API.md` and `docs/SCRIPTING-API-ES.md`).
 - GLSL mod shaders: `shader(target, path)` also takes OpenFL/Flixel fragment shaders
   (`.frag`/`.glsl`, the `FlxRuntimeShader` dialect: `#pragma header`, `bitmap`,
   `openfl_TextureCoordv`, `flixel_texture2D`, `gl_FragColor`, ...). They are converted when
@@ -272,6 +345,24 @@ History before this file exists only in `git log`.
   scenarios are `#[ignore]`d.
 
 ### Fixed
+- Retrying a song (Game Over or pause menu) puts the camera back where the song starts (stage
+  focus point, then the chart's camera events at 0 ms) instead of leaving it where it was, which
+  showed the stage's edges; and `reset_character` now replaces a special animation still playing
+  (Pico's `deathConfirm` stayed on screen for seconds after a retry).
+- R no longer marks a pending restart while the Game Over screen is showing, and the Game Over
+  config (suffixes, music, character) survives a retry instead of being reset with the song;
+  `set_gameover_flash` now flashes when the screen appears (it was stored but never used).
+- Review of the camera, stage swap, Game Over and menu scripting APIs: added Rhai and Lua tests
+  for them (`tests/unit/scripting_mod_apis.rs`); moved the sub-camera, post-shader and cutscene
+  filter tests from in-source `#[cfg(test)]` modules to `tests/unit`; restored the ignored
+  `scripting_host::spaghetti_lua_external_mod_executes_without_errors` (it already needed
+  `cargo test-all`, so it never made `cargo test` depend on local mods).
+- `add_intro_texts` no longer adds a pair it already has, so calling it on every menu entry does
+  not repeat the intro texts; it and `set_story_level_songs` / `set_story_level_variations` now
+  report non-text items as script errors instead of dropping them or turning them into `""`.
+- `set_strum_alpha` reads its side like the other strumline functions (`strum_sides`).
+- A failed `swap_stage` is reported in the script error overlay, not only in the log.
+- The cutscene queue no longer copies the difficulty and variation every frame.
 - Subtitles bopped and zoomed with the HUD camera. They now draw on the overlay camera, which
   never moves (so they also stay when a script hides the HUD), and without the black outline,
   which their black box made redundant.
@@ -642,6 +733,15 @@ History before this file exists only in `git log`.
   (enable with `git config core.hooksPath scripts/hooks`).
 
 ### Removed
+- Removed all backwards-compatibility scripting hook aliases (`HookKind::candidate_names`) and
+  duplicate API function aliases (644 → 529 unique `(name, arity)` bindings). Scripts must now
+  use canonical `on_*` hooks (`on_create`, `on_update`, `on_beat`, `on_opp_hit`, `on_event`,
+  `on_state_change_end`, `on_menu_update`, `on_story_change`, ...) and explicit verb-based
+  `snake_case` API names (`play_anim`, `set_shader`, `set_blend`, `spawn_text`,
+  `spawn_hud_text`, `prop_visible`, `char_visible`, `char_anim_finished`, `set_scroll_speed`,
+  `set_discord_presence`, `clear_discord_presence`, ...). All scripts in `assets/` and local
+  `mods/`, unit tests, `docs/heaven_api.lua`, `docs/SCRIPTING-API*.md` and `docs/DISCORD-RPC.md`
+  were migrated to the canonical format; added `scripting_bindings::hooks_only_resolve_canonical_names`.
 - Release packages from the `Build Heaven Engine` workflow: the `release` profile no longer checks
   out the full tree or uploads `HeavenEngine-<label>-<platform>.zip` with `assets/`, `mods/`,
   `LICENSE` and `README.md`; the workflow only builds and uploads the bare executable artifacts.

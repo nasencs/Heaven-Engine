@@ -41,6 +41,13 @@ rustfft = "6.4.1"
 # wgpu: `glsl-in` (adds the small pp-rs preprocessor) and `wgsl-out` convert OpenFL/Flixel GLSL
 # mod shaders to WGSL. Same version as Bevy's so only its features change.
 naga = { version = "=30.0.2", features = ["glsl-in", "wgsl-out"] }
+# Pure-Rust WebAssembly interpreter (MIT OR Apache-2.0, no C) for `.wasm` audio effects run on
+# the audio thread with fuel and memory limits (`core::audio::fx::wasm`).
+wasmi = { version = "2.0.6", default-features = false, features = ["std", "validate", "stable", "auto-dispatch"] }
+
+[dev-dependencies]
+# WebAssembly text to binary (MIT OR Apache-2.0, pure Rust): test effect modules only.
+wat = "1"
 
 [features]
 audio = []

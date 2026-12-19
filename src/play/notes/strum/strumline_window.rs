@@ -185,7 +185,7 @@ impl Strumline {
         self.retire_offscreen_notes(song_pos_ms);
     }
 
-    fn tick_vwoosh(&mut self, elapsed_s: f64) {
+    pub fn tick_vwoosh(&mut self, elapsed_s: f64) {
         if self.vwoosh_tweens.is_empty() {
             return;
         }

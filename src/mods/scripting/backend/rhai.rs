@@ -205,12 +205,10 @@ impl RhaiScriptInstance {
     }
 
     fn resolve_hook_target(&self, hook: &HookKind) -> Option<(String, usize)> {
-        for candidate in hook.candidate_names() {
-            if let Some(&arity) = self.fn_arities.get(candidate) {
-                return Some((candidate.to_string(), arity));
-            }
-        }
-        None
+        let name = hook.canonical_name();
+        self.fn_arities
+            .get(name)
+            .map(|&arity| (name.to_string(), arity))
     }
 }
 

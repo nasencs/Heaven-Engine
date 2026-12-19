@@ -9,13 +9,13 @@ fn handle_note(target, ev) {
     }
 }
 
-fn onOpponentNoteHit(ev) {
+fn on_opp_hit(ev) {
     if char_id("dad") == "parents-christmas" {
         handle_note("dad", ev);
     }
 }
 
-fn onNoteHit(ev) {
+fn on_hit(ev) {
     if char_id("bf") == "parents-christmas" {
         handle_note("bf", ev);
     }

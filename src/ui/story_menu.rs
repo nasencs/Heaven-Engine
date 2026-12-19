@@ -48,6 +48,14 @@ const DIFF_RIGHT_X: f32 = SCREEN_WIDTH - 30.0;
 const DIFF_TWEEN_S: f32 = 0.07;
 const DIFF_DROP_PX: f32 = 15.0;
 
+const VAR_ARROWS_Y: f32 = DIFF_Y + 100.0;
+const VAR_ARROW_LEFT_X: f32 = DIFF_LEFT_X;
+const VAR_ARROW_RIGHT_X: f32 = DIFF_RIGHT_X - 30.0;
+const VAR_NAMETAG_BASE_X: f32 = DIFF_RIGHT_X - 30.0 - 381.0;
+const VAR_NAMETAG_BASE_Y: f32 = DIFF_Y + 100.0 - 42.0;
+const VAR_NAMETAG_TWEEN_S: f32 = 0.07;
+const VAR_NAMETAG_DROP_PX: f32 = 20.0;
+
 /// Draw state of the Story Mode screen.
 #[derive(Resource, Default)]
 struct StoryView {
@@ -57,9 +65,13 @@ struct StoryView {
     /// Current centre y (Flixel) and height of each week title.
     title_y: Vec<f32>,
     title_h: Vec<f32>,
+    /// Current image path shown for each week title.
+    title_paths: Vec<String>,
     band_color: [f32; 3],
     /// Difficulty id the difficulty sprite shows.
     diff_shown: String,
+    /// Variation id the variation indicator label reflects.
+    variation_shown: String,
     /// Image of the difficulty sprite (scripts can pick per level, see `MenuScriptLook`).
     diff_path: String,
     diff_tween_s: f32,
@@ -68,6 +80,15 @@ struct StoryView {
     flash_timer_s: f32,
     flash_on: bool,
     confirm_played: bool,
+    last_look_gen: u64,
+    /// Active custom variation selector arrows `(atlas_path, idle_prefix, toggle_prefix)`.
+    var_arrows_key: Option<(String, String, String)>,
+    /// Active custom variation nametag `(level_id, variation, asset_path)`.
+    var_nametag_key: Option<(String, String, String)>,
+    /// Drop-in tween progress for the variation nametag.
+    var_nametag_tween_s: f32,
+    /// Elapsed time used to pulse the `[Q/E]` variation hint alpha.
+    var_hint_time_s: f32,
     /// Prop textures of every week, held while the screen is open so switching weeks never
     /// waits for (or unloads) a texture.
     prop_textures: Vec<Handle<Image>>,
@@ -92,9 +113,16 @@ enum StoryArrow {
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
+struct StoryVarArrow;
+
+#[derive(Component)]
+struct StoryVarNametag;
+
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum StoryText {
     WeekName,
     Tracks,
+    Variation,
 }
 
 /// A dancing character in one prop slot of the selected week.
@@ -144,6 +172,9 @@ struct StoryQueries<'w, 's> {
             Without<StoryTitle>,
             Without<StoryArrow>,
             Without<StoryDiff>,
+            Without<StoryVarArrow>,
+            Without<StoryVarNametag>,
+            Without<StoryProp>,
         ),
     >,
     titles: Query<
@@ -159,6 +190,8 @@ struct StoryQueries<'w, 's> {
             Without<StoryBand>,
             Without<StoryArrow>,
             Without<StoryDiff>,
+            Without<StoryVarArrow>,
+            Without<StoryVarNametag>,
         ),
     >,
     props: Query<
@@ -177,6 +210,8 @@ struct StoryQueries<'w, 's> {
             Without<StoryArrow>,
             Without<StoryDiff>,
             Without<StoryBand>,
+            Without<StoryVarArrow>,
+            Without<StoryVarNametag>,
         ),
     >,
     arrows: Query<
@@ -188,7 +223,46 @@ struct StoryQueries<'w, 's> {
             &'static mut Sprite,
             &'static mut Visibility,
         ),
-        Without<StoryProp>,
+        (
+            Without<StoryProp>,
+            Without<StoryVarArrow>,
+            Without<StoryVarNametag>,
+            Without<StoryBand>,
+            Without<StoryTitle>,
+            Without<StoryDiff>,
+        ),
+    >,
+    var_arrows: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static mut AnimationController,
+            &'static mut Sprite,
+        ),
+        (
+            With<StoryVarArrow>,
+            Without<StoryProp>,
+            Without<StoryArrow>,
+            Without<StoryBand>,
+            Without<StoryTitle>,
+            Without<StoryDiff>,
+            Without<StoryVarNametag>,
+        ),
+    >,
+    var_nametag: Query<
+        'w,
+        's,
+        (Entity, &'static mut Sprite, &'static mut Transform),
+        (
+            With<StoryVarNametag>,
+            Without<StoryProp>,
+            Without<StoryArrow>,
+            Without<StoryVarArrow>,
+            Without<StoryBand>,
+            Without<StoryTitle>,
+            Without<StoryDiff>,
+        ),
     >,
     diff: Query<
         'w,
@@ -200,9 +274,19 @@ struct StoryQueries<'w, 's> {
             Without<StoryTitle>,
             Without<StoryBand>,
             Without<StoryProp>,
+            Without<StoryVarArrow>,
+            Without<StoryVarNametag>,
         ),
     >,
-    texts: Query<'w, 's, (&'static StoryText, &'static mut Text2d)>,
+    texts: Query<
+        'w,
+        's,
+        (
+            &'static StoryText,
+            &'static mut Text2d,
+            &'static mut TextColor,
+        ),
+    >,
 }
 
 fn difficulty_image_path(diff: &str) -> String {
@@ -220,11 +304,95 @@ fn title_image_path(week: &StoryWeekEntry) -> String {
     format!("{}.png", week.title_asset)
 }
 
-/// Track names shown under "TRACKS".
-fn tracks_text(week: Option<&StoryWeekEntry>) -> String {
-    match week {
-        Some(w) if !w.track_names.is_empty() => w.track_names.join("\n"),
-        _ => "NO TRACKS".to_string(),
+fn effective_title_path(week: &StoryWeekEntry, look: &MenuScriptLook) -> String {
+    if let Some(title) = look
+        .story_level_override(&week.id)
+        .and_then(|ov| ov.title.as_deref())
+        .filter(|t| !t.is_empty())
+    {
+        if title.to_ascii_lowercase().ends_with(".png") {
+            title.to_string()
+        } else {
+            format!("{title}.png")
+        }
+    } else {
+        title_image_path(week)
+    }
+}
+
+fn effective_bg<'a>(week: Option<&'a StoryWeekEntry>, look: &'a MenuScriptLook) -> &'a str {
+    let Some(w) = week else {
+        return "";
+    };
+    look.story_level_override(&w.id)
+        .and_then(|ov| ov.bg.as_deref())
+        .filter(|bg| !bg.is_empty())
+        .unwrap_or(w.background.as_str())
+}
+
+fn effective_week_name(week: Option<&StoryWeekEntry>, look: &MenuScriptLook) -> String {
+    let Some(w) = week else {
+        return String::new();
+    };
+    look.story_level_override(&w.id)
+        .and_then(|ov| ov.name.as_deref())
+        .filter(|n| !n.is_empty())
+        .unwrap_or(w.name.as_str())
+        .to_string()
+}
+
+fn effective_prop_data(
+    week_id: &str,
+    slot: usize,
+    data: &LevelPropData,
+    look: &MenuScriptLook,
+) -> LevelPropData {
+    let mut out = data.clone();
+    if let Some(asset_path) = look
+        .story_level_override(week_id)
+        .and_then(|ov| ov.prop_assets.get(&slot))
+        .filter(|p| !p.is_empty())
+    {
+        out.asset_path = asset_path.clone();
+    }
+    out
+}
+
+/// Track names shown under "TRACKS", honoring script song overrides.
+fn tracks_text(week: Option<&StoryWeekEntry>, look: &MenuScriptLook, mods: &ModRegistry) -> String {
+    let Some(w) = week else {
+        return "NO TRACKS".to_string();
+    };
+    if let Some(songs) = look
+        .story_level_override(&w.id)
+        .and_then(|ov| ov.songs.as_ref())
+        .filter(|s| !s.is_empty())
+    {
+        return songs
+            .iter()
+            .map(|s| super::main_menu::song_display_name(mods, s))
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    if !w.track_names.is_empty() {
+        w.track_names.join("\n")
+    } else {
+        "NO TRACKS".to_string()
+    }
+}
+
+/// Indicator shown beneath the difficulty selector when the selected week has multiple variations.
+fn variation_label(menu: &MainMenuState, look: &MenuScriptLook) -> String {
+    let Some(week) = menu.weeks.get(menu.week_idx) else {
+        return String::new();
+    };
+    let has_multiple = look
+        .story_level_variations(&week.id)
+        .is_some_and(|vars| vars.len() > 1);
+    if has_multiple {
+        format!("[Q/E] {}", menu.story_variation().to_ascii_uppercase())
+    } else {
+        String::new()
     }
 }
 
@@ -279,23 +447,114 @@ fn draw_story_system(
     }
 
     let dt = time.delta_secs().min(0.1);
+    view.var_hint_time_s += dt;
     let week_idx = menu.week_idx.min(menu.weeks.len().saturating_sub(1));
     let week = menu.weeks.get(week_idx);
+    let active_nametag =
+        week.and_then(|w| look.story_variation_nametag(&w.id, menu.story_variation()));
 
-    // Week changed: props, track list and week name.
-    if view.week_shown != week_idx {
+    // Week changed, variation changed, or script overrides updated.
+    let week_changed = view.week_shown != week_idx;
+    let look_changed = view.last_look_gen != look.generation;
+    let variation_changed = view.variation_shown != menu.story_variation();
+    if week_changed || look_changed || variation_changed {
         view.week_shown = week_idx;
-        sync_props(&mut commands, week, &mut assets, &mut q);
-        for (kind, mut text) in &mut q.texts {
+        view.last_look_gen = look.generation;
+        view.variation_shown = menu.story_variation().to_string();
+        if week_changed || look_changed {
+            sync_props(&mut commands, week, &look, &mut assets, &mut q);
+        }
+        sync_var_arrows(&mut commands, week, &look, &mut view, &mut assets, &mut q);
+        sync_var_nametag(
+            &mut commands,
+            week,
+            menu.story_variation(),
+            active_nametag,
+            variation_changed,
+            &mut view,
+            &assets,
+            &mut q,
+        );
+        for (kind, mut text, _) in &mut q.texts {
             match kind {
-                StoryText::WeekName => **text = week.map_or(String::new(), |w| w.name.clone()),
-                StoryText::Tracks => **text = tracks_text(week),
+                StoryText::WeekName => {
+                    if week_changed || look_changed {
+                        **text = effective_week_name(week, &look);
+                    }
+                }
+                StoryText::Tracks => {
+                    if week_changed || look_changed {
+                        **text = tracks_text(week, &look, &assets.mods);
+                    }
+                }
+                StoryText::Variation => {
+                    if active_nametag.is_some() {
+                        text.clear();
+                    } else {
+                        **text = variation_label(&menu, &look);
+                    }
+                }
+            }
+        }
+        if look_changed {
+            for (title, _, mut sprite) in &mut q.titles {
+                let i = title.0;
+                let Some(w) = menu.weeks.get(i) else {
+                    continue;
+                };
+                let wanted_path = effective_title_path(w, &look);
+                if view.title_paths.get(i).map(String::as_str) != Some(wanted_path.as_str()) {
+                    if let Some(h) = view.title_h.get_mut(i) {
+                        *h = png_size(&assets.mods, &wanted_path).map_or(80.0, |s| s.y);
+                    }
+                    sprite.image =
+                        load_menu_image(&assets.mods, &assets.asset_server, &wanted_path);
+                    if let Some(p) = view.title_paths.get_mut(i) {
+                        *p = wanted_path;
+                    }
+                }
             }
         }
     }
 
+    // Pulse the `[Q/E]` hint label alpha smoothly between 0.3 and 0.7.
+    let hint_alpha = 0.5 + 0.2 * (view.var_hint_time_s * 2.0).sin();
+    for (kind, _, mut color) in &mut q.texts {
+        if *kind == StoryText::Variation {
+            color.0 = Color::srgba(1.0, 1.0, 1.0, hint_alpha);
+        }
+    }
+
+    // Custom variation selector arrows: trigger toggle on variation change and chain back to idle.
+    for (_, mut ctrl, mut sprite) in &mut q.var_arrows {
+        if variation_changed && ctrl.has_animation("toggle") {
+            ctrl.play("toggle", true, false, 0);
+        } else if ctrl.current_name() == Some("toggle")
+            && ctrl.is_finished()
+            && ctrl.has_animation("idle")
+        {
+            ctrl.play("idle", true, false, 0);
+        }
+        if let Some(idx) = ctrl.current_atlas_index() {
+            set_atlas_index(&mut sprite, idx);
+        }
+    }
+
+    // Custom variation nametag drop-in animation (0.07s, y - 20 -> y, alpha 0 -> 1).
+    if let Some(tag) = active_nametag {
+        view.var_nametag_tween_s = (view.var_nametag_tween_s + dt).min(VAR_NAMETAG_TWEEN_S);
+        let u = view.var_nametag_tween_s / VAR_NAMETAG_TWEEN_S;
+        let x = VAR_NAMETAG_BASE_X + tag.offsets[0];
+        let y = VAR_NAMETAG_BASE_Y + tag.offsets[1] - VAR_NAMETAG_DROP_PX * (1.0 - u);
+        for (_, mut sprite, mut tf) in &mut q.var_nametag {
+            sprite.color = Color::srgba(1.0, 1.0, 1.0, u);
+            tf.translation = flx(x, y, Z_UI);
+            tf.scale = Vec3::new(tag.scale[0], tag.scale[1], 1.0);
+        }
+    }
+
     // Band colour eases towards the week colour (~0.9 s).
-    let target = week_rgb(week.map_or("", |w| w.background.as_str()));
+    let target = week_rgb(effective_bg(week, &look));
     view.band_color = lerp_rgb(view.band_color, target, 1.0 - (-dt * 5.0).exp());
     for mut sprite in &mut q.band {
         sprite.color = Color::srgb(view.band_color[0], view.band_color[1], view.band_color[2]);
@@ -528,9 +787,15 @@ fn prop_bundle(sprite: Sprite, ctrl: AnimationController, prop: StoryProp) -> im
 }
 
 /// Spawns the props of the first week shown.
-fn spawn_props(commands: &mut Commands, week: &StoryWeekEntry, assets: &mut StoryAssets) {
+fn spawn_props(
+    commands: &mut Commands,
+    week: &StoryWeekEntry,
+    look: &MenuScriptLook,
+    assets: &mut StoryAssets,
+) {
     for (slot, data) in week.props.iter().enumerate() {
-        if let Some((sprite, ctrl, prop)) = build_prop(slot, data, assets) {
+        let effective = effective_prop_data(&week.id, slot, data, look);
+        if let Some((sprite, ctrl, prop)) = build_prop(slot, &effective, assets) {
             commands.spawn((prop_bundle(sprite, ctrl, prop), StoryEntity));
         }
     }
@@ -541,10 +806,17 @@ fn spawn_props(commands: &mut Commands, week: &StoryWeekEntry, assets: &mut Stor
 fn sync_props(
     commands: &mut Commands,
     week: Option<&StoryWeekEntry>,
+    look: &MenuScriptLook,
     assets: &mut StoryAssets,
     q: &mut StoryQueries,
 ) {
-    let wanted = week.map_or(&[][..], |w| w.props.as_slice());
+    let wanted: Vec<LevelPropData> = week.map_or_else(Vec::new, |w| {
+        w.props
+            .iter()
+            .enumerate()
+            .map(|(slot, data)| effective_prop_data(&w.id, slot, data, look))
+            .collect()
+    });
     let mut has_entity = vec![false; wanted.len()];
     for (entity, prop, _, _, _, mut visibility) in &mut q.props {
         let data = wanted.get(prop.slot);
@@ -621,6 +893,134 @@ fn preload_prop_textures(weeks: &[StoryWeekEntry], assets: &StoryAssets) -> Vec<
         .collect()
 }
 
+fn spawn_var_arrows(
+    commands: &mut Commands,
+    cfg: &(String, String, String),
+    assets: &mut StoryAssets,
+) {
+    let (atlas_path, idle_prefix, toggle_prefix) = cfg;
+    for (x, flip_x) in [(VAR_ARROW_LEFT_X, false), (VAR_ARROW_RIGHT_X, true)] {
+        let anims = [
+            BaseAnimationData {
+                name: "idle".to_string(),
+                prefix: idle_prefix.clone(),
+                frame_rate: 24.0,
+                looped: true,
+                ..Default::default()
+            },
+            BaseAnimationData {
+                name: "toggle".to_string(),
+                prefix: toggle_prefix.clone(),
+                frame_rate: 24.0,
+                looped: false,
+                ..Default::default()
+            },
+        ];
+        if let Some((mut sprite, ctrl, _)) = load_sparrow_sprite_with_size(
+            &assets.mods,
+            &assets.asset_server,
+            &mut assets.layouts,
+            atlas_path,
+            &anims,
+        ) {
+            sprite.flip_x = flip_x;
+            commands.spawn((
+                sprite,
+                Anchor::CENTER,
+                Transform::from_translation(flx(x, VAR_ARROWS_Y, Z_UI)),
+                Visibility::Visible,
+                ctrl,
+                StoryVarArrow,
+                StoryEntity,
+            ));
+        }
+    }
+}
+
+fn sync_var_arrows(
+    commands: &mut Commands,
+    week: Option<&StoryWeekEntry>,
+    look: &MenuScriptLook,
+    view: &mut StoryView,
+    assets: &mut StoryAssets,
+    q: &mut StoryQueries,
+) {
+    let wanted = week.and_then(|w| {
+        look.story_level_override(&w.id)
+            .and_then(|ov| ov.selector_arrows.clone())
+    });
+    if view.var_arrows_key == wanted {
+        return;
+    }
+    for (entity, _, _) in &q.var_arrows {
+        commands.entity(entity).despawn();
+    }
+    if let Some(ref cfg) = wanted {
+        spawn_var_arrows(commands, cfg, assets);
+    }
+    view.var_arrows_key = wanted;
+}
+
+fn spawn_var_nametag(
+    commands: &mut Commands,
+    tag: &super::menu_scripts::StoryVariationNametag,
+    alpha: f32,
+    y_offset: f32,
+    assets: &StoryAssets,
+) {
+    let x = VAR_NAMETAG_BASE_X + tag.offsets[0];
+    let y = VAR_NAMETAG_BASE_Y + tag.offsets[1] + y_offset;
+    commands.spawn((
+        Sprite {
+            image: load_menu_image(&assets.mods, &assets.asset_server, &tag.asset_path),
+            color: Color::srgba(1.0, 1.0, 1.0, alpha),
+            ..default()
+        },
+        Anchor::TOP_LEFT,
+        Transform::from_translation(flx(x, y, Z_UI)).with_scale(Vec3::new(
+            tag.scale[0],
+            tag.scale[1],
+            1.0,
+        )),
+        Visibility::Visible,
+        StoryVarNametag,
+        StoryEntity,
+    ));
+}
+
+#[allow(clippy::too_many_arguments)] // Helper of `draw_story_system` taking the parts it borrows apart.
+fn sync_var_nametag(
+    commands: &mut Commands,
+    week: Option<&StoryWeekEntry>,
+    variation: &str,
+    active_nametag: Option<&super::menu_scripts::StoryVariationNametag>,
+    variation_changed: bool,
+    view: &mut StoryView,
+    assets: &StoryAssets,
+    q: &mut StoryQueries,
+) {
+    let wanted_key = match (week, active_nametag) {
+        (Some(w), Some(tag)) => Some((
+            w.id.to_ascii_lowercase(),
+            variation.to_ascii_lowercase(),
+            tag.asset_path.clone(),
+        )),
+        _ => None,
+    };
+    if view.var_nametag_key != wanted_key {
+        for (entity, _, _) in &q.var_nametag {
+            commands.entity(entity).despawn();
+        }
+        view.var_nametag_tween_s = 0.0;
+        if let Some(tag) = active_nametag {
+            spawn_var_nametag(commands, tag, 0.0, -VAR_NAMETAG_DROP_PX, assets);
+        }
+        view.var_nametag_key = wanted_key;
+    } else if variation_changed && active_nametag.is_some() {
+        view.var_nametag_tween_s = 0.0;
+    }
+}
+
 fn spawn_screen(
     commands: &mut Commands,
     menu: &MainMenuState,
@@ -632,9 +1032,11 @@ fn spawn_screen(
     let week = menu.weeks.get(week_idx);
     view.open = true;
     view.week_shown = week_idx;
+    view.last_look_gen = look.generation;
     view.diff_shown = menu.story_diff().to_string();
+    view.variation_shown = menu.story_variation().to_string();
     view.diff_tween_s = DIFF_TWEEN_S;
-    view.band_color = week_rgb(week.map_or("", |w| w.background.as_str()));
+    view.band_color = week_rgb(effective_bg(week, look));
 
     let font = vcr_font(&assets.mods, &assets.asset_server);
 
@@ -657,13 +1059,18 @@ fn spawn_screen(
     ));
 
     // Week titles, stacked around the selected one.
-    view.title_h = menu
+    view.title_paths = menu
         .weeks
         .iter()
-        .map(|w| png_size(&assets.mods, &title_image_path(w)).map_or(80.0, |s| s.y))
+        .map(|w| effective_title_path(w, look))
+        .collect();
+    view.title_h = view
+        .title_paths
+        .iter()
+        .map(|path| png_size(&assets.mods, path).map_or(80.0, |s| s.y))
         .collect();
     view.title_y = title_targets(&view.title_h, week_idx);
-    for (i, w) in menu.weeks.iter().enumerate() {
+    for (i, path) in view.title_paths.iter().enumerate() {
         let alpha = if i == week_idx {
             1.0
         } else {
@@ -671,7 +1078,7 @@ fn spawn_screen(
         };
         commands.spawn((
             Sprite {
-                image: load_menu_image(&assets.mods, &assets.asset_server, &title_image_path(w)),
+                image: load_menu_image(&assets.mods, &assets.asset_server, path),
                 color: Color::srgba(1.0, 1.0, 1.0, alpha),
                 ..default()
             },
@@ -703,7 +1110,7 @@ fn spawn_screen(
     commands.spawn((
         vcr_text(
             &font,
-            week.map_or(String::new(), |w| w.name.clone()),
+            effective_week_name(week, look),
             32.0,
             Color::srgba(1.0, 1.0, 1.0, 0.7),
             Anchor::TOP_RIGHT,
@@ -731,7 +1138,7 @@ fn spawn_screen(
     commands.spawn((
         vcr_text(
             &font,
-            tracks_text(week),
+            tracks_text(week, look, &assets.mods),
             32.0,
             TRACKS_PINK,
             Anchor::TOP_CENTER,
@@ -790,10 +1197,51 @@ fn spawn_screen(
         StoryDiff,
         StoryEntity,
     ));
+    let active_nametag =
+        week.and_then(|w| look.story_variation_nametag(&w.id, menu.story_variation()));
+    let initial_var_label = if active_nametag.is_some() {
+        String::new()
+    } else {
+        variation_label(menu, look)
+    };
+    commands.spawn((
+        vcr_text(
+            &font,
+            initial_var_label,
+            20.0,
+            Color::srgba(1.0, 1.0, 1.0, 0.5),
+            Anchor::TOP_CENTER,
+            Justify::Center,
+            flx((DIFF_LEFT_X + DIFF_RIGHT_X) * 0.5, DIFF_Y + 62.0, Z_UI),
+        ),
+        StoryText::Variation,
+        StoryEntity,
+    ));
+
+    view.var_arrows_key = week.and_then(|w| {
+        look.story_level_override(&w.id)
+            .and_then(|ov| ov.selector_arrows.clone())
+    });
+    if let Some(ref cfg) = view.var_arrows_key {
+        spawn_var_arrows(commands, cfg, assets);
+    }
+
+    view.var_nametag_tween_s = VAR_NAMETAG_TWEEN_S;
+    view.var_nametag_key = match (week, active_nametag) {
+        (Some(w), Some(tag)) => {
+            spawn_var_nametag(commands, tag, 1.0, 0.0, assets);
+            Some((
+                w.id.to_ascii_lowercase(),
+                menu.story_variation().to_ascii_lowercase(),
+                tag.asset_path.clone(),
+            ))
+        }
+        _ => None,
+    };
 
     view.prop_textures = preload_prop_textures(&menu.weeks, assets);
     if let Some(w) = week {
-        spawn_props(commands, w, assets);
+        spawn_props(commands, w, look, assets);
     }
 }
 

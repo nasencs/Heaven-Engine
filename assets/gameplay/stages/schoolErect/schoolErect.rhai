@@ -27,28 +27,28 @@ fn apply_school_erect_shaders() {
     set_drop_shadow("dad", "#52351d", 90.0, 5.0, 1.0, 0.1, -10.0, -23.0, -66.0, 24.0, "gameplay/characters/senpai/senpai-mask.png", 1.0);
 }
 
-fn onCreate() {
+fn on_create() {
     this.freaks_left = false;
     if song() == "roses" {
-        anim("freaks", "danceLeft-scared");
+        play_anim("freaks", "danceLeft-scared");
     }
     apply_school_erect_shaders();
 }
 
-fn onBeatHit() {
+fn on_beat() {
     if song() == "roses" {
         this.freaks_left = !this.freaks_left;
         if this.freaks_left {
-            anim("freaks", "danceLeft-scared");
+            play_anim("freaks", "danceLeft-scared");
         } else {
-            anim("freaks", "danceRight-scared");
+            play_anim("freaks", "danceRight-scared");
         }
     }
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.freaks_left = false;
     if song() == "roses" {
-        anim("freaks", "danceLeft-scared");
+        play_anim("freaks", "danceLeft-scared");
     }
 }

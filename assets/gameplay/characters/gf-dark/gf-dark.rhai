@@ -7,7 +7,7 @@ fn find_slot(id) {
     ""
 }
 
-fn onCreate() {
+fn on_create() {
     this.slot = find_slot("gf-dark");
     this.last_anim = "";
     if this.slot != "" {
@@ -15,7 +15,7 @@ fn onCreate() {
     }
 }
 
-fn onUpdate() {
+fn on_update() {
     let target = if this.slot == "" { find_slot("gf-dark") } else { this.slot };
     if target == "" { return; }
     let cur = char_anim(target);

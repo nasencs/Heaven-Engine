@@ -38,7 +38,7 @@ fn update_mist_layer(layer, y_val, elapsed_dt) {
     layer
 }
 
-fn onCreate() {
+fn on_create() {
     this.cars_enabled = true;
     this.shooting_star_beat = 0;
     this.shooting_star_offset = 2;
@@ -73,7 +73,7 @@ fn onCreate() {
     this.mist5 = spawn_mist_layer("limo_mist5", mist_mid, 1.5, 0.2, 0.2, z_sunset + 0.5, "#FFE7A480", 1.0, 100.0, -450.0);
 }
 
-fn onUpdate() {
+fn on_update() {
     let elapsed = dt();
     if this.fast_car_vx > 0.0 {
         this.fast_car_x += this.fast_car_vx * elapsed;
@@ -89,7 +89,7 @@ fn onUpdate() {
     this.mist5 = update_mist_layer(this.mist5, -450.0 + sin(t * 0.2) * 150.0, elapsed);
 }
 
-fn onBeatHit() {
+fn on_beat() {
     let b = beat();
 
     if this.cars_enabled && this.fast_car_can_drive && rand_int(0, 99) < 10 {
@@ -103,20 +103,20 @@ fn onBeatHit() {
     if rand_int(0, 99) < 10 && b > (this.shooting_star_beat + this.shooting_star_offset) {
         prop_pos("shootingStar", rand_int(50, 900) * 1.0, rand_int(-10, 20) * 1.0);
         prop_flip("shootingStar", rand_int(0, 1) == 1, false);
-        anim("shootingStar", "shooting star");
+        play_anim("shootingStar", "shooting star");
         this.shooting_star_beat = b;
         this.shooting_star_offset = rand_int(4, 8);
     }
 }
 
-fn onCountdownStart() {
+fn on_countdown_start() {
     this.fast_car_x = -12600.0;
     this.fast_car_vx = 0.0;
     this.fast_car_can_drive = true;
     prop_pos("fastCar", -12600.0, rand_int(350, 380) * 1.0);
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.fast_car_x = -12600.0;
     this.fast_car_vx = 0.0;
     this.fast_car_can_drive = true;

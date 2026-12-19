@@ -105,6 +105,10 @@ pub const NOTE_NUDGE: f32 = 2.0;
 pub const NOTE_SPACING: f32 = STRUMLINE_SIZE + 8.0;
 pub const STRUMLINE_X_OFFSET: f32 = 48.0;
 pub const STRUMLINE_Y_OFFSET: f32 = 24.0;
+/// Middlescroll: the opponent's strumline size, opacity and gap from the left screen edge.
+pub const MIDDLESCROLL_OPPONENT_SCALE: f32 = 0.7;
+pub const MIDDLESCROLL_OPPONENT_ALPHA: f32 = 0.35;
+pub const MIDDLESCROLL_OPPONENT_MARGIN: f32 = 32.0;
 pub const CONFIRM_HOLD_TIME_S: f64 = 0.15;
 pub const GHOST_TAP_DELAY_S: f64 = 3.0 / 8.0;
 pub const COUNTDOWN_VOLUME: f32 = 0.6;

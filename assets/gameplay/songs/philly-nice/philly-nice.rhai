@@ -1,7 +1,7 @@
 // Philly Nice song script (ported from philly-nice.hxc to heaven-engine Rhai)
 
-fn onCreate() {
+fn on_create() {
 }
 
-fn onSongRetry() {
+fn on_retry() {
 }

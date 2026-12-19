@@ -27,7 +27,7 @@ fn apply_lightning() {
     };
     set_prop("lightning", "x", lx);
     prop_visible("lightning", true);
-    anim("lightning", "strike");
+    play_anim("lightning", "strike");
 
     let idx = rand_int(1, 3);
     sfx("gameplay/stages/phillyBlazin/sounds/lightning-" + idx + ".ogg", 1.0);
@@ -64,7 +64,7 @@ fn tint_blazin_abot() {
     }
 }
 
-fn onCreate() {
+fn on_create() {
     this.lightning_timer = 3.0;
     this.lightning_active = true;
     this.sky_scroll_x = 0.0;
@@ -92,12 +92,12 @@ fn onCreate() {
     init_blazin_camera();
 }
 
-fn onCountdownStart() {
+fn on_countdown_start() {
     tint_blazin_abot();
     init_blazin_camera();
 }
 
-fn onUpdate() {
+fn on_update() {
     this.sky_scroll_x = update_scrolling_sky(this.sky_scroll_x - dt() * 35.0);
 
     if !this.lightning_active {
@@ -112,15 +112,15 @@ fn onUpdate() {
     }
 }
 
-fn onSongEnd() {
+fn on_song_end() {
     this.lightning_active = false;
 }
 
-fn onGameOver() {
+fn on_game_over() {
     clear_shader("camera");
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.lightning_active = true;
     this.lightning_timer = 3.0;
     cleanup_lightning();

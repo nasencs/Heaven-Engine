@@ -418,6 +418,30 @@ fn api_strum_visible(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Sc
     Ok(ScriptValue::Null)
 }
 
+fn api_set_strum_alpha(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let (update_player, update_opp) = strum_sides(arg_str(args, 0)?)?;
+    let alpha = arg_f32(args, 1)?.clamp(0.0, 1.0);
+    let key_count = crate::utils::constants::KEY_COUNT;
+    if update_player {
+        for lane in 0..key_count {
+            ctx.snapshot.lane_alphas.insert(lane, alpha);
+            ctx.commands
+                .push(ScriptCommand::SetLaneAlpha { lane, alpha });
+        }
+    }
+    if update_opp {
+        for lane in key_count..(key_count * 2) {
+            ctx.snapshot.lane_alphas.insert(lane, alpha);
+            ctx.commands
+                .push(ScriptCommand::SetLaneAlpha { lane, alpha });
+        }
+    }
+    Ok(ScriptValue::Null)
+}
+
 fn api_register_notekind(
     ctx: &mut ScriptContext,
     args: &[ScriptValue],
@@ -504,24 +528,17 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["strum_bop"], &[2, 3, 4, 5], api_strum_bop),
         ScriptApiEntry::new(&["holds_behind"], &[2], api_holds_behind),
         ScriptApiEntry::new(&["strum_style"], &[3], api_strum_style),
-        ScriptApiEntry::new(&["noteskin", "strum_skin"], &[0, 1], api_noteskin),
-        ScriptApiEntry::new(&["set_noteskin", "set_strum_skin"], &[2], api_set_noteskin),
+        ScriptApiEntry::new(&["noteskin"], &[0, 1], api_noteskin),
+        ScriptApiEntry::new(&["set_noteskin"], &[2], api_set_noteskin),
         ScriptApiEntry::new(&["popup_skin"], &[0], api_popup_skin),
         ScriptApiEntry::new(&["set_popup_skin"], &[1], api_set_popup_skin),
-        ScriptApiEntry::new(
-            &["preload_noteskin", "cache_noteskin"],
-            &[1],
-            api_preload_noteskin,
-        ),
+        ScriptApiEntry::new(&["preload_noteskin"], &[1], api_preload_noteskin),
         ScriptApiEntry::new(&["vwoosh"], &[2], api_vwoosh),
         ScriptApiEntry::new(&["strum_visible"], &[2], api_strum_visible),
-        ScriptApiEntry::new(
-            &["register_notekind", "notekind"],
-            &[1, 2],
-            api_register_notekind,
-        ),
+        ScriptApiEntry::new(&["set_strum_alpha"], &[2], api_set_strum_alpha),
+        ScriptApiEntry::new(&["register_notekind"], &[1, 2], api_register_notekind),
         ScriptApiEntry::new(&["notes"], &[0], api_notes),
-        ScriptApiEntry::new(&["kill_note", "remove_note"], &[1], api_kill_note),
+        ScriptApiEntry::new(&["kill_note"], &[1], api_kill_note),
         ScriptApiEntry::new(&["set_note"], &[2], api_set_note),
     ]
 }

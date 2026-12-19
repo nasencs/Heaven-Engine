@@ -204,6 +204,8 @@ pub(super) fn execute_song_reload(
         bot_play_mode: state.is_bot_play_mode,
         minimal_mode: state.is_minimal_mode,
         downscroll: state.player_strumline.is_downscroll,
+        // The preference, not the live flag a song script may have set.
+        middlescroll: state.middlescroll_default,
         lazer_scoring: state.lazer_scoring,
         start_timestamp_ms: 0.0,
         playback_rate: state.playback_rate,

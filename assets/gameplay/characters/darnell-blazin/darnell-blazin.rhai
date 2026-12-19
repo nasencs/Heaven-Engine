@@ -71,7 +71,7 @@ fn is_player_low_health() {
     hp() <= 0.6
 }
 
-fn onCreate() {
+fn on_create() {
     this.alternate = false;
     this.cant_uppercut = false;
     let target = get_target();
@@ -81,7 +81,7 @@ fn onCreate() {
     }
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.alternate = false;
     this.cant_uppercut = false;
     let target = get_target();
@@ -139,19 +139,19 @@ fn handle_blazin_hit(state, ev) {
     state
 }
 
-fn onNoteHit(ev) {
+fn on_hit(ev) {
     let next = handle_blazin_hit(#{ alternate: this.alternate, cant_uppercut: this.cant_uppercut }, ev);
     this.alternate = next.alternate;
     this.cant_uppercut = next.cant_uppercut;
 }
 
-fn onOpponentNoteHit(ev) {
+fn on_opp_hit(ev) {
     let next = handle_blazin_hit(#{ alternate: this.alternate, cant_uppercut: this.cant_uppercut }, ev);
     this.alternate = next.alternate;
     this.cant_uppercut = next.cant_uppercut;
 }
 
-fn onNoteMiss(ev) {
+fn on_miss(ev) {
     let target = get_target();
     if target == "" { return; }
     let kind = ev.get("kind");
@@ -201,7 +201,7 @@ fn onNoteMiss(ev) {
     this.cant_uppercut = false;
 }
 
-fn onNoteGhostMiss(ev) {
+fn on_ghost_miss(ev) {
     let target = get_target();
     if target == "" { return; }
     let hc = ev.get("health_change");

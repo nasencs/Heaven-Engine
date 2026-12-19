@@ -724,6 +724,34 @@ fn parse_script_anims(anims: &[ScriptValue]) -> Result<Vec<BaseAnimationData>, S
     Ok(out)
 }
 
+fn api_set_prop_clip(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    let x = arg_f32(args, 1)?;
+    let y = arg_f32(args, 2)?;
+    let w = arg_f32(args, 3)?;
+    let h = arg_f32(args, 4)?;
+    let rect = if w > 0.0 && h > 0.0 {
+        Some([x, y, w, h])
+    } else {
+        None
+    };
+    ctx.commands.push(ScriptCommand::SetPropClip {
+        id: arg_str(args, 0)?.to_string(),
+        rect,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_clear_prop_clip(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetPropClip {
+        id: arg_str(args, 0)?.to_string(),
+        rect: None,
+    });
+    Ok(ScriptValue::Null)
+}
+
 pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
     vec![
         ScriptApiEntry::new(&["spawn_sprite"], &[5], api_spawn_sprite),
@@ -745,6 +773,8 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["prop_scale"], &[3], api_prop_scale),
         ScriptApiEntry::new(&["prop_size"], &[1], api_prop_size),
         ScriptApiEntry::new(&["set_prop_size"], &[3], api_set_prop_size),
+        ScriptApiEntry::new(&["set_prop_clip"], &[5], api_set_prop_clip),
+        ScriptApiEntry::new(&["clear_prop_clip"], &[1], api_clear_prop_clip),
         ScriptApiEntry::new(&["get_prop_z"], &[1], api_get_prop_z),
         ScriptApiEntry::new(&["prop_z"], &[2], api_prop_z),
         ScriptApiEntry::new(&["get_prop_scroll"], &[1], api_get_prop_scroll),
@@ -757,7 +787,7 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["get_prop_alpha"], &[1], api_get_prop_alpha),
         ScriptApiEntry::new(&["prop_alpha"], &[2], api_prop_alpha),
         ScriptApiEntry::new(&["prop_tint"], &[2], api_prop_tint),
-        ScriptApiEntry::new(&["prop_visible", "prop_vis"], &[2], api_prop_visible),
+        ScriptApiEntry::new(&["prop_visible"], &[2], api_prop_visible),
         ScriptApiEntry::new(&["is_prop_vis"], &[1], api_is_prop_vis),
         ScriptApiEntry::new(&["prop_anim"], &[1], api_prop_anim),
         ScriptApiEntry::new(&["prop_idle_suffix"], &[2], api_prop_idle_suffix),
@@ -766,6 +796,6 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["prop_matrix"], &[7], api_prop_matrix),
         ScriptApiEntry::new(&["prop_matrix_clear"], &[1], api_prop_matrix_clear),
         ScriptApiEntry::new(&["prop_tex"], &[2], api_prop_tex),
-        ScriptApiEntry::new(&["prop_overlay", "text_overlay"], &[2], api_prop_overlay),
+        ScriptApiEntry::new(&["prop_overlay"], &[2], api_prop_overlay),
     ]
 }

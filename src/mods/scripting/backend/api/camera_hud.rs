@@ -400,6 +400,97 @@ fn api_popups_off(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Scrip
     Ok(ScriptValue::Null)
 }
 
+fn api_create_cam(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    let id = arg_str(args, 0)?.to_string();
+    let rect = [
+        arg_f32(args, 1)?,
+        arg_f32(args, 2)?,
+        arg_f32(args, 3)?,
+        arg_f32(args, 4)?,
+    ];
+    let zoom = if args.len() >= 6 {
+        arg_f32(args, 5)?.max(0.01)
+    } else {
+        1.0
+    };
+    let layer = if args.len() >= 7 {
+        arg_i64(args, 6)?.clamp(0, 2) as u8
+    } else {
+        0
+    };
+    let order = if args.len() >= 8 {
+        arg_i64(args, 7)? as isize
+    } else {
+        1
+    };
+    ctx.commands.push(ScriptCommand::CreateCam {
+        id,
+        rect,
+        zoom,
+        pos: [0.0, 0.0],
+        layer,
+        order,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_cam_viewport(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetCamViewport {
+        id: arg_str(args, 0)?.to_string(),
+        rect: [
+            arg_f32(args, 1)?,
+            arg_f32(args, 2)?,
+            arg_f32(args, 3)?,
+            arg_f32(args, 4)?,
+        ],
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_cam_pos_id(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetCamPosId {
+        id: arg_str(args, 0)?.to_string(),
+        x: arg_f32(args, 1)?,
+        y: arg_f32(args, 2)?,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_cam_zoom_id(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetCamZoomId {
+        id: arg_str(args, 0)?.to_string(),
+        zoom: arg_f32(args, 1)?.max(0.01),
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_cam_angle_id(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetCamAngleId {
+        id: arg_str(args, 0)?.to_string(),
+        angle_deg: arg_f32(args, 1)?,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_destroy_cam(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::DestroyCam {
+        id: arg_str(args, 0)?.to_string(),
+    });
+    Ok(ScriptValue::Null)
+}
+
 pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
     vec![
         ScriptApiEntry::new(&["cam_zoom"], &[0], api_cam_zoom),
@@ -432,25 +523,23 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["flash"], &[2], api_flash),
         ScriptApiEntry::new(&["game_flash"], &[2], api_game_flash),
         ScriptApiEntry::new(&["fade"], &[3, 4], api_fade),
-        ScriptApiEntry::new(
-            &["overlay_flash", "cutscene_flash"],
-            &[2],
-            api_overlay_flash,
-        ),
-        ScriptApiEntry::new(&["overlay_fade", "cutscene_fade"], &[3], api_overlay_fade),
+        ScriptApiEntry::new(&["overlay_flash"], &[2], api_overlay_flash),
+        ScriptApiEntry::new(&["overlay_fade"], &[3], api_overlay_fade),
         ScriptApiEntry::new(&["bar_colors"], &[2], api_bar_colors),
         ScriptApiEntry::new(&["set_icon"], &[2], api_set_icon),
         ScriptApiEntry::new(&["icon_flip"], &[2], api_icon_flip),
-        ScriptApiEntry::new(&["icon_visible", "icon_vis"], &[2], api_icon_visible),
+        ScriptApiEntry::new(&["icon_visible"], &[2], api_icon_visible),
         ScriptApiEntry::new(&["icon_scale"], &[2], api_icon_scale),
-        ScriptApiEntry::new(
-            &["hud_element_visible", "hud_elem_vis"],
-            &[1, 2],
-            api_hud_element_visible,
-        ),
+        ScriptApiEntry::new(&["hud_element_visible"], &[1, 2], api_hud_element_visible),
         ScriptApiEntry::new(&["icon_bop"], &[2, 4], api_icon_bop),
         ScriptApiEntry::new(&["popup"], &[1, 2], api_popup),
         ScriptApiEntry::new(&["popups_vis"], &[1], api_popups_vis),
         ScriptApiEntry::new(&["popups_off"], &[2], api_popups_off),
+        ScriptApiEntry::new(&["create_cam"], &[5, 6, 7, 8], api_create_cam),
+        ScriptApiEntry::new(&["set_cam_viewport"], &[5], api_set_cam_viewport),
+        ScriptApiEntry::new(&["set_cam_pos_id"], &[3], api_set_cam_pos_id),
+        ScriptApiEntry::new(&["set_cam_zoom_id"], &[2], api_set_cam_zoom_id),
+        ScriptApiEntry::new(&["set_cam_angle_id"], &[2], api_set_cam_angle_id),
+        ScriptApiEntry::new(&["destroy_cam"], &[1], api_destroy_cam),
     ]
 }

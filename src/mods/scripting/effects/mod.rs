@@ -1,5 +1,7 @@
 //! Effect scripts: `effects/<id>.rhai` or `effects/<id>.lua`, loaded on the game thread and
-//! run block by block on their own worker thread (`core::audio::fx::script`).
+//! run block by block on their own worker thread (`core::audio::fx::script`). WebAssembly
+//! effects (`effects/<id>.wasm`, see [`load_effect_wasm`]) are loaded here too but run on the
+//! audio thread (`core::audio::fx::wasm`).
 //!
 //! An effect script is separate from gameplay scripts: it sees only its audio block, its
 //! parameters and its own state, never the game. Both languages share one contract:
@@ -21,9 +23,10 @@ use std::borrow::Cow;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use crate::core::audio::fx::param::ParamSet;
 use crate::core::audio::fx::param::ParamSpec;
 use crate::core::audio::fx::script::MAX_SCRIPT_PARAMS;
-use crate::core::audio::fx::{DspBlock, DspProgram};
+use crate::core::audio::fx::{DspBlock, DspProgram, ScriptFxStatus, WasmEffect};
 use crate::mods::ModRegistry;
 
 /// Longest a script may spend on one block before it is stopped as stuck, in milliseconds.
@@ -45,17 +48,7 @@ pub fn load_effect_script(
     id: &str,
     sample_rate: u32,
 ) -> Result<LoadedEffectScript, String> {
-    let id = id.trim();
-    let valid = !id.is_empty()
-        && id
-            .split('/')
-            .all(|part| !part.is_empty() && part != "." && part != "..")
-        && id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '/' | '.'));
-    if !valid {
-        return Err(format!("invalid effect id '{id}'"));
-    }
+    let id = checked_effect_id(id)?;
     let path = mods
         .resolve_with_extensions(&format!("effects/{id}"), &[".rhai", ".lua"])
         .ok_or_else(|| format!("no effects/{id}.rhai or effects/{id}.lua"))?;
@@ -68,6 +61,97 @@ pub fn load_effect_script(
             file: file.clone(),
         })
         .map_err(|e| format!("{file}: {e}"))
+}
+
+/// An effect id as given (`dir/name`, no `..`), or an error.
+fn checked_effect_id(id: &str) -> Result<&str, String> {
+    let id = id.trim();
+    let valid = !id.is_empty()
+        && id
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '/' | '.'));
+    if valid {
+        Ok(id)
+    } else {
+        Err(format!("invalid effect id '{id}'"))
+    }
+}
+
+/// A WebAssembly effect ready to insert in a chain (`core::audio::fx::wasm`).
+pub struct LoadedWasmEffect {
+    pub effect: WasmEffect,
+    pub status: Arc<ScriptFxStatus>,
+    pub params: Arc<ParamSet>,
+    /// Path of the module file, for messages.
+    pub file: String,
+}
+
+/// Loads `effects/<id>.wasm` for `sample_rate` Hz, with the parameters declared in the
+/// optional `effects/<id>.json`: `{ "params": [["name", min, max, default], ...] }` (the
+/// module's `set_param` indices follow this order).
+pub fn load_effect_wasm(
+    mods: &ModRegistry,
+    id: &str,
+    sample_rate: u32,
+) -> Result<LoadedWasmEffect, String> {
+    let id = checked_effect_id(id)?;
+    let path = mods
+        .resolve_with_extensions(&format!("effects/{id}"), &[".wasm"])
+        .ok_or_else(|| format!("no effects/{id}.wasm"))?;
+    let file = path.display().to_string();
+    let bytes = std::fs::read(&path).map_err(|e| format!("{file}: {e}"))?;
+    let specs = match mods.resolve_with_extensions(&format!("effects/{id}"), &[".json"]) {
+        None => Vec::new(),
+        Some(json_path) => {
+            let text = std::fs::read_to_string(&json_path)
+                .map_err(|e| format!("{}: {e}", json_path.display()))?;
+            wasm_param_specs(&text).map_err(|e| format!("{}: {e}", json_path.display()))?
+        }
+    };
+    let params = Arc::new(ParamSet::new(&specs));
+    let (effect, status) = WasmEffect::new(&bytes, Arc::clone(&params), sample_rate)
+        .map_err(|e| format!("{file}: {e}"))?;
+    Ok(LoadedWasmEffect {
+        effect,
+        status,
+        params,
+        file,
+    })
+}
+
+/// Reads `{ "params": [["name", min, max, default], ...] }`, keeping the order.
+pub fn wasm_param_specs(json: &str) -> Result<Vec<ParamSpec>, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(json).map_err(|e| format!("line {}: {e}", e.line()))?;
+    let entries = match value.get("params") {
+        None | Some(serde_json::Value::Null) => return Ok(Vec::new()),
+        Some(serde_json::Value::Array(items)) => items
+            .iter()
+            .map(|item| {
+                let parts = item
+                    .as_array()
+                    .ok_or("each parameter is [\"name\", min, max, default]")?;
+                let name = parts
+                    .first()
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or("a parameter's first entry is its name")?;
+                let range = parts
+                    .iter()
+                    .skip(1)
+                    .map(|v| {
+                        v.as_f64()
+                            .ok_or(format!("parameter '{name}': numbers expected"))
+                    })
+                    .collect::<Result<Vec<f64>, String>>()?;
+                Ok((name.to_string(), range))
+            })
+            .collect::<Result<Vec<_>, String>>()?,
+        Some(_) => return Err("'params' must be a list".to_string()),
+    };
+    checked_param_specs(entries)
 }
 
 /// Compiles an effect script by its extension (`rhai` or `lua`).
@@ -88,8 +172,16 @@ pub fn load_effect_source(
     }
 }
 
-/// Builds the parameter list from `(name, [min, max, default])` entries.
+/// Builds the parameter list from `(name, [min, max, default])` entries, sorted by name.
 fn param_specs(entries: Vec<(String, Vec<f64>)>) -> Result<Vec<ParamSpec>, String> {
+    let mut specs = checked_param_specs(entries)?;
+    // Declaration order of a map is not meaningful: keep a stable, sorted order.
+    specs.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(specs)
+}
+
+/// Builds the parameter list from `(name, [min, max, default])` entries, in their order.
+fn checked_param_specs(entries: Vec<(String, Vec<f64>)>) -> Result<Vec<ParamSpec>, String> {
     if entries.len() > MAX_SCRIPT_PARAMS {
         return Err(format!(
             "at most {MAX_SCRIPT_PARAMS} parameters, got {}",
@@ -124,8 +216,6 @@ fn param_specs(entries: Vec<(String, Vec<f64>)>) -> Result<Vec<ParamSpec>, Strin
             default,
         });
     }
-    // Declaration order of a map is not meaningful: keep a stable, sorted order.
-    specs.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(specs)
 }
 

@@ -35,7 +35,7 @@ fn find_slot() {
     "sserafim-kazuha"
 }
 
-fn onCreate() {
+fn on_create() {
     this.offsets = lip_sync_offsets();
     this.should_sing = false;
     this.last_anim = "";
@@ -49,7 +49,7 @@ fn onCreate() {
     char_attach_pose(slot, "lipsync", p.offset[0], p.offset[1], p.angle);
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.should_sing = false;
     this.last_anim = "";
     this.last_frame = 0;
@@ -59,7 +59,7 @@ fn onSongRetry() {
     char_attach_pose(slot, "lipsync", p.offset[0], p.offset[1], p.angle);
 }
 
-fn onSongEvent(ev) {
+fn on_event(ev) {
     let kind = ev.get("kind");
     let raw_val = ev.get("value");
     let event_name = kind;
@@ -86,7 +86,7 @@ fn onSongEvent(ev) {
     }
 }
 
-fn onUpdate() {
+fn on_update() {
     let target = find_slot();
     let cur = char_anim(target);
     if cur != this.last_anim {

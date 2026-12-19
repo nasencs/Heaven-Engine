@@ -7,7 +7,7 @@ fn find_slot(id) {
     ""
 }
 
-fn onCreate() {
+fn on_create() {
     let target = find_slot("spooky-dark");
     if target != "" {
         char_underlay(target, "spooky");
@@ -20,13 +20,13 @@ fn handle_note(target, ev) {
     }
 }
 
-fn onOpponentNoteHit(ev) {
+fn on_opp_hit(ev) {
     if char_id("dad") == "spooky-dark" {
         handle_note("dad", ev);
     }
 }
 
-fn onNoteHit(ev) {
+fn on_hit(ev) {
     if char_id("bf") == "spooky-dark" {
         handle_note("bf", ev);
     }

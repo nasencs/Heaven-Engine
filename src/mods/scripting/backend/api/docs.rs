@@ -1,4 +1,9 @@
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
 use serde::Serialize;
+
+use super::bindings::collect_api_entries;
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct ScriptApiDoc {
@@ -135,7 +140,7 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "char",
-        signature: "anim(t, name) / dance(t, force) / char_pos(t) / char_flip(t, x, y) / swap_char(role, id)",
+        signature: "play_anim(t, name[, force]) / play_anim_frame(t, name, frame[, force]) / dance(t[, force]) / char_pos(t) / char_flip(t, x, y) / swap_char(role, id)",
         category: "character",
         summary: "Character animations, transform and runtime swap",
     },
@@ -170,8 +175,8 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
         summary: "Bopper idle suffix of a prop (V-Slice idleSuffix): beat dances play idle<suffix> / danceLeft<suffix> / danceRight<suffix>",
     },
     ScriptApiDoc {
-        name: "text",
-        signature: "text(id, s, x, y, sz, hex) / hud_text(...) / set_text(id, s) / text_style(id, sz, hex)",
+        name: "spawn_text",
+        signature: "spawn_text(id, s, x, y, sz, hex) / spawn_hud_text(...) / set_text(id, s) / text_style(id, sz, hex)",
         category: "text",
         summary: "World and HUD dynamic text",
     },
@@ -197,7 +202,7 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
         name: "audio_fx",
         signature: "fx_add(target, name, kind) / fx_set(name, param, v) / fx_tween(name, param, v, beats[, ease]) / fx_bypass(name, on) / fx_remove(name) / fx_clear(target) / audio_pan(target, pan) / bus_create(name) / bus_volume(name, v) / snd_bus(tag, bus)",
         category: "audio",
-        summary: "Native effects on buses (master, music, sfx, ui, named), song stems (stem:inst/player/opponent/spectator/shared) and script sounds (snd:<tag>); kinds: lowpass, highpass, bandpass, notch, peak, lowshelf, highshelf, delay, reverb, drive, bitcrush, gain, limiter, or script:<id> for effects/<id>.rhai|.lua (fn process(buf, p) per block on its own thread, ~48 ms delay hidden on stems); pan -1..1; tweens in beats on the song clock",
+        summary: "Native effects on buses (master, music, sfx, ui, named), song stems (stem:inst/player/opponent/spectator/shared) and script sounds (snd:<tag>); kinds: lowpass, highpass, bandpass, notch, peak, lowshelf, highshelf, delay, reverb, drive, bitcrush, gain, limiter, script:<id> for effects/<id>.rhai|.lua (fn process(buf, p) per block on its own thread, ~48 ms delay hidden on stems), or wasm:<id> for effects/<id>.wasm (WebAssembly on the audio thread, no delay, instruction budget, params in effects/<id>.json); pan -1..1; tweens in beats on the song clock",
     },
     ScriptApiDoc {
         name: "audio_analysis",
@@ -239,11 +244,11 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
         name: "start_cutscene",
         signature: "start_cutscene(id | map) / skip_cutscene() / cutscene_id()",
         category: "cutscene",
-        summary: "Queue a cutscene timeline from gameplay/cutscenes/<id>.json or a map of the same shape; hooks cutscene_start/step/end/skip",
+        summary: "Queue a cutscene timeline from gameplay/cutscenes/<id>.json or a map of the same shape; hooks on_cutscene_start/on_cutscene_step/on_cutscene_end/on_cutscene_skip",
     },
     ScriptApiDoc {
-        name: "shader",
-        signature: "shader(t, path) / shader_val(t, k, v) / shader_vec(...) / blend(t, m) / clear_shader(t)",
+        name: "set_shader",
+        signature: "set_shader(t, path) / shader_val(t, k, v) / shader_vec(...) / set_blend(t, m) / clear_shader(t)",
         category: "shader",
         summary: "Custom WGSL/WESL or OpenFL GLSL (.frag) shaders, blend modes and presets; GLSL uniforms are set by name with shader_val/shader_vec",
     },
@@ -293,6 +298,192 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
         name: "discord_rpc",
         signature: "set_discord_presence(details[, state, large_image, large_text, small_image, small_text]) / clear_discord_presence()",
         category: "system",
-        summary: "Override or restore Discord Rich Presence from menu or gameplay scripts (aliases: discord_rpc, reset_discord_presence)",
+        summary: "Override or restore Discord Rich Presence from menu or gameplay scripts",
+    },
+    ScriptApiDoc {
+        name: "cam_shader",
+        signature: "set_cam_shader(cam, path) / cam_shader_val(cam, key, v) / cam_shader_vec(cam, key, x, y[, z, w]) / clear_cam_shader([cam])",
+        category: "shader",
+        summary: "Fullscreen WGSL/WESL or OpenFL GLSL (.frag) post-process shaders on game, hud, overlay, or named sub-cameras",
+    },
+    ScriptApiDoc {
+        name: "sub_camera",
+        signature: "create_cam(id, x, y, w, h[, zoom, layer, order]) / set_cam_viewport(id, x, y, w, h) / set_cam_pos_id(id, x, y) / set_cam_zoom_id(id, zoom) / set_cam_angle_id(id, deg) / destroy_cam(id)",
+        category: "camera",
+        summary: "Dynamic secondary / picture-in-picture cameras with logical 1280x720 viewports",
+    },
+    ScriptApiDoc {
+        name: "set_atlas_symbol_frame",
+        signature: "set_atlas_symbol_frame(target, symbol, frame)",
+        category: "character",
+        summary: "Override the displayed frame of a named symbol inside a character's Adobe Animate atlas (frame < 0 clears)",
+    },
+    ScriptApiDoc {
+        name: "swap_stage",
+        signature: "swap_stage(stage_id)",
+        category: "stage",
+        summary: "Swap the active stage at runtime, keeping dynamic script props and updating character slots/zoom",
+    },
+    ScriptApiDoc {
+        name: "gameover_config",
+        signature: "set_gameover_suffix(music[, sfx[, anim]]) / set_gameover_music(music[, confirm]) / set_gameover_sound(sfx) / set_gameover_quote(path) / set_gameover_char(char_id) / set_gameover_bg(hex) / set_gameover_flash(hex[, dur]) / set_gameover_can_exit(bool)",
+        category: "gameplay",
+        summary: "Customize the Game Over screen: music/loss-sound/animation suffixes, explicit audio, a one-death quote, a replacement character, background color, flash, and whether the player can exit",
+    },
+    ScriptApiDoc {
+        name: "set_strum_alpha",
+        signature: "set_strum_alpha(side, alpha)",
+        category: "notes",
+        summary: "Set continuous alpha (0..1) for all lanes of player, opponent, or both strumlines",
+    },
+    ScriptApiDoc {
+        name: "freeplay_modding",
+        signature: "set_freeplay_locked(song_id, locked) / set_freeplay_order(song_id, priority)",
+        category: "menu",
+        summary: "Lock/unlock songs in Freeplay and override their sort priority",
+    },
+    ScriptApiDoc {
+        name: "title_modding",
+        signature: "set_title_bg(path[, scale]) / add_intro_texts(pairs)",
+        category: "menu",
+        summary: "Override the title screen background image and append extra [line1, line2] intro text pairs",
+    },
+    ScriptApiDoc {
+        name: "story_level_overrides",
+        signature: "set_story_level_songs(level_id, songs) / set_story_level_title(level_id, path) / set_story_level_bg(level_id, hex) / set_story_level_name(level_id, name) / set_story_level_prop(level_id, index, asset_path) / set_story_level_variations(level_id, variations) / set_story_selector_arrows(level_id, atlas_path, idle_prefix, toggle_prefix) / set_story_variation_nametag(level_id, variation, asset_path, scale_x, scale_y, off_x, off_y) / story_variation()",
+        category: "menu",
+        summary: "Dynamically override a Story Mode week's song playlist, title image, background hex color, display name, prop asset paths, selectable variations (cycled with Q/E), custom variation selector arrows, or custom variation nametags; story_variation() returns the selected variation",
+    },
+    ScriptApiDoc {
+        name: "prop_clip",
+        signature: "set_prop_clip(id, x, y, w, h) / clear_prop_clip(id)",
+        category: "stage",
+        summary: "Crop a sprite prop to a pixel sub-rectangle without stretching (Bevy Sprite::rect); clear_prop_clip restores the full image",
     },
 ];
+
+/// Generates a Lua Language Server (`---@meta`) definition file covering every registered
+/// scripting API function and canonical hook.
+///
+/// Regenerate `docs/heaven_api.lua` with `cargo run -- --dump-lua-defs:docs/heaven_api.lua`
+/// whenever scripting bindings or [`SCRIPT_API_CATALOG`] change.
+pub fn generate_lua_definitions() -> String {
+    let mut out = String::with_capacity(16 * 1024);
+    out.push_str(
+        "---@meta\n\
+         -- Heaven Engine Scripting API definitions for Lua Language Server (VS Code / LuaLS).\n\
+         -- Auto-generated from `SCRIPT_API_CATALOG` and `collect_api_entries()`.\n\
+         -- Regenerate with: `cargo run -- --dump-lua-defs:docs/heaven_api.lua`\n\
+         --\n\
+         -- Canonical naming convention (both Lua and Rhai):\n\
+         --   - Functions: snake_case with explicit verbs (`play_anim`, `set_shader`, `set_discord_presence`).\n\
+         --   - Hooks:     snake_case with `on_` prefix (`on_create`, `on_update`, `on_beat`, `on_opp_hit`, `on_event`).\n\n\
+         ---@class HeavenEvent\n\
+         ---@field elapsed? number Frame delta time in seconds (`on_update`, `on_menu_update`).\n\
+         ---@field dt? number Alias of `elapsed`.\n\
+         ---@field beat? integer Current song beat (`on_beat`).\n\
+         ---@field step? integer Current song step (`on_step`).\n\
+         ---@field measure? integer Current song measure (`on_measure`).\n\
+         ---@field name? string Event name (`on_event`).\n\
+         ---@field value? any Event payload (`on_event`).\n\
+         ---@field lane? integer Note lane 0..3 (`on_hit`, `on_opp_hit`, `on_miss`).\n\
+         ---@field direction? integer Alias of `lane`.\n\
+         ---@field kind? string Note kind (`on_hit`, `on_opp_hit`, `on_miss`).\n\
+         ---@field rating? string Judgement name (`on_hit`).\n\
+         ---@field state? string Active menu screen (`on_state_change_end`, `on_menu_update`).\n\
+         ---@field level? string Story level id (`on_story_change`).\n\
+         ---@field difficulty? string Selected difficulty (`on_story_change`, `on_state_change_end`).\n\n\
+         -- ============================================================================\n\
+         -- Canonical Hooks (implement any of these in your script)\n\
+         -- ============================================================================\n\
+         -- function on_create() end\n\
+         -- function on_destroy() end\n\
+         -- function on_update(e) end          -- e.elapsed (seconds)\n\
+         -- function on_song_loaded() end\n\
+         -- function on_song_start() end\n\
+         -- function on_song_end() end\n\
+         -- function on_beat(e) end            -- e.beat\n\
+         -- function on_step(e) end            -- e.step\n\
+         -- function on_measure(e) end         -- e.measure\n\
+         -- function on_hit(e) end             -- e.lane, e.kind, e.rating\n\
+         -- function on_opp_hit(e) end         -- e.lane, e.kind\n\
+         -- function on_miss(e) end            -- e.lane, e.kind\n\
+         -- function on_ghost_miss(e) end\n\
+         -- function on_hold_drop(e) end\n\
+         -- function on_event(e) end           -- e.name, e.value\n\
+         -- function on_pause() end\n\
+         -- function on_resume() end\n\
+         -- function on_game_over() end\n\
+         -- function on_retry() end\n\
+         -- function on_state_change_end(e) end -- global menu scripts\n\
+         -- function on_menu_update(e) end      -- global menu scripts\n\
+         -- function on_story_change(e) end     -- global menu scripts\n\n\
+         -- ============================================================================\n\
+         -- API Reference Overview (from SCRIPT_API_CATALOG)\n\
+         -- ============================================================================\n",
+    );
+
+    for doc in SCRIPT_API_CATALOG {
+        let _ = writeln!(
+            out,
+            "-- [{}] {}: {}",
+            doc.category, doc.signature, doc.summary
+        );
+    }
+
+    out.push_str(
+        "\n-- ============================================================================\n\
+         -- Global Functions (all registered runtime bindings)\n\
+         -- ============================================================================\n\n",
+    );
+
+    // Collect every unique function name -> sorted arities + matching catalog doc if available.
+    let mut by_name: BTreeMap<&'static str, Vec<usize>> = BTreeMap::new();
+    for entry in collect_api_entries() {
+        for &name in entry.names {
+            let slot = by_name.entry(name).or_default();
+            for &arity in entry.arities {
+                if !slot.contains(&arity) {
+                    slot.push(arity);
+                }
+            }
+        }
+    }
+
+    for (name, mut arities) in by_name {
+        arities.sort_unstable();
+        let min_arity = arities.first().copied().unwrap_or(0);
+        let max_arity = arities.last().copied().unwrap_or(0);
+
+        if let Some(doc) = find_catalog_doc(name) {
+            let _ = writeln!(out, "--- {} (`{}`)", doc.summary, doc.signature);
+        }
+
+        let mut params = Vec::with_capacity(max_arity);
+        for idx in 1..=max_arity {
+            let p = format!("arg{idx}");
+            if idx > min_arity {
+                let _ = writeln!(out, "---@param {p}? any");
+            } else {
+                let _ = writeln!(out, "---@param {p} any");
+            }
+            params.push(p);
+        }
+        let _ = writeln!(out, "---@return any");
+        let _ = writeln!(out, "function {name}({}) end\n", params.join(", "));
+    }
+
+    out
+}
+
+fn find_catalog_doc(fn_name: &str) -> Option<&'static ScriptApiDoc> {
+    SCRIPT_API_CATALOG.iter().find(|doc| {
+        doc.name == fn_name
+            || doc.signature.split('/').any(|part| {
+                part.trim()
+                    .split('(')
+                    .next()
+                    .is_some_and(|head| head.trim() == fn_name)
+            })
+    })
+}

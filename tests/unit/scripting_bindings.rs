@@ -27,7 +27,84 @@ fn api_entries_have_unique_name_arity_pairs_and_supported_arities() {
             }
         }
     }
-    assert_eq!(seen.len(), 641);
+    assert_eq!(seen.len(), 576);
+}
+
+#[test]
+fn hooks_only_resolve_canonical_names() {
+    use crate::mods::ModRegistry;
+    use crate::mods::scripting::api::{ScriptCommand, ScriptStateSnapshot};
+    use crate::mods::scripting::events::{HookKind, ScriptEvent};
+    use crate::mods::scripting::{ScriptHost, ScriptSource};
+    use crate::mods::store::ModStore;
+
+    let cases = [
+        (
+            "rhai",
+            r#"
+fn onCreate() { log("bad"); }
+fn create() { log("bad"); }
+fn on_create() { log("ok-rhai"); }
+"#,
+            "ok-rhai",
+        ),
+        (
+            "lua",
+            r#"
+function onCreate() log("bad") end
+function create() log("bad") end
+function on_create() log("ok-lua") end
+"#,
+            "ok-lua",
+        ),
+    ];
+
+    for (ext, code, expected) in cases {
+        let dir =
+            std::env::temp_dir().join(format!("heaven-canon-hooks-{ext}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mods = ModRegistry::discover(dir.clone(), dir.join("mods-missing"));
+        let mut host = ScriptHost::with_registry(mods.clone());
+        host.load_source(
+            ext,
+            ScriptSource::inline(format!("legacy.{ext}"), format!("demo-{ext}"), code),
+        )
+        .unwrap();
+        let mut store = ModStore::with_root(&dir);
+        let mut ctx = host.make_context(ScriptStateSnapshot::default(), &mods, &mut store);
+        let mut ev = ScriptEvent::new(HookKind::Create);
+        host.dispatch(&HookKind::Create, &mut ev, &mut ctx);
+        let ctx = host.finalize_context(ctx, &mut store);
+        let messages: Vec<&str> = ctx
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                ScriptCommand::Log { message, .. } => Some(message.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(messages, vec![expected], "{ext}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn lua_definitions_file_matches_generator() {
+    use crate::mods::scripting::backend::api::docs::generate_lua_definitions;
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/heaven_api.lua");
+    let on_disk = std::fs::read_to_string(&path).unwrap_or_else(|err| {
+        panic!(
+            "failed to read {} ({err}); regenerate with `cargo run -- --dump-lua-defs:docs/heaven_api.lua`",
+            path.display()
+        )
+    });
+    let generated = generate_lua_definitions();
+    assert!(
+        on_disk == generated,
+        "docs/heaven_api.lua is out of sync with scripting bindings/catalog; regenerate with `cargo run -- --dump-lua-defs:docs/heaven_api.lua`"
+    );
 }
 
 #[test]

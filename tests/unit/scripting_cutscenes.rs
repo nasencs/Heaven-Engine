@@ -80,7 +80,7 @@ fn start_skip_and_query_cutscenes_from_rhai() {
     check(
         "rhai",
         r#"
-        fn create() {
+        fn on_create() {
             start_cutscene("intro");
             start_cutscene(#{ "id": "dyn", "skippable": false, "steps": [
                 #{ "type": "wait", "seconds": 0.5 },
@@ -103,7 +103,7 @@ fn start_skip_and_query_cutscenes_from_lua() {
     check(
         "lua",
         r#"
-        function create()
+        function on_create()
             start_cutscene("intro")
             start_cutscene({ id = "dyn", skippable = false, steps = {
                 { type = "wait", seconds = 0.5 },

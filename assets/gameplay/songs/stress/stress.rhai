@@ -112,7 +112,7 @@ fn flicker_alpha_at(shot_age) {
     0.0
 }
 
-fn onCreate() {
+fn on_create() {
     this.timings = [];
     this.next_idx = 0;
     this.runner_seq = 0;
@@ -123,7 +123,7 @@ fn onCreate() {
     this.timings = build_runner_timings();
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.has_played_cutscene = true;
     clear_active_runners(this.runners);
     this.runners = [];
@@ -132,7 +132,7 @@ fn onSongRetry() {
     this.last_now_ms = 0.0;
 }
 
-fn onCountdownStart(ev) {
+fn on_countdown_start(ev) {
     if !story_mode() || variation() == "pico" { return; }
     if !this.has_played_cutscene {
         this.has_played_cutscene = true;
@@ -141,7 +141,7 @@ fn onCountdownStart(ev) {
     }
 }
 
-fn onUpdate() {
+fn on_update() {
     let now_ms = time();
     let elapsed = dt();
     if now_ms < this.last_now_ms - 50.0 {

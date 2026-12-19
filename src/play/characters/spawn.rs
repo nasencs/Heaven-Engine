@@ -204,6 +204,8 @@ pub fn spawn_single_character_with_underlay(
         mod_visible: !mirror_of.is_some(),
         mod_z: None,
         script_anim_override: false,
+        symbol_frame_overrides: std::collections::HashMap::new(),
+        symbol_overrides_dirty: false,
         sheet_entity,
         piece_entities,
         composite_rt: None,

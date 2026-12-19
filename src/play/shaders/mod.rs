@@ -1,3 +1,4 @@
+pub mod custom_post;
 pub mod defs;
 pub mod glsl;
 pub mod material;
@@ -13,6 +14,7 @@ use bevy::sprite_render::{SpriteMaterial, SpriteMaterialPlugin};
 use crate::play::characters::sync_characters;
 use crate::play::stage::sync_stage_props;
 
+use custom_post::CustomCameraPostPlugin;
 use material::FunkinSpriteMaterial;
 use rain_post::RainCameraEffect;
 use stage_blend_post::StageBlendPostPlugin;
@@ -64,11 +66,13 @@ type ExitShaderCamerasQuery<'w, 's> = Query<
     Entity,
     (
         With<Camera2d>,
-        With<IsDefaultUiCamera>,
         Or<(
             With<RainCameraEffect>,
             With<stage_blend_post::StageBlendPostUniform>,
             With<stage_blend_post::StageBlendPostImages>,
+            With<custom_post::CustomCameraPost>,
+            With<custom_post::CustomCameraPostShader>,
+            With<custom_post::CustomCameraPostUniform>,
         )>,
     ),
 >;
@@ -100,6 +104,9 @@ fn cleanup_stage_shaders_when_exited(
             RainCameraEffect,
             stage_blend_post::StageBlendPostUniform,
             stage_blend_post::StageBlendPostImages,
+            custom_post::CustomCameraPost,
+            custom_post::CustomCameraPostShader,
+            custom_post::CustomCameraPostUniform,
         )>();
     }
     for ent in &overlays {
@@ -140,6 +147,7 @@ impl Plugin for FunkinShadersPlugin {
             SpriteMaterialPlugin::<FunkinSpriteMaterial>::default(),
             FullscreenMaterialPlugin::<RainCameraEffect>::default(),
             StageBlendPostPlugin,
+            CustomCameraPostPlugin,
         ))
         .add_systems(
             Update,

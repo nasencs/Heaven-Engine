@@ -74,7 +74,7 @@ fn pick_shot_dir(raw_dir) {
     dir
 }
 
-fn onCreate() {
+fn on_create() {
     this.shoot_notes = [];
     this.shoot_idx = 0;
     this.last_now_ms = 0.0;
@@ -85,7 +85,7 @@ fn onCreate() {
     }
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.shoot_idx = 0;
     this.last_now_ms = 0.0;
     let target = find_slot("pico-speaker");
@@ -94,7 +94,7 @@ fn onSongRetry() {
     }
 }
 
-fn onUpdate() {
+fn on_update() {
     let target = find_slot("pico-speaker");
     if target == "" { return; }
     let now_ms = time();

@@ -177,6 +177,7 @@ pub fn compute_layers_bounds(
             0,
             &mut scratch,
             None,
+            None,
         );
         if expand_pieces_bounds(&scratch, &mut bounds) {
             any = true;
@@ -424,6 +425,7 @@ fn sample_layer_ticks(
             0,
             &mut frame_pieces,
             None,
+            None,
         );
         out.push(frame_pieces);
     }
@@ -520,6 +522,7 @@ pub fn collect_symbol_anchors(
             0,
             &mut frame_pieces,
             Some((&kw, &mut anchors)),
+            None,
         );
         out.push(anchors);
     }
@@ -615,6 +618,66 @@ pub(crate) fn resolve_child_tick(
     }
 }
 
+/// Re-evaluates a single animation frame with per-symbol frame overrides applied.
+/// Keeps pre-baked [`CompositeClip`] frames untouched when no overrides are active.
+pub fn evaluate_frame_with_overrides(
+    atlas: &AnimateAtlas,
+    indices: &HashMap<String, usize>,
+    anim: &BaseAnimationData,
+    frame_cursor: usize,
+    overrides: &HashMap<String, usize>,
+) -> Option<Vec<CompositePiece>> {
+    if anim.name.is_empty() {
+        return None;
+    }
+    let query = if anim.prefix.is_empty() {
+        &anim.name
+    } else {
+        &anim.prefix
+    };
+    let (layers, ticks): (&[AnimateTimelineLayer], Vec<usize>) =
+        if anim.anim_type.eq_ignore_ascii_case("symbol")
+            && let Some(layers) = find_symbol_layers(atlas, query)
+        {
+            (layers, (0..layers_duration(layers)).collect())
+        } else {
+            let label_ticks = atlas.find_frame_label_indices(query);
+            if !label_ticks.is_empty() {
+                (&atlas.main_layers, label_ticks)
+            } else if let Some(layers) = find_symbol_layers(atlas, query) {
+                (layers, (0..layers_duration(layers)).collect())
+            } else if !atlas.main_layers.is_empty() {
+                (
+                    &atlas.main_layers,
+                    (0..layers_duration(&atlas.main_layers)).collect(),
+                )
+            } else {
+                return None;
+            }
+        };
+    let tick = if anim.frame_indices.is_empty() {
+        *ticks.get(frame_cursor)?
+    } else {
+        let mapped = *anim.frame_indices.get(frame_cursor)?;
+        *ticks.get(mapped)?
+    };
+    let mut out = Vec::new();
+    let ov = (!overrides.is_empty()).then_some(overrides);
+    collect_tick(
+        atlas,
+        indices,
+        layers,
+        tick,
+        [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        [1.0; 4],
+        0,
+        &mut out,
+        None,
+        ov,
+    );
+    Some(out)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn collect_single_layer_frame_pieces(
     atlas: &AnimateAtlas,
@@ -652,6 +715,7 @@ pub(crate) fn collect_single_layer_frame_pieces(
                         elem_color,
                         depth + 1,
                         out,
+                        None,
                         None,
                     );
                 }
@@ -719,6 +783,7 @@ fn collect_tick(
     depth: u8,
     out: &mut Vec<CompositePiece>,
     mut anchor_filter: Option<(&str, &mut Vec<SymbolAnchor>)>,
+    symbol_overrides: Option<&HashMap<String, usize>>,
 ) {
     if depth > 12 {
         return;
@@ -743,13 +808,26 @@ fn collect_tick(
             if let Some(sym) = &elem.symbol_name {
                 if let Some(sub_layers) = find_symbol_layers(atlas, sym) {
                     let dur = layers_duration(sub_layers);
-                    if let Some(child_tick) = resolve_child_tick(
-                        &elem.loop_mode,
-                        elem.first_frame,
-                        elem.last_frame,
-                        rel_tick,
-                        dur,
-                    ) {
+                    let child_tick = symbol_overrides
+                        .and_then(|ov| {
+                            ov.get(sym).or_else(|| {
+                                let leaf = sym.rsplit('/').next().unwrap_or(sym);
+                                ov.get(leaf)
+                            })
+                        })
+                        .copied()
+                        .filter(|_| dur > 0)
+                        .map(|f| f.min(dur - 1))
+                        .or_else(|| {
+                            resolve_child_tick(
+                                &elem.loop_mode,
+                                elem.first_frame,
+                                elem.last_frame,
+                                rel_tick,
+                                dur,
+                            )
+                        });
+                    if let Some(child_tick) = child_tick {
                         collect_tick(
                             atlas,
                             indices,
@@ -760,6 +838,7 @@ fn collect_tick(
                             depth + 1,
                             out,
                             anchor_filter.as_mut().map(|(kw, vec)| (*kw, &mut **vec)),
+                            symbol_overrides,
                         );
                     }
                 } else if let Some(bm) = &elem.bitmap_fallback {

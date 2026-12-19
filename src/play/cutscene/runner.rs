@@ -155,6 +155,9 @@ pub fn tick_cutscene_timeline(
     mut playlist: ResMut<PlayStatePlaylist>,
 ) {
     let song_id = state.chart.song_id.clone();
+    let s = &mut *state;
+    s.cutscenes
+        .set_context(&s.current_difficulty, &s.current_variation);
     if !song_id.is_empty() && state.cutscenes.registered_song() != Some(song_id.as_str()) {
         let cutscenes = read_all_cutscenes(&mods, &mut host);
         state

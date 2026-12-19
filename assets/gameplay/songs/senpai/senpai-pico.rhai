@@ -1,18 +1,18 @@
 // Senpai (Pico mix) song script (ported from senpai-pico.hxc + senpai-pico.hxc conversation to heaven-engine Rhai)
 
-fn onCreate() {
+fn on_create() {
     this.has_played_cutscene = false;
     this.fade_step = 0;
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.has_played_cutscene = true;
     if prop_exists("senpai_black") {
         despawn("senpai_black");
     }
 }
 
-fn onCountdownStart(ev) {
+fn on_countdown_start(ev) {
     if !this.has_played_cutscene {
         this.has_played_cutscene = true;
         ev.cancel();
@@ -45,7 +45,7 @@ fn senpai_fade_tick() {
     }
 }
 
-fn onDialogueLine(ev) {
+fn on_dialogue_line(ev) {
     let spk = dialogue_speaker();
     if spk == "senpai-bwuh" {
         dialogue_music(false);

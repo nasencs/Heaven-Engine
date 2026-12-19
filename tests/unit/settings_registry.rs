@@ -47,6 +47,7 @@ fn registry_covers_the_full_preferences_schema() {
         "vsyncMode",
         "naughtyness",
         "downscroll",
+        "middlescroll",
         "flashingLights",
         "zoomCamera",
         "subtitles",

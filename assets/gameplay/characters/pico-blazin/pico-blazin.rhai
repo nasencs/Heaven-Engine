@@ -84,11 +84,10 @@ fn is_darnell_in_uppercut() {
     a == "uppercut" || a == "uppercut-hold"
 }
 
-fn onCreate() {
+fn on_create() {
     this.alternate = false;
     this.cant_uppercut = false;
-    global_set("gameover_music_suffix", "-pico");
-    global_set("gameover_blueball_suffix", "-pico-gutpunch");
+    set_gameover_suffix("-pico", "-pico-gutpunch");
     global_set("pause_music_suffix", "-pico");
     let target = get_target();
     if target != "" {
@@ -97,11 +96,10 @@ fn onCreate() {
     }
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.alternate = false;
     this.cant_uppercut = false;
-    global_set("gameover_music_suffix", "-pico");
-    global_set("gameover_blueball_suffix", "-pico-gutpunch");
+    set_gameover_suffix("-pico", "-pico-gutpunch");
     global_set("pause_music_suffix", "-pico");
     let target = get_target();
     if target != "" {
@@ -156,19 +154,19 @@ fn handle_blazin_hit(state, ev) {
     state
 }
 
-fn onNoteHit(ev) {
+fn on_hit(ev) {
     let next = handle_blazin_hit(#{ alternate: this.alternate, cant_uppercut: this.cant_uppercut }, ev);
     this.alternate = next.alternate;
     this.cant_uppercut = next.cant_uppercut;
 }
 
-fn onOpponentNoteHit(ev) {
+fn on_opp_hit(ev) {
     let next = handle_blazin_hit(#{ alternate: this.alternate, cant_uppercut: this.cant_uppercut }, ev);
     this.alternate = next.alternate;
     this.cant_uppercut = next.cant_uppercut;
 }
 
-fn onNoteMiss(ev) {
+fn on_miss(ev) {
     let target = get_target();
     if target == "" { return; }
     let kind = ev.get("kind");
@@ -220,7 +218,7 @@ fn onNoteMiss(ev) {
     else if kind == "weekend-1-reversefakeout" { play_idle(target); }
 }
 
-fn onNoteGhostMiss(ev) {
+fn on_ghost_miss(ev) {
     let target = get_target();
     if target == "" { return; }
     let hc = ev.get("health_change");

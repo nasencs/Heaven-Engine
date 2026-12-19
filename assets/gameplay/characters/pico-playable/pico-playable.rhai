@@ -42,51 +42,49 @@ fn handle_pico_note_miss(target, ev) {
     }
 }
 
-fn onCreate() {
+fn on_create() {
     import "./CasingSprite" as casing_mod;
     import "./PicoBloodPool" as blood_mod;
     import "./PicoDopplegangerSprite" as dopple_mod;
     this.casing = casing_mod::new_casing_state();
     this.blood_pool = blood_mod::new_blood_pool_state(0.0, 0.0);
     this.doppelganger_asset = dopple_mod::doppelganger_asset();
-    global_set("gameover_music_suffix", "-pico");
-    global_set("gameover_blueball_suffix", "-pico");
+    set_gameover_suffix("-pico");
     global_set("pause_music_suffix", "-pico");
 }
 
-fn onSongRetry() {
+fn on_retry() {
     import "./CasingSprite" as casing_mod;
     this.casing = casing_mod::clear_casings();
-    global_set("gameover_music_suffix", "-pico");
-    global_set("gameover_blueball_suffix", "-pico");
+    set_gameover_suffix("-pico");
     global_set("pause_music_suffix", "-pico");
 }
 
-fn onUpdate() {
+fn on_update() {
     import "./PicoBloodPool" as blood_mod;
     this.blood_pool = blood_mod::update_blood_pool(this.blood_pool, dt());
 }
 
-fn onNoteHit(ev) {
+fn on_hit(ev) {
     if char_id("bf") == "pico-playable" {
         if handle_pico_note_hit("bf", ev) { this.casing.pending_rolls += 1; }
     }
 }
 
-fn onOpponentNoteHit(ev) {
+fn on_opp_hit(ev) {
     if char_id("dad") == "pico-playable" {
         if handle_pico_note_hit("dad", ev) { this.casing.pending_rolls += 1; }
     }
 }
 
-fn onNoteMiss(ev) {
+fn on_miss(ev) {
     if char_id("bf") == "pico-playable" {
         handle_pico_note_miss("bf", ev);
     }
 }
 
-fn onGameOver() {
+fn on_game_over() {
     if char_id("dad") == "tankman" {
-        global_set("death_quote_sfx", pick_pico_death_quote());
+        set_gameover_quote(pick_pico_death_quote());
     }
 }

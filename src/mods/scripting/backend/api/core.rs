@@ -303,7 +303,7 @@ fn api_sec_to_ms(_: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptVa
 
 pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
     vec![
-        ScriptApiEntry::new(&["log", "trace"], &[1], api_log),
+        ScriptApiEntry::new(&["log"], &[1], api_log),
         ScriptApiEntry::new(&["warn"], &[1], api_warn),
         ScriptApiEntry::new(&["err"], &[1], api_err),
         ScriptApiEntry::new(&["song"], &[0], api_song),
@@ -331,9 +331,9 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["cfg"], &[2], api_cfg),
         ScriptApiEntry::new(&["dir_exists"], &[1], api_dir_exists),
         ScriptApiEntry::new(&["ls"], &[1], api_ls),
-        ScriptApiEntry::new(&["read_merged", "read_file_merged"], &[1], api_read_merged),
-        ScriptApiEntry::new(&["from_json", "json_parse"], &[1], api_from_json),
-        ScriptApiEntry::new(&["to_json", "json_stringify"], &[1], api_to_json),
+        ScriptApiEntry::new(&["read_merged"], &[1], api_read_merged),
+        ScriptApiEntry::new(&["from_json"], &[1], api_from_json),
+        ScriptApiEntry::new(&["to_json"], &[1], api_to_json),
         ScriptApiEntry::new(&["screen_w"], &[0], api_screen_w),
         ScriptApiEntry::new(&["screen_h"], &[0], api_screen_h),
         ScriptApiEntry::new(&["screen_size"], &[0], api_screen_size),

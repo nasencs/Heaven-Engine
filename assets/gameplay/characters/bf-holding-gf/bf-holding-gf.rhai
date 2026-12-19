@@ -11,10 +11,10 @@ fn pick_jeff_death_quote() {
     "gameplay/characters/bf-holding-gf/sounds/jeff-gameover-" + choice
 }
 
-fn onCreate() {
+fn on_create() {
     global_set("death_quote_pool", "bf-holding-gf");
 }
 
-fn onGameOver() {
-    global_set("death_quote_sfx", pick_jeff_death_quote());
+fn on_game_over() {
+    set_gameover_quote(pick_jeff_death_quote());
 }

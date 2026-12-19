@@ -38,7 +38,7 @@ fn find_gf_slot() {
     ""
 }
 
-fn onCreate() {
+fn on_create() {
     this.is_beautiful = false;
     let slot = find_gf_slot();
     if slot != "" {
@@ -46,7 +46,7 @@ fn onCreate() {
     }
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.is_beautiful = false;
     let slot = find_gf_slot();
     if slot != "" {
@@ -54,7 +54,7 @@ fn onSongRetry() {
     }
 }
 
-fn onSongEvent(ev) {
+fn on_event(ev) {
     let kind = ev.get("kind");
     let raw_val = ev.get("value");
     let event_name = kind;

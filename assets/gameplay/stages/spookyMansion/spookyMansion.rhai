@@ -1,11 +1,11 @@
 // Spooky Mansion stage script (ported from spookyMansion.hxc to heaven-engine Rhai)
 
-fn onCreate() {
+fn on_create() {
     this.lightning_strike_beat = 0;
     this.lightning_strike_offset = 8;
 }
 
-fn onBeatHit() {
+fn on_beat() {
     let b = beat();
     let strike = false;
     let play_sound = true;
@@ -27,7 +27,7 @@ fn onBeatHit() {
         sfx("gameplay/stages/spookyMansion/sounds/thunder-" + idx + ".ogg", 1.0);
     }
 
-    anim("halloweenBG", "lightning");
+    play_anim("halloweenBG", "lightning");
     this.lightning_strike_beat = b;
     this.lightning_strike_offset = rand_int(8, 24);
 
@@ -35,7 +35,7 @@ fn onBeatHit() {
     gf_anim("scared");
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.lightning_strike_beat = 0;
     this.lightning_strike_offset = 8;
 }

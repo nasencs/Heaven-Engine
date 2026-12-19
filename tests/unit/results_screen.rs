@@ -345,13 +345,13 @@ fn score_digits_right_align_and_percent_digits_shift() {
 
 #[test]
 fn results_script_apis_queue_commands() {
-    let rhai = r#"fn create() {
+    let rhai = r#"fn on_create() {
         set_sticker_pack("bonus-weekend1");
         set_results_character("pico");
         skip_results();
         skip_results(false);
     }"#;
-    let lua = r#"function create()
+    let lua = r#"function on_create()
         set_sticker_pack("bonus-weekend1")
         set_results_character("pico")
         skip_results()
@@ -391,7 +391,7 @@ fn results_script_apis_queue_commands() {
         crate::scripting::ScriptSource::inline(
             "bad.rhai",
             "demo",
-            r#"fn create() { set_sticker_pack("../x"); }"#,
+            r#"fn on_create() { set_sticker_pack("../x"); }"#,
         ),
     )
     .unwrap();

@@ -115,7 +115,7 @@ fn apply_body_geom(
     visibility: &mut Mut<'_, Visibility>,
 ) {
     let geom = compute_sustain_geometry(note, strum, style, vis_pos, vis.end_raw_h);
-    if !geom.visible || geom.body_height_px <= 0.5 || (strum.middlescroll && !strum.is_player) {
+    if !geom.visible || geom.body_height_px <= 0.5 {
         set_visibility(visibility, Visibility::Hidden);
         return;
     }
@@ -126,9 +126,14 @@ fn apply_body_geom(
         style.sustains_offset[0]
     };
     set_visibility(visibility, Visibility::Visible);
+    // Heights are set through the custom size; the width follows the middlescroll layout.
     let scale = {
         let t: &Mut<'_, Transform> = &*transform;
-        t.scale
+        Vec3::new(
+            style.sustains_scale * strum.middlescroll_scale(),
+            t.scale.y,
+            t.scale.z,
+        )
     };
     let z = hold_z(strum.holds_behind_strums);
     set_transform_pos_scale(
@@ -143,7 +148,12 @@ fn apply_body_geom(
     set_sprite_flip(sprite, flip_x, geom.flip_y);
     set_sprite_color(
         sprite,
-        Color::srgba(1.0, 1.0, 1.0, geom.alpha * mod_alpha * hud_alpha),
+        Color::srgba(
+            1.0,
+            1.0,
+            1.0,
+            geom.alpha * mod_alpha * strum.middlescroll_alpha() * hud_alpha,
+        ),
     );
     set_sprite_custom_size(
         sprite,
@@ -261,7 +271,7 @@ fn apply_end_geom(
     visibility: &mut Mut<'_, Visibility>,
 ) {
     let geom = compute_sustain_geometry(note, strum, style, vis_pos, vis.end_raw_h);
-    if !geom.visible || geom.end_height_px <= 0.5 || (strum.middlescroll && !strum.is_player) {
+    if !geom.visible || geom.end_height_px <= 0.5 {
         set_visibility(visibility, Visibility::Hidden);
         return;
     }
@@ -272,9 +282,14 @@ fn apply_end_geom(
         style.sustains_offset[0]
     };
     set_visibility(visibility, Visibility::Visible);
+    // Heights are set through the custom size; the width follows the middlescroll layout.
     let scale = {
         let t: &Mut<'_, Transform> = &*transform;
-        t.scale
+        Vec3::new(
+            style.sustains_scale * strum.middlescroll_scale(),
+            t.scale.y,
+            t.scale.z,
+        )
     };
     let z = hold_z(strum.holds_behind_strums);
     set_transform_pos_scale(
@@ -293,7 +308,12 @@ fn apply_end_geom(
     set_sprite_flip(sprite, flip_x, geom.flip_y);
     set_sprite_color(
         sprite,
-        Color::srgba(1.0, 1.0, 1.0, geom.alpha * mod_alpha * hud_alpha),
+        Color::srgba(
+            1.0,
+            1.0,
+            1.0,
+            geom.alpha * mod_alpha * strum.middlescroll_alpha() * hud_alpha,
+        ),
     );
     set_sprite_custom_size(
         sprite,

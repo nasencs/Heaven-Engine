@@ -1,11 +1,11 @@
 // Winter Horrorland song script (ported from winter-horrorland.hxc to heaven-engine Rhai)
 
-fn onCreate() {
+fn on_create() {
     this.has_played_cutscene = false;
     this.waiting_lights = false;
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.has_played_cutscene = true;
     this.waiting_lights = false;
     if prop_exists("horror_black") {
@@ -13,7 +13,7 @@ fn onSongRetry() {
     }
 }
 
-fn onCountdownStart(ev) {
+fn on_countdown_start(ev) {
     if !story_mode() { return; }
     if !this.has_played_cutscene {
         this.has_played_cutscene = true;
@@ -36,7 +36,7 @@ fn play_horror_reveal() {
     this.waiting_lights = true;
 }
 
-fn onUpdate() {
+fn on_update() {
     if this.waiting_lights && !snd_playing("horror_lights_on") {
         this.waiting_lights = false;
         hud_visible(true, 2.0);

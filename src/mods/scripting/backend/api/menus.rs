@@ -54,6 +54,10 @@ fn api_story_diff(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptVa
     Ok(ScriptValue::String(ctx.snapshot.story_difficulty.clone()))
 }
 
+fn api_story_variation(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValue, String> {
+    Ok(ScriptValue::String(ctx.snapshot.story_variation.clone()))
+}
+
 fn api_set_story_diff_image(
     ctx: &mut ScriptContext,
     args: &[ScriptValue],
@@ -223,32 +227,235 @@ fn api_clear_discord_presence(
     Ok(ScriptValue::Null)
 }
 
+fn api_set_freeplay_locked(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetFreeplayLocked {
+        song_id: arg_str(args, 0)?.trim().to_string(),
+        locked: arg_bool(args, 1)?,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_freeplay_order(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetFreeplayOrder {
+        song_id: arg_str(args, 0)?.trim().to_string(),
+        priority: super::bindings::arg_i64(args, 1)? as i32,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_title_bg(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    let path = image_path(arg_str(args, 0)?)?;
+    let scale = if args.len() >= 2 {
+        arg_f32(args, 1)?.max(0.01)
+    } else {
+        1.0
+    };
+    ctx.commands.push(ScriptCommand::SetTitleBg { path, scale });
+    Ok(ScriptValue::Null)
+}
+
+fn api_add_intro_texts(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let items = super::bindings::arg_list(args, 0)?;
+    let mut pairs = Vec::with_capacity(items.len());
+    for item in items {
+        if let ScriptValue::List(pair) = item
+            && let [ScriptValue::String(first), ScriptValue::String(second), ..] = pair.as_slice()
+        {
+            pairs.push([first.clone(), second.clone()]);
+        } else {
+            return Err(
+                "add_intro_texts expects an array of [line1, line2] text pairs".to_string(),
+            );
+        }
+    }
+    ctx.commands.push(ScriptCommand::AddIntroTexts(pairs));
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_story_level_songs(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let level_id = arg_str(args, 0)?.trim().to_string();
+    let items = super::bindings::arg_list(args, 1)?;
+    let mut songs = Vec::with_capacity(items.len());
+    for item in items {
+        let s = item
+            .as_str()
+            .ok_or_else(|| "set_story_level_songs expects a list of song ids".to_string())?;
+        let trimmed = s.trim();
+        if !trimmed.is_empty() {
+            songs.push(trimmed.to_string());
+        }
+    }
+    ctx.commands
+        .push(ScriptCommand::SetStoryLevelSongs { level_id, songs });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_story_level_title(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetStoryLevelTitle {
+        level_id: arg_str(args, 0)?.trim().to_string(),
+        title: image_path(arg_str(args, 1)?)?,
+    });
+    Ok(ScriptValue::Null)
+}
+
+/// Validates a script-supplied prop asset path (relative, inside the mod/asset tree) without
+/// appending an extension because props resolve both `.png` and `.xml`. Empty stays empty.
+fn prop_asset_path(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    let normalized = ModRegistry::normalize_rel_path(trimmed)
+        .map_err(|_| format!("invalid prop asset path '{raw}'"))?;
+    Ok(normalized.to_string_lossy().replace('\\', "/"))
+}
+
+fn api_set_story_level_bg(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetStoryLevelBg {
+        level_id: arg_str(args, 0)?.trim().to_string(),
+        hex: arg_str(args, 1)?.trim().to_string(),
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_story_level_name(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetStoryLevelName {
+        level_id: arg_str(args, 0)?.trim().to_string(),
+        name: arg_str(args, 1)?.trim().to_string(),
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_story_level_prop(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetStoryLevelProp {
+        level_id: arg_str(args, 0)?.trim().to_string(),
+        index: super::bindings::arg_usize(args, 1)?,
+        asset_path: prop_asset_path(arg_str(args, 2)?)?,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_story_level_variations(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let level_id = arg_str(args, 0)?.trim().to_string();
+    let items = super::bindings::arg_list(args, 1)?;
+    let mut variations = Vec::with_capacity(items.len());
+    for item in items {
+        let s = item.as_str().ok_or_else(|| {
+            "set_story_level_variations expects a list of variation ids".to_string()
+        })?;
+        let trimmed = s.trim();
+        if !trimmed.is_empty() {
+            variations.push(trimmed.to_string());
+        }
+    }
+    ctx.commands.push(ScriptCommand::SetStoryLevelVariations {
+        level_id,
+        variations,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_story_selector_arrows(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetStorySelectorArrows {
+        level_id: arg_str(args, 0)?.trim().to_string(),
+        atlas_path: prop_asset_path(arg_str(args, 1)?)?,
+        idle_prefix: arg_str(args, 2)?.trim().to_string(),
+        toggle_prefix: arg_str(args, 3)?.trim().to_string(),
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_story_variation_nametag(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetStoryVariationNametag {
+        level_id: arg_str(args, 0)?.trim().to_string(),
+        variation: arg_str(args, 1)?.trim().to_string(),
+        asset_path: image_path(arg_str(args, 2)?)?,
+        scale: [arg_f32(args, 3)?, arg_f32(args, 4)?],
+        offsets: [arg_f32(args, 5)?, arg_f32(args, 6)?],
+    });
+    Ok(ScriptValue::Null)
+}
+
 pub fn api_entries() -> Vec<ScriptApiEntry> {
     vec![
         ScriptApiEntry::new(&["menu_state"], &[0], api_menu_state),
         ScriptApiEntry::new(&["story_level"], &[0], api_story_level),
         ScriptApiEntry::new(&["story_diff"], &[0], api_story_diff),
+        ScriptApiEntry::new(&["story_variation"], &[0], api_story_variation),
         ScriptApiEntry::new(&["set_story_diff_image"], &[1, 3], api_set_story_diff_image),
         ScriptApiEntry::new(&["watermark_text"], &[0, 1], api_watermark_text),
         ScriptApiEntry::new(&["set_watermark_text"], &[1, 2], api_set_watermark_text),
         ScriptApiEntry::new(&["set_menu_bg"], &[1, 2], api_set_menu_bg),
-        ScriptApiEntry::new(
-            &["set_menu_flash_bg", "set_menu_magenta"],
-            &[1, 2],
-            api_set_menu_flash_bg,
-        ),
+        ScriptApiEntry::new(&["set_menu_flash_bg"], &[1, 2], api_set_menu_flash_bg),
         ScriptApiEntry::new(&["set_sticker_pack"], &[1], api_set_sticker_pack),
         ScriptApiEntry::new(&["set_results_character"], &[1], api_set_results_character),
         ScriptApiEntry::new(&["skip_results"], &[0, 1], api_skip_results),
         ScriptApiEntry::new(
-            &["set_discord_presence", "discord_rpc"],
+            &["set_discord_presence"],
             &[1, 2, 3, 4, 5, 6],
             api_set_discord_presence,
         ),
         ScriptApiEntry::new(
-            &["clear_discord_presence", "reset_discord_presence"],
+            &["clear_discord_presence"],
             &[0],
             api_clear_discord_presence,
+        ),
+        ScriptApiEntry::new(&["set_freeplay_locked"], &[2], api_set_freeplay_locked),
+        ScriptApiEntry::new(&["set_freeplay_order"], &[2], api_set_freeplay_order),
+        ScriptApiEntry::new(&["set_title_bg"], &[1, 2], api_set_title_bg),
+        ScriptApiEntry::new(&["add_intro_texts"], &[1], api_add_intro_texts),
+        ScriptApiEntry::new(&["set_story_level_songs"], &[2], api_set_story_level_songs),
+        ScriptApiEntry::new(&["set_story_level_title"], &[2], api_set_story_level_title),
+        ScriptApiEntry::new(&["set_story_level_bg"], &[2], api_set_story_level_bg),
+        ScriptApiEntry::new(&["set_story_level_name"], &[2], api_set_story_level_name),
+        ScriptApiEntry::new(&["set_story_level_prop"], &[3], api_set_story_level_prop),
+        ScriptApiEntry::new(
+            &["set_story_level_variations"],
+            &[2],
+            api_set_story_level_variations,
+        ),
+        ScriptApiEntry::new(
+            &["set_story_selector_arrows"],
+            &[4],
+            api_set_story_selector_arrows,
+        ),
+        ScriptApiEntry::new(
+            &["set_story_variation_nametag"],
+            &[7],
+            api_set_story_variation_nametag,
         ),
     ]
 }

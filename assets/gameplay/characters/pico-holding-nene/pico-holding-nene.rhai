@@ -11,21 +11,19 @@ fn pick_pico_nene_quote() {
     "gameplay/characters/pico-holding-nene/sounds/jeff-gameover-" + choice
 }
 
-fn onCreate() {
+fn on_create() {
     this.last_looped = "";
-    global_set("gameover_music_suffix", "-pico");
-    global_set("gameover_blueball_suffix", "-pico-and-nene");
+    set_gameover_suffix("-pico", "-pico-and-nene");
     global_set("pause_music_suffix", "-pico");
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.last_looped = "";
-    global_set("gameover_music_suffix", "-pico");
-    global_set("gameover_blueball_suffix", "-pico-and-nene");
+    set_gameover_suffix("-pico", "-pico-and-nene");
     global_set("pause_music_suffix", "-pico");
 }
 
-fn onUpdate() {
+fn on_update() {
     if char_id("bf") != "pico-holding-nene" { return; }
     if !char_anim_finished("bf") { return; }
     let cur = char_anim("bf");
@@ -38,6 +36,6 @@ fn onUpdate() {
     }
 }
 
-fn onGameOver() {
-    global_set("death_quote_sfx", pick_pico_nene_quote());
+fn on_game_over() {
+    set_gameover_quote(pick_pico_nene_quote());
 }

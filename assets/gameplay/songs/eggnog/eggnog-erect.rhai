@@ -11,21 +11,21 @@ fn cleanup_eggnog_cutscene() {
     subtitle_clear();
 }
 
-fn onCreate() {
+fn on_create() {
     this.has_played_cutscene = false;
     this.cutscene_skipped = false;
     this.can_skip = false;
     cleanup_eggnog_cutscene();
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.cutscene_skipped = false;
     this.can_skip = false;
-    char_vis("dad", true);
+    char_visible("dad", true);
     cleanup_eggnog_cutscene();
 }
 
-fn onSongEnd(ev) {
+fn on_song_end(ev) {
     if !this.has_played_cutscene {
         this.has_played_cutscene = true;
         ev.cancel();
@@ -47,7 +47,7 @@ fn start_eggnog_cutscene() {
     set_prop("eggnog_skip_txt", "alpha", 0.0);
 
     let santa_z = if prop_exists("santa") {
-        prop_vis("santa", false);
+        prop_visible("santa", false);
         get_prop_z("santa")
     } else {
         10.0
@@ -61,7 +61,7 @@ fn start_eggnog_cutscene() {
         santa_z - 0.05,
         []
     );
-    char_vis("dad", false);
+    char_visible("dad", false);
     spawn_atlas(
         "eggnog_parents_shoot",
         "gameplay/stages/mallXmasErect/cutscene/parents-shoot",
@@ -124,7 +124,7 @@ fn eggnog_do_skip_end() {
     end_song();
 }
 
-fn onUpdate() {
+fn on_update() {
     if !in_cutscene() || this.cutscene_skipped { return; }
     if ctrl_hit("ACCEPT") || key_hit("Enter") || key_hit("Space") {
         if !this.can_skip {

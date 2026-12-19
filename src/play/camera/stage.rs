@@ -19,6 +19,33 @@ impl PlayState {
         self.camera.target_offset = [0.0, 0.0];
     }
 
+    /// Puts the camera where a song starts: on the stage's first focus point, then on what the
+    /// chart's camera events at or before 0 ms ask for, without easing.
+    pub fn snap_camera_to_song_start(&mut self) {
+        if let Some(pt) = self.camera.focus_points[1]
+            .or(self.camera.focus_points[2])
+            .or(self.camera.focus_points[0])
+        {
+            // Only the point: the target stays whatever `reset_camera` left (none) unless a
+            // camera event below sets one.
+            self.camera.follow_point = pt;
+        }
+        let initial: Vec<_> = self
+            .song_events
+            .iter()
+            .filter(|ev| {
+                ev.time_ms <= 0.0 && matches!(ev.kind.as_str(), "FocusCamera" | "ZoomCamera")
+            })
+            .cloned()
+            .collect();
+        for ev in &initial {
+            self.apply_due_song_event(ev);
+        }
+        if let Some(target) = self.camera.follow_target {
+            self.camera.follow_point = target;
+        }
+    }
+
     /// Sets the camera follow target directly so the normal follow lerp moves toward it.
     pub fn set_camera_follow_target(&mut self, x: f64, y: f64) {
         if !x.is_finite() || !y.is_finite() {

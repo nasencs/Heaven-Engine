@@ -271,13 +271,13 @@ fn sync_light_all(state) {
 fn attach_sserafim_shaders(state) {
     let sh = sserafim_shader();
     for t in char_targets() {
-        shader(t, sh);
+        set_shader(t, sh);
         shader_vec(t, "vec0", state.hue, state.sat, state.bright, state.contrast);
         shader_vec(t, "vec1", state.darken_amount, state.pulse_strength, state.truck_strength, 1.0);
         shader_vec(t, "vec2", state.light_color[0], state.light_color[1], state.light_color[2], 0.0);
     }
     for t in prop_targets() {
-        shader(t, sh);
+        set_shader(t, sh);
         shader_vec(t, "vec0", state.hue, state.sat, state.bright, state.contrast);
         shader_vec(t, "vec1", state.darken_amount, state.pulse_strength, state.truck_strength, 0.0);
         shader_vec(t, "vec2", state.light_color[0], state.light_color[1], state.light_color[2], 0.0);
@@ -616,7 +616,7 @@ fn start_intro_cutscene(state) {
     set_can_pause(false);
 
     spawn_hud_text("skipText", "Skip [ Z ]", 936.0, 618.0, 950.0, 40.0, "#00FFFFFF", "top_left");
-    text_overlay("skipText", true);
+    prop_overlay("skipText", true);
 
     play_anim("sserafimCutscene", "idle");
 
@@ -1168,20 +1168,20 @@ fn handle_song_event(state, ev) {
     state
 }
 
-fn onCreate() {
+fn on_create() {
     this.has_hidden = false;
     this.has_played_cutscene = false;
     build_stage_extras();
     this.s = create_reset_state();
 }
 
-fn onDestroy() {
+fn on_destroy() {
     this.has_hidden = false;
     this.has_played_cutscene = false;
     stop_snd("cutscene");
 }
 
-fn onCountdownStart(ev) {
+fn on_countdown_start(ev) {
     if !this.has_played_cutscene {
         this.has_played_cutscene = true;
         if start_ms() > 0.0 || time() > 0.0 {
@@ -1201,7 +1201,7 @@ fn onCountdownStart(ev) {
     }
 }
 
-fn onSongRetry() {
+fn on_retry() {
     stop_snd("cutscene");
     set_cutscene(false);
     set_can_pause(true);
@@ -1216,20 +1216,20 @@ fn onSongRetry() {
     this.s = run_cutscene_from_restart(this.s);
 }
 
-fn onSongEnd(ev) {
+fn on_song_end(ev) {
     if this.s != () && this.s.end_active && !this.s.end_ready {
         ev.cancel();
     }
 }
 
-fn onBeatHit() {
+fn on_beat() {
     if this.s == () {
         return;
     }
     this.s = handle_beat_hit(this.s, beat());
 }
 
-fn onUpdate() {
+fn on_update() {
     if !this.has_hidden {
         this.has_hidden = true;
         strum_visible("opponent", false);
@@ -1240,7 +1240,7 @@ fn onUpdate() {
     this.s = handle_update(this.s, dt());
 }
 
-fn onSongEvent(ev) {
+fn on_event(ev) {
     if this.s == () {
         return;
     }

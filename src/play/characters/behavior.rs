@@ -265,12 +265,42 @@ pub struct CharacterActor {
     pub trail_entities: Vec<Entity>,
     pub mirror_of: Option<CharacterUnderlayConfig>,
     pub attachments: Vec<SymbolAtlasAttachment>,
+    pub symbol_frame_overrides: HashMap<String, usize>,
+    pub symbol_overrides_dirty: bool,
 }
 
 impl CharacterActor {
     pub fn despawn_composite_rt(&self, commands: &mut Commands) {
         if let Some(ref rt) = self.composite_rt {
             rt.despawn(commands);
+        }
+    }
+
+    /// Forces a named Animate atlas symbol to render at `frame`. Pass `frame < 0` to remove
+    /// the override for that symbol and resume normal timeline playback.
+    pub fn set_symbol_frame(&mut self, symbol: &str, frame: i32) {
+        let key = symbol.trim();
+        if key.is_empty() || key == "*" {
+            self.clear_symbol_overrides();
+            return;
+        }
+        if frame < 0 {
+            if self.symbol_frame_overrides.remove(key).is_some() {
+                self.symbol_overrides_dirty = true;
+            }
+        } else {
+            let target = frame as usize;
+            if self.symbol_frame_overrides.insert(key.to_string(), target) != Some(target) {
+                self.symbol_overrides_dirty = true;
+            }
+        }
+    }
+
+    /// Clears all active Animate atlas symbol frame overrides.
+    pub fn clear_symbol_overrides(&mut self) {
+        if !self.symbol_frame_overrides.is_empty() {
+            self.symbol_frame_overrides.clear();
+            self.symbol_overrides_dirty = true;
         }
     }
     pub fn reset_character(&mut self) {
@@ -293,7 +323,9 @@ impl CharacterActor {
                 self.bopper.has_danced = true;
             }
         } else {
-            self.dance(true);
+            // Not `dance`: a reset replaces any special animation still running (a death
+            // animation on retry), it does not wait for it to finish.
+            self.bopper.dance(&mut self.controller, true);
         }
         self.recompute_camera_focus();
     }
@@ -367,6 +399,42 @@ impl CharacterActor {
             f64::from(cx + self.data.camera_offsets[0] + self.slot.camera_offset[0]),
             f64::from(cy + self.data.camera_offsets[1] + self.slot.camera_offset[1]),
         ];
+    }
+
+    /// Where the Game Over camera looks: the character's midpoint (without its gameplay
+    /// camera offsets) moved by `death.cameraOffsets`.
+    pub fn death_camera_point(&self) -> [f64; 2] {
+        let scale = self.total_scale();
+        let cx = self.slot.position[0] + self.data.offsets[0];
+        let cy =
+            self.slot.position[1] - (self.idle_size[1] * scale[1]) * 0.5 + self.data.offsets[1];
+        let offsets = self
+            .data
+            .death
+            .as_ref()
+            .and_then(|d| d.camera_offsets)
+            .unwrap_or_default();
+        [f64::from(cx + offsets[0]), f64::from(cy + offsets[1])]
+    }
+
+    /// Game Over camera zoom, relative to the stage zoom (`death.cameraZoom`).
+    pub fn death_camera_zoom(&self) -> f64 {
+        self.data
+            .death
+            .as_ref()
+            .and_then(|d| d.camera_zoom)
+            .filter(|z| z.is_finite() && *z > 0.0)
+            .map_or(1.0, f64::from)
+    }
+
+    /// Wait between the death and the Game Over screen (`death.preTransitionDelay`).
+    pub fn death_pre_transition_delay_s(&self) -> f64 {
+        self.data
+            .death
+            .as_ref()
+            .and_then(|d| d.pre_transition_delay)
+            .filter(|s| s.is_finite() && *s > 0.0)
+            .map_or(0.0, f64::from)
     }
 
     pub fn is_singing(&self) -> bool {

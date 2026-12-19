@@ -217,6 +217,7 @@ impl Plugin for PlayPlugin {
             bot_play_mode: self.flags.bot_play_mode,
             minimal_mode: self.flags.minimal_mode,
             downscroll: pref_snap.downscroll,
+            middlescroll: pref_snap.middlescroll,
             lazer_scoring: pref_snap.lazer_scoring,
             loop_song: self.flags.loop_song,
             start_timestamp_ms: self.flags.start_timestamp_ms,
@@ -279,6 +280,7 @@ impl Plugin for PlayPlugin {
                 was_paused: false,
             })
             .insert_resource(state)
+            .init_resource::<super::game_over::system::GameOverScreen>()
             .add_plugins((
                 HeavenAudioPlugin,
                 PauseSubScenePlugin,
@@ -298,6 +300,8 @@ impl Plugin for PlayPlugin {
                     super::cutscene::runner::tick_cutscene_timeline,
                     tick_play_state,
                     ApplyDeferred,
+                    super::game_over::system::drive_game_over,
+                    super::camera::sub_camera::sync_sub_camera_viewports_system,
                 )
                     .chain()
                     .before(crate::animations::sprite::step_animations)
@@ -448,6 +452,7 @@ fn manage_play_scene_transitions(
         state.is_practice_mode = app_scene.options.practice_mode;
         state.player_strumline.is_downscroll = app_scene.options.downscroll;
         state.opponent_strumline.is_downscroll = app_scene.options.downscroll;
+        state.set_middlescroll_default(app_scene.options.middlescroll);
         state.player_strumline.ghost_tap_enabled = app_scene.options.ghost_tap;
         state.set_note_splashes_default(app_scene.options.note_splashes);
         state.lazer_scoring = app_scene.options.lazer_scoring;
@@ -586,6 +591,15 @@ fn manage_play_scene_transitions(
         for ent in &reload_cleanup {
             commands.entity(ent).despawn();
         }
+        commands.queue(|world: &mut World| {
+            let doomed: Vec<Entity> = world
+                .query_filtered::<Entity, With<super::camera::sub_camera::SubCamera>>()
+                .iter(world)
+                .collect();
+            for ent in doomed {
+                let _ = world.despawn(ent);
+            }
+        });
         audio_res.fx.reset(
             audio_fx::output_buses(audio_res.output.as_deref()),
             &audio_res.audio,
@@ -884,6 +898,7 @@ fn sync_preferences_runtime_system(
     }
     if let Some(ref mut scene) = app_scene {
         scene.options.downscroll = snap.downscroll;
+        scene.options.middlescroll = snap.middlescroll;
         scene.options.ghost_tap = snap.ghost_tap;
         scene.options.note_splashes = snap.note_splashes;
         scene.options.lazer_scoring = snap.lazer_scoring;
@@ -898,6 +913,9 @@ fn sync_preferences_runtime_system(
     if let Some(ref mut st) = play_state {
         st.player_strumline.is_downscroll = snap.downscroll;
         st.opponent_strumline.is_downscroll = snap.downscroll;
+        if st.middlescroll_default != snap.middlescroll {
+            st.set_middlescroll_default(snap.middlescroll);
+        }
         st.player_strumline.ghost_tap_enabled = snap.ghost_tap;
         if st.note_splashes_default != snap.note_splashes {
             st.set_note_splashes_default(snap.note_splashes);

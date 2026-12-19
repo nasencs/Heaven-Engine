@@ -211,6 +211,10 @@ pub(super) fn handle_play_input(
         }
     }
 
+    // The Game Over screen has its own retry.
+    if state.phase == PlayPhase::GameOver {
+        return;
+    }
     if controls.just_pressed(&keys, Action::Reset) {
         state.needs_reset = true;
         return;

@@ -13,7 +13,7 @@ fn script_failures_keep_file_and_line() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("bad.rhai");
-    fs::write(&path, "fn onCreate() {\n    let x = ;\n}\n").unwrap();
+    fs::write(&path, "fn on_create() {\n    let x = ;\n}\n").unwrap();
 
     let mods = ModRegistry::discover(dir.clone(), dir.join("mods-missing"));
     let mut host = ScriptHost::with_registry(mods.clone());
@@ -33,7 +33,11 @@ fn script_failures_keep_file_and_line() {
     assert_eq!(host.diagnostics[0].file, "demo/bad.rhai");
     assert_eq!(host.diagnostics[0].line, Some(2));
 
-    let source = ScriptSource::inline("runtime.rhai", "demo", "fn onCreate() {\n    missing;\n}\n");
+    let source = ScriptSource::inline(
+        "runtime.rhai",
+        "demo",
+        "fn on_create() {\n    missing;\n}\n",
+    );
     host.load_source("rhai", source).unwrap();
     let mut store = ModStore::with_root(&dir);
     let mut ctx = host.make_context(ScriptStateSnapshot::empty_placeholder(), &mods, &mut store);
@@ -60,7 +64,7 @@ fn script_failures_keep_file_and_line() {
     let import = ScriptSource::inline(
         "import-miss.rhai",
         "demo",
-        "fn onCreate() {\n    import \"./MissingWeekendModule\" as missing_mod;\n}\n",
+        "fn on_create() {\n    import \"./MissingWeekendModule\" as missing_mod;\n}\n",
     );
     host.load_source("rhai", import).unwrap();
     let mut event = ScriptEvent::new(HookKind::Create);
@@ -91,7 +95,7 @@ fn relative_import_resolves_next_to_the_script() {
     fs::create_dir_all(&nene).unwrap();
     fs::write(nene.join("ABotAtlasSprite.rhai"), "fn marker() { 1 }\n").unwrap();
     let script_path = nene.join("nene.rhai");
-    let code = "fn onCreate() {\n    import \"./ABotAtlasSprite\" as abot_mod;\n}\n";
+    let code = "fn on_create() {\n    import \"./ABotAtlasSprite\" as abot_mod;\n}\n";
     fs::write(&script_path, code).unwrap();
 
     let mods = ModRegistry::discover(dir.clone(), dir.join("mods-missing"));
@@ -122,7 +126,7 @@ fn language_agnostic_api_preserves_overloads_aliases_events_and_errors() {
     fs::create_dir_all(&dir).unwrap();
 
     let code = r##"
-fn onCreate() {
+fn on_create() {
 log(42);
 this.ticks = 0;
 this.pong = 0;
@@ -137,12 +141,12 @@ play_snd("b", "sounds/b.ogg", 0.7, true, 1.25);
 play_video("vids/intro.mp4");
 play_video("vids/outro.mp4", "ending");
 start_dialogue("senpai");
-drop_shadow("bf", "#FFFF0000", 45, 10, 1.0, 0.5);
-drop_shadow("dad", "#FF00FF00", 90, 5, 0.8, 0.4, 1.0, 2.0, 3.0, 4.0, "mask.png", 0.25);
-wiggle("stage_bg", "dreamy", 1.0, 2.0, 3.0);
-wiggle("stage_bg", 1, 1.0, 2.0, 3.0);
-rain(1.0, 0.3, "#FF8899AA");
-rain(1.0, 0.2, 0.5, "#FF8899AA", true);
+set_drop_shadow("bf", "#FFFF0000", 45, 10, 1.0, 0.5);
+set_drop_shadow("dad", "#FF00FF00", 90, 5, 0.8, 0.4, 1.0, 2.0, 3.0, 4.0, "mask.png", 0.25);
+set_wiggle("stage_bg", "dreamy", 1.0, 2.0, 3.0);
+set_wiggle("stage_bg", 1, 1.0, 2.0, 3.0);
+set_rain(1.0, 0.3, "#FF8899AA");
+set_rain(1.0, 0.2, 0.5, "#FF8899AA", true);
 spawn_sparrow("sp", "path/sp", 10, 20, 5, [#{ name: "idle", prefix: "idle0", fps: 24, offsets: [1, -2], indices: [0, 1] }]);
 spawn_sparrow("sp_hud", "path/sp2", 10, 20, 5, [#{ name: "idle", prefix: "idle0", start: 2, end: 0 }], true);
 char_spawn("extra", "bf", 100, 200, 3);
@@ -178,7 +182,7 @@ fn custom_ping(ev) {
 this.pong = ev.data.count;
 }
 
-fn onNoteHit(ev) {
+fn on_hit(ev) {
 ev.lane = 2;
 if ev.dir == 2 && ev.note_kind == "alt" {
     ev.cancel();
@@ -250,7 +254,7 @@ fn preferences_api_supports_session_overrides_saved_prefs_and_mod_custom_prefs()
     let prefs_path = dir.join("preferences.json");
     let prefs = UserPreferences::load_from_path(&prefs_path);
     let code = r#"
-fn onCreate() {
+fn on_create() {
 if pref("downscroll") != false { throw "expected default downscroll false"; }
 if pref("flashingLights") != true { throw "expected default flashingLights true"; }
 
@@ -342,7 +346,7 @@ return M
         r#"
 local helper = require("lib.helper")
 
-function onCreate()
+function on_create()
 assert(os == nil, "os must be sandboxed out")
 assert(io == nil, "io must be sandboxed out")
 assert(debug == nil, "debug must be sandboxed out")
@@ -367,7 +371,7 @@ this.hits = this.hits + delta
 save_set("count", this.hits)
 end
 
-function onNoteHit(ev)
+function on_hit(ev)
 ev.lane = 3
 if ev.dir == 3 and ev.note_kind == "alt" then
     ev:cancel()
@@ -449,7 +453,7 @@ fn script_host_forbids_cross_scripting_and_reports_lua_line_errors() {
     let mut host = ScriptHost::with_registry(mods.clone());
 
     // Attempting to load a .rhai script under a mod declaring scripting = "lua" fails.
-    let wrong_lang = ScriptSource::inline("bad.rhai", "strict-lua", "fn onCreate() {}");
+    let wrong_lang = ScriptSource::inline("bad.rhai", "strict-lua", "fn on_create() {}");
     assert!(matches!(
         host.load_source("rhai", wrong_lang),
         Err(crate::scripting::backend::ScriptError::CrossScriptingDisallowed { .. })
@@ -458,10 +462,10 @@ fn script_host_forbids_cross_scripting_and_reports_lua_line_errors() {
     // Even for an inline unregistered mod id, mixing .rhai and .lua fails.
     host.load_source(
         "rhai",
-        ScriptSource::inline("inline.rhai", "inline-mod", "fn onCreate() {}"),
+        ScriptSource::inline("inline.rhai", "inline-mod", "fn on_create() {}"),
     )
     .unwrap();
-    let mixed_inline = ScriptSource::inline("inline.lua", "inline-mod", "function onCreate() end");
+    let mixed_inline = ScriptSource::inline("inline.lua", "inline-mod", "function on_create() end");
     assert!(matches!(
         host.load_source("lua", mixed_inline),
         Err(crate::scripting::backend::ScriptError::CrossScriptingDisallowed { .. })
@@ -471,7 +475,7 @@ fn script_host_forbids_cross_scripting_and_reports_lua_line_errors() {
     let bad_syntax = ScriptSource::inline(
         "broken.lua",
         "strict-lua",
-        "function onCreate()\n    local x = \nend\n",
+        "function on_create()\n    local x = \nend\n",
     );
     let err = host.load_source("lua", bad_syntax).unwrap_err();
     match err {
@@ -491,7 +495,7 @@ fn script_host_forbids_cross_scripting_and_reports_lua_line_errors() {
         ScriptSource::inline(
             "boom.lua",
             "strict-lua",
-            "function onCreate()\n    error(\"boom from lua\")\nend\n",
+            "function on_create()\n    error(\"boom from lua\")\nend\n",
         ),
     )
     .unwrap();
@@ -513,6 +517,129 @@ fn script_host_forbids_cross_scripting_and_reports_lua_line_errors() {
     );
 
     let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn variable_scroll_velocity_api_works_across_lua_and_playstate() {
+    use crate::play::playlist::PlayStatePlaylist;
+    use crate::play::scene::PlayState;
+    use crate::play::types::PlayStateParams;
+
+    let dir = std::env::temp_dir().join(format!("heaven-sv-api-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let script_path = dir.join("sv_test.lua");
+    let code = r#"
+function on_create()
+set_scroll_speed(2.4, "player")
+set_scroll_speed(1.2, "opponent")
+set_scroll_velocities({
+    { time = 1000, velocity = 2.0 },
+    { time = 2000, velocity = -1.0 },
+    { 3000, 1.0 }
+}, "player")
+add_scroll_vel(1500, 0.0, "opponent", 4.0, "sine", 1.0)
+scroll_teleport(250, 3000, "player")
+tween_scroll_vel(1.5, 0.5, "quadOut", "opponent")
+trigger_event("ScrollVelocity", { velocity = 0.5, duration = 0, strumline = "opponent" })
+end
+
+function on_update()
+local v = scroll_vel("player")
+local p = scroll_pos(3000, "player")
+local ov = scroll_vel_at(1500, "opponent")
+set_score(p + v + ov)
+end
+"#;
+    fs::write(&script_path, code).unwrap();
+
+    let mods = ModRegistry::discover(dir.clone(), dir.join("mods-missing"));
+    let mut host = ScriptHost::with_registry(mods.clone());
+    let source = ScriptSource {
+        id: "assets:scripts/sv_test.lua".into(),
+        mod_id: "assets".into(),
+        name: "sv_test".into(),
+        scope: ScriptScope::Global,
+        priority: 0,
+        path: Some(script_path),
+        code: code.into(),
+    };
+    host.load_source("lua", source).unwrap();
+
+    let mut store = ModStore::with_root(&dir);
+    let mut play_state = PlayState::new(PlayStateParams::default());
+    let mut playlist = PlayStatePlaylist::default();
+
+    let mut ctx = host.make_context(play_state.snapshot_for_scripts(0.016), &mods, &mut store);
+    let mut ev = ScriptEvent::new(HookKind::Create);
+    host.dispatch(&HookKind::Create, &mut ev, &mut ctx);
+    let cmds = ctx.commands.clone();
+    let _ = host.finalize_context(ctx, &mut store);
+    assert!(host.runtime_errors.is_empty(), "{:?}", host.runtime_errors);
+
+    for cmd in &cmds {
+        play_state.apply_state_script_command(cmd, &mut playlist);
+    }
+    assert!((play_state.player_strumline.scroll_speed - 2.4).abs() < 1e-6);
+    assert!((play_state.opponent_strumline.scroll_speed - 1.2).abs() < 1e-6);
+    let p_sv = play_state
+        .player_strumline
+        .scroll_velocity
+        .as_ref()
+        .expect("player sv");
+    // [0,1000)=1.0 (1000), [1000,2000)=2.0 (+2000), [2000,3000)=-1.0 (-1000) + teleport 250 = 2250
+    assert!((p_sv.scroll_position_at(3000.0) - 2250.0).abs() < 1e-6);
+
+    play_state.conductor.update(1500.0);
+    let mut ctx2 = host.make_context(play_state.snapshot_for_scripts(0.016), &mods, &mut store);
+    let mut upd = ScriptEvent::new(HookKind::Update);
+    host.dispatch(&HookKind::Update, &mut upd, &mut ctx2);
+    let score_out = ctx2.mutable.score;
+    let _ = host.finalize_context(ctx2, &mut store);
+    assert!(host.runtime_errors.is_empty(), "{:?}", host.runtime_errors);
+    assert!(score_out > 2250.0);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pico_and_erect_cutscenes_play_outside_story_mode() {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/gameplay/songs");
+    let dir = std::env::temp_dir().join(format!("heaven-variant-cutscenes-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let mods = ModRegistry::discover(dir.clone(), dir.join("mods-missing"));
+    let mut store = ModStore::with_root(&dir);
+
+    for (file, hook) in [
+        ("stress/stress-pico.rhai", HookKind::CountdownStart),
+        ("stress/stress-pico.rhai", HookKind::SongEnd),
+        ("eggnog/eggnog-erect.rhai", HookKind::SongEnd),
+    ] {
+        let code = fs::read_to_string(root.join(file)).unwrap();
+        let mut host = ScriptHost::with_registry(mods.clone());
+        host.load_source("rhai", ScriptSource::inline(file, "base", &code))
+            .unwrap();
+        // Freeplay: story mode off.
+        let snapshot = ScriptStateSnapshot::empty_placeholder();
+        assert!(!snapshot.story_mode);
+        let mut ctx = host.make_context(snapshot, &mods, &mut store);
+        let mut create = ScriptEvent::new(HookKind::Create);
+        host.dispatch(&HookKind::Create, &mut create, &mut ctx);
+        let mut ev = ScriptEvent::new(hook.clone());
+        host.dispatch(&hook, &mut ev, &mut ctx);
+        assert!(
+            host.runtime_errors.is_empty(),
+            "{file}: {:?}",
+            host.runtime_errors
+        );
+        assert!(
+            ev.canceled,
+            "{file} {hook:?}: the cutscene should start from Freeplay"
+        );
+        let _ = host.finalize_context(ctx, &mut store);
+    }
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -762,127 +889,4 @@ fn spaghetti_lua_external_mod_executes_without_errors() {
     let weeks = mods.list_dir("ui/story-mode/levels");
     assert!(weeks.iter().any(|w| w == "sserafim.json"), "{weeks:?}");
     assert!(weeks.iter().any(|w| w == "sserafim-lua.json"), "{weeks:?}");
-}
-
-#[test]
-fn variable_scroll_velocity_api_works_across_lua_and_playstate() {
-    use crate::play::playlist::PlayStatePlaylist;
-    use crate::play::scene::PlayState;
-    use crate::play::types::PlayStateParams;
-
-    let dir = std::env::temp_dir().join(format!("heaven-sv-api-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let script_path = dir.join("sv_test.lua");
-    let code = r#"
-function onCreate()
-set_scroll(2.4, "player")
-set_scroll(1.2, "opponent")
-set_scroll_velocities({
-    { time = 1000, velocity = 2.0 },
-    { time = 2000, velocity = -1.0 },
-    { 3000, 1.0 }
-}, "player")
-add_scroll_vel(1500, 0.0, "opponent", 4.0, "sine", 1.0)
-scroll_teleport(250, 3000, "player")
-tween_scroll_vel(1.5, 0.5, "quadOut", "opponent")
-trigger_event("ScrollVelocity", { velocity = 0.5, duration = 0, strumline = "opponent" })
-end
-
-function onUpdate()
-local v = scroll_vel("player")
-local p = scroll_pos(3000, "player")
-local ov = scroll_vel_at(1500, "opponent")
-set_score(p + v + ov)
-end
-"#;
-    fs::write(&script_path, code).unwrap();
-
-    let mods = ModRegistry::discover(dir.clone(), dir.join("mods-missing"));
-    let mut host = ScriptHost::with_registry(mods.clone());
-    let source = ScriptSource {
-        id: "assets:scripts/sv_test.lua".into(),
-        mod_id: "assets".into(),
-        name: "sv_test".into(),
-        scope: ScriptScope::Global,
-        priority: 0,
-        path: Some(script_path),
-        code: code.into(),
-    };
-    host.load_source("lua", source).unwrap();
-
-    let mut store = ModStore::with_root(&dir);
-    let mut play_state = PlayState::new(PlayStateParams::default());
-    let mut playlist = PlayStatePlaylist::default();
-
-    let mut ctx = host.make_context(play_state.snapshot_for_scripts(0.016), &mods, &mut store);
-    let mut ev = ScriptEvent::new(HookKind::Create);
-    host.dispatch(&HookKind::Create, &mut ev, &mut ctx);
-    let cmds = ctx.commands.clone();
-    let _ = host.finalize_context(ctx, &mut store);
-    assert!(host.runtime_errors.is_empty(), "{:?}", host.runtime_errors);
-
-    for cmd in &cmds {
-        play_state.apply_state_script_command(cmd, &mut playlist);
-    }
-    assert!((play_state.player_strumline.scroll_speed - 2.4).abs() < 1e-6);
-    assert!((play_state.opponent_strumline.scroll_speed - 1.2).abs() < 1e-6);
-    let p_sv = play_state
-        .player_strumline
-        .scroll_velocity
-        .as_ref()
-        .expect("player sv");
-    // [0,1000)=1.0 (1000), [1000,2000)=2.0 (+2000), [2000,3000)=-1.0 (-1000) + teleport 250 = 2250
-    assert!((p_sv.scroll_position_at(3000.0) - 2250.0).abs() < 1e-6);
-
-    play_state.conductor.update(1500.0);
-    let mut ctx2 = host.make_context(play_state.snapshot_for_scripts(0.016), &mods, &mut store);
-    let mut upd = ScriptEvent::new(HookKind::Update);
-    host.dispatch(&HookKind::Update, &mut upd, &mut ctx2);
-    let score_out = ctx2.mutable.score;
-    let _ = host.finalize_context(ctx2, &mut store);
-    assert!(host.runtime_errors.is_empty(), "{:?}", host.runtime_errors);
-    assert!(score_out > 2250.0);
-
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn pico_and_erect_cutscenes_play_outside_story_mode() {
-    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/gameplay/songs");
-    let dir = std::env::temp_dir().join(format!("heaven-variant-cutscenes-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let mods = ModRegistry::discover(dir.clone(), dir.join("mods-missing"));
-    let mut store = ModStore::with_root(&dir);
-
-    for (file, hook) in [
-        ("stress/stress-pico.rhai", HookKind::CountdownStart),
-        ("stress/stress-pico.rhai", HookKind::SongEnd),
-        ("eggnog/eggnog-erect.rhai", HookKind::SongEnd),
-    ] {
-        let code = fs::read_to_string(root.join(file)).unwrap();
-        let mut host = ScriptHost::with_registry(mods.clone());
-        host.load_source("rhai", ScriptSource::inline(file, "base", &code))
-            .unwrap();
-        // Freeplay: story mode off.
-        let snapshot = ScriptStateSnapshot::empty_placeholder();
-        assert!(!snapshot.story_mode);
-        let mut ctx = host.make_context(snapshot, &mods, &mut store);
-        let mut create = ScriptEvent::new(HookKind::Create);
-        host.dispatch(&HookKind::Create, &mut create, &mut ctx);
-        let mut ev = ScriptEvent::new(hook.clone());
-        host.dispatch(&hook, &mut ev, &mut ctx);
-        assert!(
-            host.runtime_errors.is_empty(),
-            "{file}: {:?}",
-            host.runtime_errors
-        );
-        assert!(
-            ev.canceled,
-            "{file} {hook:?}: the cutscene should start from Freeplay"
-        );
-        let _ = host.finalize_context(ctx, &mut store);
-    }
-    let _ = fs::remove_dir_all(&dir);
 }

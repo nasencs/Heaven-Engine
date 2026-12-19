@@ -1,14 +1,14 @@
 // Roses (Pico mix) song script (ported from roses-pico.hxc to heaven-engine Rhai)
 
-fn onCreate() {
+fn on_create() {
     this.has_played_cutscene = false;
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.has_played_cutscene = true;
 }
 
-fn onCountdownStart(ev) {
+fn on_countdown_start(ev) {
     if !this.has_played_cutscene {
         this.has_played_cutscene = true;
         ev.cancel();

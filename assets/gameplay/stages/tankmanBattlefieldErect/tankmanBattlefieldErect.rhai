@@ -22,26 +22,26 @@ fn apply_tankman_shaders(use_alt_mask) {
     }
 }
 
-fn onCreate() {
+fn on_create() {
     apply_tankman_shaders(false);
 }
 
-fn onBeatHit() {
+fn on_beat() {
     if rand_int(0, 99) < 2 {
-        anim("sniper", "sip");
+        play_anim("sniper", "sip");
     }
 }
 
-fn onSongEvent(ev) {
+fn on_event(ev) {
     if ev.get("kind") == "EnableMask" {
         apply_tankman_shaders(true);
     }
 }
 
-fn onGameOver() {
+fn on_game_over() {
     clear_shader("bf");
 }
 
-fn onSongRetry() {
+fn on_retry() {
     apply_tankman_shaders(false);
 }

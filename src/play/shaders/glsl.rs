@@ -45,6 +45,34 @@ const STUB_FUNCTIONS: &[(&str, &str)] = &[
     ),
 ];
 
+/// Engine functions for fullscreen post-process GLSL shaders (adds `heaven_time()` for
+/// `uTime`/`iTime`).
+const POST_STUB_FUNCTIONS: &[(&str, &str)] = &[
+    ("heaven_uv", "vec2 heaven_uv() { return vec2(0.0); }"),
+    (
+        "heaven_tex_size",
+        "vec2 heaven_tex_size() { return vec2(1.0); }",
+    ),
+    (
+        "heaven_frag_coord",
+        "vec4 heaven_frag_coord() { return vec4(0.0); }",
+    ),
+    ("heaven_alpha", "float heaven_alpha() { return 1.0; }"),
+    ("heaven_time", "float heaven_time() { return 0.0; }"),
+    (
+        "heaven_tex",
+        "vec4 heaven_tex(vec2 uv) { return vec4(uv, 0.0, 1.0); }",
+    ),
+    (
+        "heaven_aux",
+        "vec4 heaven_aux(vec2 uv) { return vec4(uv, 1.0, 1.0); }",
+    ),
+    (
+        "heaven_param",
+        "float heaven_param(int i) { return float(i); }",
+    ),
+];
+
 /// The main texture's name in OpenFL shaders.
 const MAIN_SAMPLER: &str = "bitmap";
 
@@ -197,6 +225,14 @@ fn rewrite_samples(
 
 /// Line-by-line rewrite of the OpenFL dialect (the output keeps the input's line count).
 fn rewrite(source: &str) -> Result<Rewritten, GlslError> {
+    rewrite_mode(source, false)
+}
+
+/// Shared rewrite implementation for sprite (`is_post = false`) and fullscreen post-process
+/// (`is_post = true`) GLSL shaders. In post mode, `uTime` and `iTime` are automatically mapped
+/// to `heaven_time()` (driven by `CustomCameraPostUniform::time_and_res.x`) without consuming
+/// custom uniform slots.
+fn rewrite_mode(source: &str, is_post: bool) -> Result<Rewritten, GlslError> {
     let mut uniforms = Vec::new();
     let mut samplers: Vec<String> = Vec::new();
     let mut lines: Vec<String> = Vec::new();
@@ -251,6 +287,7 @@ fn rewrite(source: &str) -> Result<Rewritten, GlslError> {
                     message: format!("uniform type '{ty}' (use float, int, bool or vecN)"),
                 });
             };
+            let mut kept = Vec::new();
             for name in &names {
                 if name.is_empty() || !name.chars().all(ident_char) {
                     return Err(GlslError::Unsupported {
@@ -258,9 +295,17 @@ fn rewrite(source: &str) -> Result<Rewritten, GlslError> {
                         message: format!("uniform '{name}': arrays are not supported"),
                     });
                 }
+                if is_post && ty == "float" && matches!(*name, "uTime" | "iTime") {
+                    continue;
+                }
                 uniforms.push((name.to_string(), glsl_ty, len));
+                kept.push(*name);
             }
-            lines.push(format!("{ty} {};", names.join(", ")));
+            if kept.is_empty() {
+                lines.push(String::new());
+            } else {
+                lines.push(format!("{ty} {};", kept.join(", ")));
+            }
             continue;
         }
         lines.push(raw.to_string());
@@ -289,6 +334,13 @@ fn rewrite(source: &str) -> Result<Rewritten, GlslError> {
         ] {
             if line.contains(word) {
                 line = replace_word(&line, word, with);
+            }
+        }
+        if is_post {
+            for (word, with) in [("uTime", "heaven_time()"), ("iTime", "heaven_time()")] {
+                if line.contains(word) {
+                    line = replace_word(&line, word, with);
+                }
             }
         }
         body.push_str(&line);
@@ -323,11 +375,15 @@ fn layout(uniforms: &[(String, &'static str, usize)]) -> Result<Vec<GlslUniform>
 }
 
 /// GLSL 450 fragment shader naga translates.
-fn glsl_450(rewritten: &Rewritten, layout: &[GlslUniform]) -> (String, usize) {
+fn glsl_450_with_stubs(
+    rewritten: &Rewritten,
+    layout: &[GlslUniform],
+    stubs: &[(&str, &str)],
+) -> (String, usize) {
     let mut head = String::from(
         "#version 450\nlayout(location = 0) out vec4 heaven_out;\nvec4 heaven_frag_color;\n",
     );
-    for (_, stub) in STUB_FUNCTIONS {
+    for (_, stub) in stubs {
         head.push_str(stub);
         head.push('\n');
     }
@@ -414,7 +470,12 @@ fn mod_line(
 }
 
 /// WGSL translation of the rewritten shader without the engine stand-ins and entry point.
-fn translate(glsl: &str, prefix_lines: usize, source_lines: usize) -> Result<String, GlslError> {
+fn translate_with_stubs(
+    glsl: &str,
+    prefix_lines: usize,
+    source_lines: usize,
+    stubs: &[(&str, &str)],
+) -> Result<String, GlslError> {
     let mut frontend = naga::front::glsl::Frontend::default();
     let options = naga::front::glsl::Options::from(naga::ShaderStage::Fragment);
     let module = frontend.parse(&options, glsl).map_err(|errors| {
@@ -442,7 +503,7 @@ fn translate(glsl: &str, prefix_lines: usize, source_lines: usize) -> Result<Str
                 line: None,
                 message: err.to_string(),
             })?;
-    for (name, _) in STUB_FUNCTIONS {
+    for (name, _) in stubs {
         remove_item(&mut wgsl, &format!("fn {name}("));
     }
     // The GLSL `main` becomes `main_1` (plus the `main` entry point and its output struct).
@@ -564,17 +625,111 @@ struct HeavenSpriteUniform {
 @group(constants::MATERIAL_BIND_GROUP) @binding(22) var heaven_aux_sampler: sampler;
 ";
 
+/// Fullscreen post-process WESL wrapper matching `stage_blend_post.rs` /
+/// `funkin_rain_post.wesl` bindings and OpenFL's premultiplied sRGB round-trip.
+const POST_WRAPPER_HEADER: &str = r"import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
+import bevy_render::color_operations::{
+    linear_to_srgb as heaven_linear_to_srgb, srgb_to_linear as heaven_srgb_to_linear,
+};
+
+struct CustomCameraPostUniform {
+    time_and_res: vec4<f32>,
+    custom_0: vec4<f32>,
+    custom_1: vec4<f32>,
+    custom_2: vec4<f32>,
+    custom_3: vec4<f32>,
+};
+
+@group(0) @binding(0) var screen_texture: texture_2d<f32>;
+@group(0) @binding(1) var texture_sampler: sampler;
+@group(0) @binding(2) var<uniform> heaven_fx: CustomCameraPostUniform;
+";
+
+const POST_WRAPPER_FUNCTIONS: &str = r"
+var<private> heaven_post_uv: vec2<f32>;
+var<private> heaven_post_position: vec4<f32>;
+
+fn heaven_uv() -> vec2<f32> { return heaven_post_uv; }
+fn heaven_tex_size() -> vec2<f32> {
+    return max(vec2<f32>(textureDimensions(screen_texture)), vec2<f32>(1.0));
+}
+fn heaven_frag_coord() -> vec4<f32> { return heaven_post_position; }
+fn heaven_alpha() -> f32 { return 1.0; }
+fn heaven_time() -> f32 { return heaven_fx.time_and_res.x; }
+
+// OpenFL samples sRGB, premultiplied texels.
+fn heaven_premultiplied_srgb(lin: vec4<f32>) -> vec4<f32> {
+    let srgb = heaven_linear_to_srgb(max(lin.rgb, vec3<f32>(0.0)));
+    return vec4<f32>(srgb * lin.a, lin.a);
+}
+fn heaven_tex(uv: vec2<f32>) -> vec4<f32> {
+    return heaven_premultiplied_srgb(textureSampleLevel(screen_texture, texture_sampler, uv, 0.0));
+}
+fn heaven_aux(uv: vec2<f32>) -> vec4<f32> {
+    return heaven_tex(uv);
+}
+fn heaven_param(i: i32) -> f32 {
+    let row = clamp(i, 0, 15) / 4;
+    let col = clamp(i, 0, 15) % 4;
+    var v = heaven_fx.custom_0;
+    if row == 1 { v = heaven_fx.custom_1; }
+    if row == 2 { v = heaven_fx.custom_2; }
+    if row == 3 { v = heaven_fx.custom_3; }
+    return v[col];
+}
+
+@fragment
+fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    heaven_post_uv = in.uv;
+    heaven_post_position = in.position;
+    heaven_init_uniforms();
+    heaven_frag_color = vec4<f32>(0.0);
+    heaven_user_main();
+    // Back from OpenFL's premultiplied sRGB to the render target's linear colour.
+    let out_srgb = heaven_frag_color;
+    var straight = vec3<f32>(0.0);
+    if out_srgb.a > 0.0 {
+        straight = clamp(out_srgb.rgb / out_srgb.a, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    return vec4<f32>(heaven_srgb_to_linear(straight), clamp(out_srgb.a, 0.0, 1.0));
+}
+";
+
 /// Converts an OpenFL/Flixel GLSL fragment shader to the engine's WESL sprite shader.
 pub fn convert(source: &str) -> Result<ConvertedShader, GlslError> {
     let rewritten = rewrite(source)?;
     let uniforms = layout(&rewritten.uniforms)?;
-    let (glsl, prefix_lines) = glsl_450(&rewritten, &uniforms);
-    let translated = translate(&glsl, prefix_lines, source.lines().count())?;
+    let (glsl, prefix_lines) = glsl_450_with_stubs(&rewritten, &uniforms, STUB_FUNCTIONS);
+    let translated =
+        translate_with_stubs(&glsl, prefix_lines, source.lines().count(), STUB_FUNCTIONS)?;
     let mut wesl = String::with_capacity(WRAPPER_HEADER.len() + translated.len() + 4096);
     wesl.push_str(WRAPPER_HEADER);
     wesl.push_str("\n// Converted from the mod's GLSL.\n");
     wesl.push_str(&translated);
     wesl.push_str(WRAPPER_FUNCTIONS);
+    Ok(ConvertedShader {
+        wesl,
+        uniforms,
+        aux_sampler: rewritten.aux_sampler,
+    })
+}
+
+/// Converts an OpenFL/Flixel GLSL fragment shader to a fullscreen camera post-process WESL shader.
+pub fn convert_post(source: &str) -> Result<ConvertedShader, GlslError> {
+    let rewritten = rewrite_mode(source, true)?;
+    let uniforms = layout(&rewritten.uniforms)?;
+    let (glsl, prefix_lines) = glsl_450_with_stubs(&rewritten, &uniforms, POST_STUB_FUNCTIONS);
+    let translated = translate_with_stubs(
+        &glsl,
+        prefix_lines,
+        source.lines().count(),
+        POST_STUB_FUNCTIONS,
+    )?;
+    let mut wesl = String::with_capacity(POST_WRAPPER_HEADER.len() + translated.len() + 4096);
+    wesl.push_str(POST_WRAPPER_HEADER);
+    wesl.push_str("\n// Converted from the mod's post-process GLSL.\n");
+    wesl.push_str(&translated);
+    wesl.push_str(POST_WRAPPER_FUNCTIONS);
     Ok(ConvertedShader {
         wesl,
         uniforms,
@@ -602,13 +757,21 @@ pub fn write_uniform(custom: &mut [[f32; 4]; 4], uniform: &GlslUniform, values: 
     }
 }
 
-/// Cache file of a source: converter version and content hash.
-fn cache_file(dir: &Path, source: &str) -> std::path::PathBuf {
-    let mut bytes = Vec::with_capacity(source.len() + 4);
+/// Cache file of a source: optional prefix, converter version, and content hash.
+fn cache_file_with_prefix(dir: &Path, prefix: &str, source: &str) -> std::path::PathBuf {
+    let mut bytes = Vec::with_capacity(prefix.len() + 1 + source.len() + 4);
     bytes.extend_from_slice(&CONVERTER_VERSION.to_le_bytes());
+    if !prefix.is_empty() {
+        bytes.extend_from_slice(prefix.as_bytes());
+        bytes.push(0);
+    }
     bytes.extend_from_slice(source.as_bytes());
     let hash = crate::core::render::texture_quality::content_hash(&bytes);
-    dir.join(format!("{hash:016x}.json"))
+    if prefix.is_empty() {
+        dir.join(format!("{hash:016x}.json"))
+    } else {
+        dir.join(format!("{prefix}_{hash:016x}.json"))
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -618,13 +781,16 @@ struct CacheEntry<'a> {
     shader: ConvertedShader,
 }
 
-/// [`convert`] through the cache in `dir` (`None`: no cache). Entries hold the source they
-/// came from, so a hash collision converts again instead of using the wrong shader.
-pub fn convert_cached(source: &str, dir: Option<&Path>) -> Result<ConvertedShader, GlslError> {
+fn convert_cached_with_prefix(
+    source: &str,
+    dir: Option<&Path>,
+    prefix: &str,
+    converter: fn(&str) -> Result<ConvertedShader, GlslError>,
+) -> Result<ConvertedShader, GlslError> {
     let Some(dir) = dir else {
-        return convert(source);
+        return converter(source);
     };
-    let file = cache_file(dir, source);
+    let file = cache_file_with_prefix(dir, prefix, source);
     if let Ok(bytes) = std::fs::read(&file)
         && let Ok(entry) = serde_json::from_slice::<CacheEntry>(&bytes)
         && entry.version == CONVERTER_VERSION
@@ -632,7 +798,7 @@ pub fn convert_cached(source: &str, dir: Option<&Path>) -> Result<ConvertedShade
     {
         return Ok(entry.shader);
     }
-    let shader = convert(source)?;
+    let shader = converter(source)?;
     let entry = CacheEntry {
         version: CONVERTER_VERSION,
         source: Cow::Borrowed(source),
@@ -655,6 +821,18 @@ pub fn convert_cached(source: &str, dir: Option<&Path>) -> Result<ConvertedShade
         );
     }
     Ok(entry.shader)
+}
+
+/// [`convert`] through the cache in `dir` (`None`: no cache). Entries hold the source they
+/// came from, so a hash collision converts again instead of using the wrong shader.
+pub fn convert_cached(source: &str, dir: Option<&Path>) -> Result<ConvertedShader, GlslError> {
+    convert_cached_with_prefix(source, dir, "", convert)
+}
+
+/// [`convert_post`] through the cache in `dir` (`None`: no cache), stored under a `"post"`
+/// prefix so the sprite shader cache is completely untouched.
+pub fn convert_post_cached(source: &str, dir: Option<&Path>) -> Result<ConvertedShader, GlslError> {
+    convert_cached_with_prefix(source, dir, "post", convert_post)
 }
 
 /// The converted GLSL shader `path` names (a `.frag` or `.glsl` file that no `.wgsl`/`.wesl`
@@ -687,6 +865,40 @@ pub fn load_mod_shader(
     })?;
     let cache = default_cache_dir();
     convert_cached(&source, Some(&cache))
+        .map(|shader| Some(std::sync::Arc::new(shader)))
+        .map_err(|err| (shown, err))
+}
+
+/// The converted post-process GLSL shader `path` names (a `.frag` or `.glsl` file that no
+/// `.wgsl`/`.wesl` file shadows), `Ok(None)` when it names something else.
+#[allow(clippy::type_complexity)] // One-off pair of the error and the file it is about.
+pub fn load_mod_post_shader(
+    mods: &crate::mods::ModRegistry,
+    path: &str,
+) -> Result<Option<std::sync::Arc<ConvertedShader>>, (String, GlslError)> {
+    let trimmed = path.trim();
+    if trimmed.is_empty()
+        || mods
+            .resolve_with_extensions(trimmed, &["wgsl", "wesl"])
+            .is_some()
+    {
+        return Ok(None);
+    }
+    let Some(file) = mods.resolve_with_extensions(trimmed, &GLSL_EXTENSIONS) else {
+        return Ok(None);
+    };
+    let shown = mods.to_asset_server_path(&file);
+    let source = std::fs::read_to_string(&file).map_err(|err| {
+        (
+            shown.clone(),
+            GlslError::Compile {
+                line: None,
+                message: format!("could not read the file: {err}"),
+            },
+        )
+    })?;
+    let cache = default_cache_dir();
+    convert_post_cached(&source, Some(&cache))
         .map(|shader| Some(std::sync::Arc::new(shader)))
         .map_err(|err| (shown, err))
 }

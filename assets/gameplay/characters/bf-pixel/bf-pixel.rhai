@@ -1,24 +1,23 @@
 // Boyfriend (Pixel) character script (ported from bf-pixel.hxc)
 
-fn onCreate() {
+fn on_create() {
     this.shader_cleared = false;
-    global_set("gameover_music_suffix", "-pixel");
-    global_set("gameover_blueball_suffix", "-pixel");
+    set_gameover_suffix("-pixel");
     global_set("pause_music_suffix", "-pixel");
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.shader_cleared = false;
 }
 
-fn onGameOver() {
+fn on_game_over() {
     if char_id("bf") == "bf-pixel" {
         clear_shader("bf");
         this.shader_cleared = true;
     }
 }
 
-fn onUpdate() {
+fn on_update() {
     if !this.shader_cleared && char_id("bf") == "bf-pixel" && char_anim("bf") == "firstDeath" {
         clear_shader("bf");
         this.shader_cleared = true;

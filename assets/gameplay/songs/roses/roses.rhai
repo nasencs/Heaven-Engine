@@ -7,19 +7,19 @@ fn cleanup_roses_outro_prop() {
     }
 }
 
-fn onCreate() {
+fn on_create() {
     this.outro_started = false;
     this.has_played_cutscene = false;
     cleanup_roses_outro_prop();
 }
 
-fn onSongRetry() {
+fn on_retry() {
     this.outro_started = false;
     this.has_played_cutscene = true;
     cleanup_roses_outro_prop();
 }
 
-fn onCountdownStart(ev) {
+fn on_countdown_start(ev) {
     if !story_mode() || variation() == "pico" { return; }
     if !this.has_played_cutscene {
         this.has_played_cutscene = true;
@@ -31,7 +31,7 @@ fn onCountdownStart(ev) {
     }
 }
 
-fn onBeatHit() {
+fn on_beat() {
     if variation() == "pico" { return; }
     if beat() == 180 && story_mode() && !this.outro_started {
         this.outro_started = true;

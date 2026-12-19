@@ -6,7 +6,7 @@ use crate::scripting::{HookKind, ScriptCommand, ScriptEvent};
 use crate::utils::conductor::{Conductor, SongTimeChange};
 use crate::utils::constants::{
     DEFAULT_BOP_INTENSITY, DEFAULT_CAMERA_ANGLE_DEG, DEFAULT_ZOOM_OFFSET, DEFAULT_ZOOM_RATE,
-    HEALTH_MIN, HEALTH_STARTING, KEY_COUNT,
+    HEALTH_MIN, HEALTH_STARTING, KEY_COUNT, VWOOSH_DURATION_S,
 };
 use crate::utils::easing::EaseKind;
 
@@ -20,8 +20,8 @@ use super::hud::subtitles::{
 use super::notes::{NoteKindManager, Strumline};
 use super::playlist::PlayStatePlaylist;
 use super::types::{
-    CameraState, LinearTween, PauseMode, PlayPhase, PlayStateParams, PreciseInputEvent, SongChart,
-    SongEventData,
+    CameraState, GameOverConfig, LinearTween, PauseMode, PlayPhase, PlayStateParams,
+    PreciseInputEvent, SongChart, SongEventData,
 };
 
 #[derive(Debug, Clone)]
@@ -64,11 +64,14 @@ pub struct PlayState {
     pub may_pause_game: bool,
     pub disable_keys: bool,
     pub death_counter: u32,
+    pub game_over_config: GameOverConfig,
     pub health: f64,
     pub health_lerp: f64,
     pub song_score: f64,
     pub tallies: Tallies,
     pub lazer_scoring: bool,
+    /// The player's middlescroll preference: what a retry goes back to after scripts change it.
+    pub middlescroll_default: bool,
     pub score_hud_mode: crate::core::preferences::ScoreHudMode,
     /// `noteSplashes` preference: the splash visibility every song starts with (scripts may
     /// override it per song with `splashes_vis`).
@@ -92,6 +95,9 @@ pub struct PlayState {
     pub countdown_ticks_remaining: i32,
     pub countdown_timer_s: f64,
     pub countdown_paused: bool,
+    /// Seconds left of the pause a retry makes before the countdown: the old notes fly off
+    /// meanwhile, then the new ones slide in (V-Slice's "vwoosh"). Zero when not retrying.
+    pub retry_delay_s: f64,
     pub pending_countdown_step: Option<usize>,
     pub pending_miss_sfx: bool,
     pub pending_popups: Vec<PopupEvent>,
@@ -316,6 +322,8 @@ impl PlayState {
         player_strumline.is_downscroll = params.downscroll;
         let mut opponent_strumline = Strumline::new(false, scroll_speed, params.note_style);
         opponent_strumline.is_downscroll = params.downscroll;
+        player_strumline.middlescroll = params.middlescroll;
+        opponent_strumline.middlescroll = params.middlescroll;
         let mut state = Self {
             chart: params.chart,
             current_difficulty: difficulty,
@@ -341,11 +349,13 @@ impl PlayState {
             may_pause_game: true,
             disable_keys: false,
             death_counter: 0,
+            game_over_config: GameOverConfig::default(),
             health: HEALTH_STARTING,
             health_lerp: HEALTH_STARTING,
             song_score: 0.0,
             tallies: Tallies::default(),
             lazer_scoring: params.lazer_scoring,
+            middlescroll_default: params.middlescroll,
             score_hud_mode: crate::core::preferences::ScoreHudMode::VSlice,
             note_splashes_default: true,
             lazer_score: LazerScoreState::default(),
@@ -367,6 +377,7 @@ impl PlayState {
             countdown_ticks_remaining: 4,
             countdown_timer_s: 0.0,
             countdown_paused: false,
+            retry_delay_s: 0.0,
             pending_countdown_step: None,
             pending_miss_sfx: false,
             pending_popups: Vec::new(),
@@ -624,6 +635,9 @@ impl PlayState {
         self.update_health_bar(elapsed_s);
         self.update_score_text();
         self.advance_tweens(elapsed_s);
+        if self.tick_retry_delay(elapsed_s) {
+            return;
+        }
 
         let tick = self.sync_song_clock(elapsed_s, audio_time_ms);
         self.update_subtitles(elapsed_s);
@@ -702,8 +716,17 @@ impl PlayState {
         }
     }
 
+    /// Sets the middlescroll preference and applies it to both strumlines.
+    pub fn set_middlescroll_default(&mut self, on: bool) {
+        self.middlescroll_default = on;
+        self.player_strumline.middlescroll = on;
+        self.opponent_strumline.middlescroll = on;
+    }
+
     pub fn reset_song(&mut self) {
         self.needs_reset = false;
+        // From the Game Over screen the notes are long gone; from a restart they fly off.
+        let from_death = self.is_player_dying;
         if self.cutscenes.is_busy() {
             self.is_in_cutscene = false;
             if self.cutscenes.hid_hud {
@@ -731,8 +754,8 @@ impl PlayState {
         self.popups_visible = true;
         self.popup_offset = [0.0, 0.0];
         self.strums_swapped = false;
-        self.player_strumline.middlescroll = false;
-        self.opponent_strumline.middlescroll = false;
+        self.player_strumline.middlescroll = self.middlescroll_default;
+        self.opponent_strumline.middlescroll = self.middlescroll_default;
         self.player_strumline.strums_swapped = false;
         self.opponent_strumline.strums_swapped = false;
         for rec in &mut self.player_strumline.receptors {
@@ -756,6 +779,7 @@ impl PlayState {
         self.cancel_all_camera_tweens();
         self.cancel_scroll_speed_tweens();
         self.reset_camera(true, true, true);
+        self.snap_camera_to_song_start();
         self.camera.angle_deg = DEFAULT_CAMERA_ANGLE_DEG;
         self.camera.hud_angle_deg = DEFAULT_CAMERA_ANGLE_DEG;
         self.camera.bop_intensity = DEFAULT_BOP_INTENSITY;
@@ -773,17 +797,82 @@ impl PlayState {
         self.camera.hud_fade_hold = false;
         self.camera.overlay_fade_timer_s = 0.0;
         self.camera.overlay_fade_hold = false;
+        self.pending_shader_events.clear();
+        self.pending_event_commands.clear();
+        self.pending_hooks
+            .push((HookKind::SongRetry, ScriptEvent::new(HookKind::SongRetry)));
+        self.begin_retry_delay(from_death);
+    }
+
+    /// Starts the retry pause: the notes on screen stop where they are and fly back the way
+    /// they came (not after a death), and the song waits before the countdown, held still a
+    /// little before it so the jump back resets what follows the song position.
+    fn begin_retry_delay(&mut self, from_death: bool) {
+        if from_death {
+            self.player_strumline.clean();
+            self.opponent_strumline.clean();
+        } else {
+            self.player_strumline.vwoosh_notes();
+            self.opponent_strumline.vwoosh_notes();
+        }
+        self.retry_delay_s = VWOOSH_DURATION_S;
+        self.phase = PlayPhase::Countdown;
+        self.is_in_countdown = true;
+        self.starting_song = true;
+        self.pending_countdown_step = None;
+        self.countdown_timer_s = 0.0;
+        self.last_raw_audio_ms = None;
+        let wait_ms = self.start_timestamp_ms
+            - self.conductor.beat_length_ms() * 4.0
+            - VWOOSH_DURATION_S * 1000.0;
+        self.conductor.update(wait_ms);
+    }
+
+    /// Runs the retry pause; returns whether it is still going.
+    fn tick_retry_delay(&mut self, elapsed_s: f64) -> bool {
+        if self.retry_delay_s <= 0.0 {
+            return false;
+        }
+        self.retry_delay_s = (self.retry_delay_s - elapsed_s).max(0.0);
+        self.player_strumline.tick_vwoosh(elapsed_s);
+        self.opponent_strumline.tick_vwoosh(elapsed_s);
+        if self.retry_delay_s > 0.0 {
+            return true;
+        }
         self.player_strumline.clean();
         self.opponent_strumline.clean();
         self.player_strumline.use_custom_render_distance = false;
         self.opponent_strumline.use_custom_render_distance = false;
         self.rebuild_scroll_velocities();
         self.regen_note_data(self.start_timestamp_ms);
-        self.pending_shader_events.clear();
-        self.pending_event_commands.clear();
-        self.pending_hooks
-            .push((HookKind::SongRetry, ScriptEvent::new(HookKind::SongRetry)));
+        // Keys pressed during the pause do not hit the new notes.
+        self.input_press_queue.clear();
+        self.input_release_queue.clear();
+        // The arrows fade in when the song is first played, not on a retry: keep them as
+        // they are through the countdown's fade-in.
+        let arrows = [&self.player_strumline, &self.opponent_strumline].map(|strum| {
+            strum
+                .receptors
+                .each_ref()
+                .map(|r| (r.alpha, r.y_offset, r.fade_tween))
+        });
         self.start_countdown();
+        for (strum, kept) in [&mut self.player_strumline, &mut self.opponent_strumline]
+            .into_iter()
+            .zip(arrows)
+        {
+            for (rec, (alpha, y_offset, fade)) in strum.receptors.iter_mut().zip(kept) {
+                rec.alpha = alpha;
+                rec.y_offset = y_offset;
+                rec.fade_tween = fade;
+            }
+        }
+        let pos_ms = self.conductor.song_position_ms;
+        for strum in [&mut self.player_strumline, &mut self.opponent_strumline] {
+            strum.update_notes(0.0, pos_ms, self.start_timestamp_ms);
+            strum.vwoosh_in_notes();
+        }
+        false
     }
 
     pub fn pause(&mut self, mode: PauseMode) {
@@ -817,14 +906,22 @@ impl PlayState {
         }
     }
 
+    /// Returns whether the player is allowed to exit from the Game Over state back to menus.
+    pub fn can_exit_game_over(&self) -> bool {
+        self.game_over_config.can_exit
+    }
+
     pub fn move_to_game_over(&mut self) {
         self.is_player_dying = true;
         self.death_counter += 1;
         self.phase = PlayPhase::GameOver;
-        self.status_message = format!(
-            "Game Over (deaths: {}) - Press R to Retry",
-            self.death_counter
-        );
+        if let Some(color) = self.game_over_config.flash_color {
+            let dur = f64::from(self.game_over_config.flash_duration.max(0.0));
+            self.camera.flash_color = color;
+            self.camera.flash_duration_s = dur;
+            self.camera.flash_timer_s = dur;
+        }
+        self.status_message = format!("Game Over (deaths: {})", self.death_counter);
         self.pending_hooks.push((
             HookKind::GameOver,
             ScriptEvent::new(HookKind::GameOver)

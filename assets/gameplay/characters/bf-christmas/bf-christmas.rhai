@@ -19,13 +19,13 @@ fn handle_note(target, ev) {
     }
 }
 
-fn onNoteHit(ev) {
+fn on_hit(ev) {
     if char_id("bf") == "bf-christmas" {
         handle_note("bf", ev);
     }
 }
 
-fn onOpponentNoteHit(ev) {
+fn on_opp_hit(ev) {
     if char_id("dad") == "bf-christmas" {
         handle_note("dad", ev);
     }

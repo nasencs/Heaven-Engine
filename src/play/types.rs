@@ -106,6 +106,53 @@ pub enum PlayPhase {
     Ended,
 }
 
+/// Per-song Game Over settings scripts change (`set_gameover_*`). Kept across retries; a new
+/// song starts from the defaults.
+#[derive(Debug, Clone)]
+pub struct GameOverConfig {
+    /// Suffix of the music folder: `game-over<suffix>/game-over<suffix>[-start|-end].ogg`.
+    pub music_suffix: String,
+    /// Suffix of the loss sound: `loss-sfx<suffix>.ogg`.
+    pub sfx_suffix: String,
+    /// Suffix of the death animations (`firstDeath<suffix>`), used when the character has them.
+    pub anim_suffix: String,
+    /// Looping music file, instead of the one the suffix names.
+    pub music_path: Option<String>,
+    /// Music played on retry, instead of the one the suffix names.
+    pub confirm_music_path: Option<String>,
+    /// Loss sound, instead of the one the suffix names.
+    pub death_sfx: Option<String>,
+    /// Line played once the first death animation ends, with the music lowered; used by the
+    /// next Game Over only.
+    pub quote: Option<String>,
+    /// Character shown instead of the player.
+    pub character: Option<String>,
+    /// Backdrop colour behind the dying character.
+    pub bg_color: [f32; 4],
+    pub flash_color: Option<[f32; 4]>,
+    pub flash_duration: f32,
+    pub can_exit: bool,
+}
+
+impl Default for GameOverConfig {
+    fn default() -> Self {
+        Self {
+            music_suffix: String::new(),
+            sfx_suffix: String::new(),
+            anim_suffix: String::new(),
+            music_path: None,
+            confirm_music_path: None,
+            death_sfx: None,
+            quote: None,
+            character: None,
+            bg_color: [0.0, 0.0, 0.0, 1.0],
+            flash_color: None,
+            flash_duration: 0.25,
+            can_exit: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct SongEventData {
     pub time_ms: f64,
@@ -232,6 +279,7 @@ pub struct PlayStateParams {
     pub bot_play_mode: bool,
     pub minimal_mode: bool,
     pub downscroll: bool,
+    pub middlescroll: bool,
     pub lazer_scoring: bool,
     pub loop_song: bool,
     pub start_timestamp_ms: f64,
@@ -249,6 +297,7 @@ impl Default for PlayStateParams {
             bot_play_mode: false,
             minimal_mode: false,
             downscroll: false,
+            middlescroll: false,
             lazer_scoring: false,
             loop_song: false,
             start_timestamp_ms: 0.0,

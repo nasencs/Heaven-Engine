@@ -94,6 +94,7 @@ impl PlayState {
                     note.data.kind.clone(),
                 )
             };
+            let vocals_before = self.opponent_vocals_volume;
             self.opponent_vocals_volume = 1.0;
             self.opponent_strumline.hit_note(idx, true);
             self.pending_hooks.push((
@@ -106,6 +107,8 @@ impl PlayState {
                     .with_field("length", full_length_ms)
                     .with_field("kind", note_kind.clone().unwrap_or_default())
                     .with_field("is_hold", is_hold)
+                    .with_field("started_hold", is_hold)
+                    .with_field("vocals_before", vocals_before)
                     .with_field("is_player", false)
                     .with_field("play_anim", true),
             ));
@@ -349,6 +352,9 @@ impl PlayState {
 
     pub fn ghost_note_miss(&mut self, direction: NoteDirection, has_possible_notes: bool) {
         let prev_health = self.health;
+        let vocals_before = self.player_vocals_volume;
+        let combo_before = self.tallies.combo;
+        let combo_breaks_before = self.tallies.combo_breaks;
         self.player_vocals_volume = 0.0;
         self.pending_miss_sfx = true;
         let score_change = if self.lazer_scoring {
@@ -367,6 +373,9 @@ impl PlayState {
                 .with_field("has_possible_notes", has_possible_notes)
                 .with_field("health_change", applied_health_delta)
                 .with_field("score_change", score_change)
+                .with_field("vocals_before", vocals_before)
+                .with_field("combo_before", combo_before as i64)
+                .with_field("combo_breaks_before", combo_breaks_before as i64)
                 .with_field("play_sound", true)
                 .with_field("play_anim", true),
         ));

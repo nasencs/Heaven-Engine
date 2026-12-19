@@ -1,6 +1,8 @@
 //! OpenFL/Flixel GLSL mod shaders converted to the engine's sprite shader.
 
-use crate::play::shaders::glsl::{GlslError, convert, convert_cached};
+use crate::play::shaders::glsl::{
+    GlslError, convert, convert_cached, convert_post, convert_post_cached,
+};
 
 /// A typical `FlxRuntimeShader` fragment shader.
 const WAVY: &str = "#pragma header
@@ -132,5 +134,89 @@ fn conversions_are_cached_per_source() {
     // Another source gets its own entry; an unreadable entry converts again.
     std::fs::write(&path, b"not json").expect("corrupt");
     assert_eq!(convert_cached(WAVY, Some(&dir)).expect("reconverts"), first);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An OpenFL camera filter: reads the screen through `bitmap` like a sprite shader does.
+const CHROMATIC: &str = r#"
+    #pragma header
+    uniform float rOffset;
+    uniform float gOffset;
+    uniform float bOffset;
+    uniform float uTime;
+
+    void main() {
+        vec2 uv = openfl_TextureCoordv;
+        float wobble = sin(uTime * 2.0 + uv.y * openfl_TextureSize.y * 0.01) * 0.001;
+        vec4 r = flixel_texture2D(bitmap, uv + vec2(rOffset + wobble, 0.0));
+        vec4 g = flixel_texture2D(bitmap, uv + vec2(gOffset, 0.0));
+        vec4 b = flixel_texture2D(bitmap, uv + vec2(bOffset - wobble, 0.0));
+        gl_FragColor = vec4(r.r, g.g, b.b, g.a);
+    }
+"#;
+
+#[test]
+fn camera_filters_convert_to_a_fullscreen_post_process_shader() {
+    let converted = convert_post(CHROMATIC).expect("post shader should convert cleanly");
+    assert!(converted.wesl.contains("FullscreenVertexOutput"));
+    assert!(
+        converted
+            .wesl
+            .contains("@group(0) @binding(0) var screen_texture: texture_2d<f32>;")
+    );
+    assert!(
+        converted
+            .wesl
+            .contains("@group(0) @binding(1) var texture_sampler: sampler;")
+    );
+    assert!(
+        converted
+            .wesl
+            .contains("@group(0) @binding(2) var<uniform> heaven_fx: CustomCameraPostUniform;")
+    );
+    assert!(converted.wesl.contains("heaven_linear_to_srgb"));
+    assert!(converted.wesl.contains("heaven_srgb_to_linear"));
+    assert!(converted.wesl.contains("heaven_time()"));
+    assert!(converted.wesl.contains("textureDimensions(screen_texture)"));
+    assert!(!converted.wesl.contains("MATERIAL_BIND_GROUP"));
+
+    // `uTime` is mapped directly to `heaven_time()` without consuming a custom slot.
+    assert_eq!(converted.uniforms.len(), 3);
+    let offset = |name: &str| converted.uniform(name).map(|u| u.offset);
+    assert_eq!(offset("rOffset"), Some(0));
+    assert_eq!(offset("gOffset"), Some(1));
+    assert_eq!(offset("bOffset"), Some(2));
+    assert!(converted.uniform("uTime").is_none());
+}
+
+#[test]
+fn camera_filter_conversions_are_cached_apart_from_sprite_shaders() {
+    let dir = std::env::temp_dir().join(format!(
+        "heaven-shader-cache-test-{}-{}",
+        std::process::id(),
+        line!()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    // The same source converted both ways gets two entries; the post one is prefixed.
+    let sprite = convert_cached(CHROMATIC, Some(&dir)).expect("sprite conversion");
+    let post = convert_post_cached(CHROMATIC, Some(&dir)).expect("post conversion");
+    assert_ne!(sprite.wesl, post.wesl);
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .expect("cache dir")
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert_eq!(
+        names.iter().filter(|n| n.starts_with("post_")).count(),
+        1,
+        "{names:?}"
+    );
+    // Reading back returns the post shader, not the sprite shader stored beside it.
+    assert_eq!(
+        convert_post_cached(CHROMATIC, Some(&dir)).expect("cached post"),
+        post
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

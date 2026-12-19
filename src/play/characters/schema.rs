@@ -53,7 +53,6 @@ pub struct HealthIconData {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
-#[allow(dead_code)]
 pub struct DeathData {
     #[serde(rename = "cameraOffsets")]
     pub camera_offsets: Option<[f32; 2]>,

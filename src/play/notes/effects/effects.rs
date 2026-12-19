@@ -145,7 +145,7 @@ pub fn sync_note_effects(
             p_strum.lane_y(vis.lane),
             style.splash_offset,
             style.splash_scale,
-            p_strum.strumline_scale,
+            p_strum.display_scale(),
         );
     }
 
@@ -170,11 +170,7 @@ pub fn sync_note_effects(
         } else {
             &state.opponent_strumline
         };
-        if !style.hold_cover_enabled
-            || !strum.show_notesplash
-            || (strum.middlescroll && !strum.is_player)
-            || hud_alpha <= 0.001
-        {
+        if !style.hold_cover_enabled || !strum.show_notesplash || hud_alpha <= 0.001 {
             cov.phase = HoldCoverPhase::Hidden;
             set_visibility(&mut visibility, Visibility::Hidden);
             continue;
@@ -197,7 +193,7 @@ pub fn sync_note_effects(
                 1.0,
                 1.0,
                 1.0,
-                style.hold_cover_alpha * mod_alpha * hud_alpha,
+                style.hold_cover_alpha * mod_alpha * strum.middlescroll_alpha() * hud_alpha,
             ),
         );
         apply_frame_transform(
@@ -207,7 +203,7 @@ pub fn sync_note_effects(
             strum.lane_y(cov.lane) + strum.receptors[cov.lane].y_offset,
             style.hold_cover_offset,
             style.hold_cover_scale,
-            strum.strumline_scale,
+            strum.display_scale(),
         );
     }
 }

@@ -412,52 +412,20 @@ fn api_global_flush(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<Script
 
 pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
     vec![
-        ScriptApiEntry::new(&["text", "spawn_text"], &[6, 8], api_world_text),
-        ScriptApiEntry::new(&["hud_text", "spawn_hud_text"], &[6, 8], api_hud_text),
+        ScriptApiEntry::new(&["spawn_text"], &[6, 8], api_world_text),
+        ScriptApiEntry::new(&["spawn_hud_text"], &[6, 8], api_hud_text),
         ScriptApiEntry::new(&["set_text"], &[2], api_set_text),
         ScriptApiEntry::new(&["get_text"], &[1], api_get_text),
         ScriptApiEntry::new(&["text_style"], &[3, 4], api_text_style),
         ScriptApiEntry::new(&["text_font"], &[2], api_text_font),
-        ScriptApiEntry::new(
-            &["subtitle_srt", "subtitles_srt"],
-            &[1, 2],
-            api_subtitle_srt,
-        ),
-        ScriptApiEntry::new(
-            &["subtitle_lrc", "subtitles_lrc"],
-            &[1, 2],
-            api_subtitle_lrc,
-        ),
-        ScriptApiEntry::new(
-            &["subtitle_load", "subtitles_load"],
-            &[1, 2],
-            api_subtitle_load,
-        ),
-        ScriptApiEntry::new(
-            &["subtitle_config", "subtitles_config"],
-            &[1],
-            api_subtitle_config,
-        ),
-        ScriptApiEntry::new(
-            &["subtitle_style", "subtitles_style"],
-            &[1, 2],
-            api_subtitle_style,
-        ),
-        ScriptApiEntry::new(
-            &["subtitle_colors", "subtitles_colors"],
-            &[2],
-            api_subtitle_colors,
-        ),
-        ScriptApiEntry::new(
-            &["subtitle_reset_config", "subtitles_reset_config"],
-            &[0],
-            api_subtitle_reset_config,
-        ),
-        ScriptApiEntry::new(
-            &["subtitle_clear", "subtitles_clear"],
-            &[0],
-            api_subtitle_clear,
-        ),
+        ScriptApiEntry::new(&["subtitle_srt"], &[1, 2], api_subtitle_srt),
+        ScriptApiEntry::new(&["subtitle_lrc"], &[1, 2], api_subtitle_lrc),
+        ScriptApiEntry::new(&["subtitle_load"], &[1, 2], api_subtitle_load),
+        ScriptApiEntry::new(&["subtitle_config"], &[1], api_subtitle_config),
+        ScriptApiEntry::new(&["subtitle_style"], &[1, 2], api_subtitle_style),
+        ScriptApiEntry::new(&["subtitle_colors"], &[2], api_subtitle_colors),
+        ScriptApiEntry::new(&["subtitle_reset_config"], &[0], api_subtitle_reset_config),
+        ScriptApiEntry::new(&["subtitle_clear"], &[0], api_subtitle_clear),
         ScriptApiEntry::new(&["tween"], &[4, 5, 6], api_tween),
         ScriptApiEntry::new(&["tween_prop"], &[5, 6], api_tween_prop),
         ScriptApiEntry::new(&["cancel_tweens"], &[1], api_cancel_tweens),

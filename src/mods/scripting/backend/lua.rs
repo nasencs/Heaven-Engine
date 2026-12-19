@@ -465,12 +465,8 @@ impl LuaScriptInstance {
     }
 
     fn resolve_hook_target(&self, hook: &HookKind) -> Option<String> {
-        for candidate in hook.candidate_names() {
-            if self.defined_fns.contains(candidate) {
-                return Some(candidate.to_string());
-            }
-        }
-        None
+        let name = hook.canonical_name();
+        self.defined_fns.contains(name).then(|| name.to_string())
     }
 }
 

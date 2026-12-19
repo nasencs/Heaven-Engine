@@ -2,8 +2,8 @@ use crate::scripting::api::{ScriptCommand, parse_hex_rgba};
 use crate::scripting::value::ScriptValue;
 
 use super::super::bindings::{
-    ScriptApiEntry, arg_bool, arg_f32, arg_f64, arg_str, arg_usize, vec2_bool_list, vec2_f32_list,
-    vec2_f64_list,
+    ScriptApiEntry, arg_bool, arg_f32, arg_f64, arg_i64, arg_str, arg_usize, vec2_bool_list,
+    vec2_f32_list, vec2_f64_list,
 };
 use super::super::context::ScriptContext;
 
@@ -23,16 +23,21 @@ fn api_char_exists(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Scri
     ))
 }
 
-fn push_play_anim(ctx: &mut ScriptContext, target: &str, name: &str) {
+fn push_play_anim(ctx: &mut ScriptContext, target: &str, name: &str, force: bool) {
     ctx.commands.push(ScriptCommand::PlayAnim {
         target: target.to_string(),
         anim: name.to_string(),
-        force: true,
+        force,
     });
 }
 
 fn api_play_anim(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
-    push_play_anim(ctx, arg_str(args, 0)?, arg_str(args, 1)?);
+    let force = if args.len() >= 3 {
+        arg_bool(args, 2)?
+    } else {
+        true
+    };
+    push_play_anim(ctx, arg_str(args, 0)?, arg_str(args, 1)?, force);
     Ok(ScriptValue::Null)
 }
 
@@ -40,10 +45,15 @@ fn api_play_anim_frame(
     ctx: &mut ScriptContext,
     args: &[ScriptValue],
 ) -> Result<ScriptValue, String> {
+    let force = if args.len() >= 4 {
+        arg_bool(args, 3)?
+    } else {
+        true
+    };
     ctx.commands.push(ScriptCommand::PlayAnimFrame {
         target: arg_str(args, 0)?.to_string(),
         anim: arg_str(args, 1)?.to_string(),
-        force: true,
+        force,
         frame: arg_usize(args, 2)?,
     });
     Ok(ScriptValue::Null)
@@ -111,15 +121,15 @@ fn api_char_anim_finished(
 }
 
 fn api_bf_anim(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
-    push_play_anim(ctx, "bf", arg_str(args, 0)?);
+    push_play_anim(ctx, "bf", arg_str(args, 0)?, true);
     Ok(ScriptValue::Null)
 }
 fn api_dad_anim(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
-    push_play_anim(ctx, "dad", arg_str(args, 0)?);
+    push_play_anim(ctx, "dad", arg_str(args, 0)?, true);
     Ok(ScriptValue::Null)
 }
 fn api_gf_anim(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
-    push_play_anim(ctx, "gf", arg_str(args, 0)?);
+    push_play_anim(ctx, "gf", arg_str(args, 0)?, true);
     Ok(ScriptValue::Null)
 }
 
@@ -500,21 +510,29 @@ fn api_char_attach_vis(
     Ok(ScriptValue::Null)
 }
 
+fn api_set_atlas_symbol_frame(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetAtlasSymbolFrame {
+        target: arg_str(args, 0)?.to_string(),
+        symbol: arg_str(args, 1)?.to_string(),
+        frame: arg_i64(args, 2)? as i32,
+    });
+    Ok(ScriptValue::Null)
+}
+
 pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
     vec![
         ScriptApiEntry::new(&["char_id"], &[1], api_char_id),
         ScriptApiEntry::new(&["char_exists"], &[1], api_char_exists),
-        ScriptApiEntry::new(&["anim", "play_anim"], &[2], api_play_anim),
-        ScriptApiEntry::new(&["play_anim_frame"], &[3], api_play_anim_frame),
+        ScriptApiEntry::new(&["play_anim"], &[2, 3], api_play_anim),
+        ScriptApiEntry::new(&["play_anim_frame"], &[3, 4], api_play_anim_frame),
         ScriptApiEntry::new(&["play_sing"], &[2, 4], api_play_sing),
         ScriptApiEntry::new(&["dance"], &[1, 2], api_dance),
         ScriptApiEntry::new(&["char_anim"], &[1], api_char_anim),
         ScriptApiEntry::new(&["char_frame"], &[1], api_char_frame),
-        ScriptApiEntry::new(
-            &["char_anim_finished", "char_anim_done"],
-            &[1],
-            api_char_anim_finished,
-        ),
+        ScriptApiEntry::new(&["char_anim_finished"], &[1], api_char_anim_finished),
         ScriptApiEntry::new(&["bf_anim"], &[1], api_bf_anim),
         ScriptApiEntry::new(&["dad_anim"], &[1], api_dad_anim),
         ScriptApiEntry::new(&["gf_anim"], &[1], api_gf_anim),
@@ -532,22 +550,27 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["char_tint"], &[2], api_char_tint),
         ScriptApiEntry::new(&["get_char_alpha"], &[1], api_get_char_alpha),
         ScriptApiEntry::new(&["char_alpha"], &[2], api_char_alpha),
-        ScriptApiEntry::new(&["char_visible", "char_vis"], &[2], api_char_visible),
+        ScriptApiEntry::new(&["char_visible"], &[2], api_char_visible),
         ScriptApiEntry::new(&["is_char_vis"], &[1], api_is_char_vis),
         ScriptApiEntry::new(&["set_dance_every"], &[2], api_set_dance_every),
         ScriptApiEntry::new(&["swap_char"], &[2], api_swap_char),
-        ScriptApiEntry::new(&["preload_char", "cache_char"], &[1], api_preload_char),
+        ScriptApiEntry::new(&["preload_char"], &[1], api_preload_char),
         ScriptApiEntry::new(&["char_trail"], &[5, 6], api_char_trail),
         ScriptApiEntry::new(&["clear_char_trail"], &[1], api_clear_char_trail),
         ScriptApiEntry::new(&["char_underlay"], &[2, 4, 5, 6, 7], api_char_underlay),
         ScriptApiEntry::new(&["clear_char_underlay"], &[1], api_clear_char_underlay),
         ScriptApiEntry::new(&["char_spawn"], &[5, 7], api_char_spawn),
-        ScriptApiEntry::new(&["char_sing_type", "char_role"], &[2], api_char_sing_type),
+        ScriptApiEntry::new(&["char_sing_type"], &[2], api_char_sing_type),
         ScriptApiEntry::new(&["char_suffix"], &[2], api_char_suffix),
         ScriptApiEntry::new(&["char_attach_atlas"], &[4], api_char_attach_atlas),
         ScriptApiEntry::new(&["char_attach_frame"], &[3], api_char_attach_frame),
         ScriptApiEntry::new(&["char_attach_pose"], &[5], api_char_attach_pose),
         ScriptApiEntry::new(&["char_attach_style"], &[4], api_char_attach_style),
         ScriptApiEntry::new(&["char_attach_vis"], &[3], api_char_attach_vis),
+        ScriptApiEntry::new(
+            &["set_atlas_symbol_frame"],
+            &[3],
+            api_set_atlas_symbol_frame,
+        ),
     ]
 }

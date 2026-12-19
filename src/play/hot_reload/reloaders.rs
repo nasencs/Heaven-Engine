@@ -28,11 +28,11 @@ use crate::play::song::load_song_chart_in;
 use crate::play::stage::schema::StageCharacterSlot;
 use crate::play::stage::{
     DynamicScriptProp, StageCompositePiece, StageCompositeProp, StageCompositeQuad,
-    StagePropVisual, StageResource, StageSyncState, load_stage_resource, spawn_stage_props,
+    StagePropVisual, StageResource, StageSyncState, swap_stage_runtime,
 };
 use crate::scripting::ScriptHost;
 use crate::utils::conductor::SongTimeChange;
-use crate::utils::constants::{HEALTH_BAR_HEIGHT, HEALTH_BAR_WIDTH, SCREEN_HEIGHT, SCREEN_WIDTH};
+use crate::utils::constants::{HEALTH_BAR_HEIGHT, HEALTH_BAR_WIDTH};
 
 #[derive(SystemParam)]
 pub(crate) struct HotReloadRes<'w> {
@@ -165,84 +165,32 @@ pub(super) fn reload_stage_domain(
         return false;
     }
 
-    let new_stage = match load_stage_resource(
-        &res.mods,
+    match swap_stage_runtime(
         &stage_id,
+        commands,
+        &res.mods,
         &res.asset_server,
         &mut res.mut_layouts,
         &mut res.mut_images,
+        &mut res.state,
+        &mut res.stage_sync,
+        res.stage_res.as_deref_mut(),
+        res.shader_runtime.as_deref_mut(),
+        &q.stage_props,
+        &q.stage_quads,
+        &q.stage_pieces,
+        &mut q.actors,
     ) {
-        Ok(st) => st,
+        Ok(swapped_id) => {
+            info!("[HMR] Reloaded stage '{swapped_id}'");
+            true
+        }
         Err(err) => {
             warn!("[HMR] Failed to reload stage '{stage_id}': {err}");
             res.state.status_message = format!("HMR stage error: {err}");
-            return false;
+            false
         }
-    };
-
-    for (entity, comp_opt) in &q.stage_props {
-        if let Some(comp) = comp_opt {
-            comp.despawn_composite_rt(commands);
-        }
-        commands.entity(entity).despawn();
     }
-    for entity in &q.stage_quads {
-        commands.entity(entity).despawn();
-    }
-    for entity in &q.stage_pieces {
-        commands.entity(entity).despawn();
-    }
-
-    res.state.camera.stage_zoom = f64::from(new_stage.camera_zoom);
-    if res.state.camera.follow_point == [0.0, 0.0] {
-        res.state.camera.follow_point = [
-            f64::from(SCREEN_WIDTH) * 0.5,
-            f64::from(SCREEN_HEIGHT) * 0.5,
-        ];
-    }
-
-    res.state.script_prop_positions.clear();
-    res.state.script_prop_scales.clear();
-    res.state.script_prop_angles.clear();
-    res.state.script_prop_alphas.clear();
-    for prop in &new_stage.props {
-        res.state
-            .script_prop_positions
-            .insert(prop.data.name.clone(), prop.data.position);
-        res.state
-            .script_prop_scales
-            .insert(prop.data.name.clone(), prop.data.scale);
-        res.state
-            .script_prop_angles
-            .insert(prop.data.name.clone(), prop.data.angle);
-        res.state
-            .script_prop_alphas
-            .insert(prop.data.name.clone(), prop.data.opacity);
-    }
-
-    for (_, mut actor) in &mut q.actors {
-        actor.slot = match actor.role {
-            CharacterRole::Spectator => new_stage.characters.spectator.clone(),
-            CharacterRole::Opponent => new_stage.characters.opponent.clone(),
-            CharacterRole::Player => new_stage.characters.player.clone(),
-            CharacterRole::Other => StageCharacterSlot::default(),
-        };
-        actor.recompute_camera_focus();
-    }
-
-    res.stage_sync.last_step = None;
-    spawn_stage_props(commands, &new_stage);
-
-    if let Some(ref mut sr) = res.stage_res {
-        **sr = new_stage;
-    } else {
-        commands.insert_resource(new_stage);
-    }
-    if let Some(ref mut shaders) = res.shader_runtime {
-        shaders.attached = false;
-    }
-    info!("[HMR] Reloaded stage '{stage_id}'");
-    true
 }
 
 fn despawn_health_icons(commands: &mut Commands, q: &HotReloadQueries) {
