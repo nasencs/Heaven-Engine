@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 
+use crate::core::missing_assets::{io_reason, report_missing_file};
+
 use crate::animations::atlas_composite::sample_default_composite_clip;
 use crate::animations::base::add_sparrow_animation;
 use crate::animations::{
@@ -237,10 +239,15 @@ pub fn load_single_character(
                 .join(char_id)
                 .join(format!("{char_id}.json"))
         });
-    let raw = fs::read_to_string(&json_path)
-        .map_err(|e| format!("failed to read {}: {e}", json_path.display()))?;
-    let data: CharacterData = serde_json::from_str(raw.trim_start_matches('\u{feff}'))
-        .map_err(|e| format!("failed to parse {}: {e}", json_path.display()))?;
+    let raw = fs::read_to_string(&json_path).map_err(|e| {
+        report_missing_file(&json_path, io_reason(&e));
+        format!("failed to read {}: {e}", json_path.display())
+    })?;
+    let data: CharacterData =
+        serde_json::from_str(raw.trim_start_matches('\u{feff}')).map_err(|e| {
+            report_missing_file(&json_path, format!("invalid JSON: {e}"));
+            format!("failed to parse {}: {e}", json_path.display())
+        })?;
 
     let default_asset = data
         .asset_path
@@ -316,6 +323,14 @@ pub fn load_single_character(
             }
             CharacterRenderType::Packer => {}
         }
+    }
+
+    if clips.is_empty() && !data.animations.is_empty() {
+        // Not one sheet of the character resolved: it would be invisible.
+        crate::core::missing_assets::report_unresolved(
+            default_asset.clone(),
+            format!("no sprite sheet for character '{char_id}'"),
+        );
     }
 
     let idle_size = resolve_idle_size(

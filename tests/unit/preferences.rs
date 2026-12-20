@@ -188,15 +188,7 @@ fn vslice_preferences_json_round_trips_with_unknown_fields() {
     }
     assert_eq!(written["version"], json!("2.1.1"));
     // Keys absent from the input are written with their defaults, under the same names.
-    for key in [
-        "ghostTap",
-        "lazerScoring",
-        "noShaders",
-        "subtitleTemplate",
-        "subtitleHighlight",
-        "subtitleIdlePreset",
-        "scoreHudMode",
-    ] {
+    for key in ["ghostTap", "lazerScoring", "noShaders", "scoreHudMode"] {
         assert!(written.get(key).is_some(), "missing {key}");
     }
 

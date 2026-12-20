@@ -1,17 +1,19 @@
 pub mod difficulty;
 mod metadata;
+pub mod rating;
 mod scripts;
 
 #[cfg(test)]
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy::prelude::Resource;
 use heaven_app::resolve_assets_dir;
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, Visitor};
 
+use crate::core::missing_assets::report_missing;
 use crate::mods::ModRegistry;
 use crate::play::hud::subtitles::{
     SubtitleConfig, SubtitleConfigPatch, SubtitleCue, parse_subtitles_auto,
@@ -20,6 +22,7 @@ use crate::utils::constants::{DEFAULT_DIFFICULTY, DEFAULT_VARIATION};
 
 use super::notes::SongNoteData;
 use super::types::SongChart;
+pub(crate) use metadata::resolve_preview_range;
 use metadata::{RawChartNote, SongMetaFile, merge_metadata};
 
 pub use scripts::append_song_sidecar_scripts;
@@ -121,38 +124,67 @@ pub fn load_song_chart_in(
     difficulty: &str,
     variation: &str,
 ) -> Result<SongChart, String> {
-    let meta_path = mods
-        .resolve_file(&format!("gameplay/songs/{song_id}/chart/meta.json"))
-        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/chart/meta.json")))
-        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/meta.json")))
-        .unwrap_or_else(|| song_root_dir(song_id).join("chart").join("meta.json"));
-    let notes_path = mods
-        .resolve_file(&format!("gameplay/songs/{song_id}/chart/notes.json"))
-        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/chart/notes.json")))
-        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/notes.json")))
-        .unwrap_or_else(|| song_root_dir(song_id).join("chart").join("notes.json"));
-    let events_path = mods
-        .resolve_file(&format!("gameplay/songs/{song_id}/chart/events.json"))
-        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/chart/events.json")))
-        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/events.json")))
-        .unwrap_or_else(|| song_root_dir(song_id).join("chart").join("events.json"));
+    // Where the base game would have the song: the registry's own assets folder.
+    let base_song_dir = mods.assets_dir.join("gameplay").join("songs").join(song_id);
+    let meta_path = resolve_chart_file(mods, song_id, "meta.json")
+        .unwrap_or_else(|| base_song_dir.join("chart").join("meta.json"));
+    let notes_path = resolve_chart_file(mods, song_id, "notes.json")
+        .unwrap_or_else(|| base_song_dir.join("chart").join("notes.json"));
+    let events_path = resolve_chart_file(mods, song_id, "events.json")
+        .unwrap_or_else(|| base_song_dir.join("chart").join("events.json"));
 
-    let meta_raw = fs::read_to_string(&meta_path)
-        .map_err(|e| format!("failed to read {}: {e}", meta_path.display()))?;
-    let meta: SongMetaFile = serde_json::from_str(&meta_raw)
-        .map_err(|e| format!("failed to parse {}: {e}", meta_path.display()))?;
+    // A chart file that cannot be used is reported as a missing asset: the play scene cannot
+    // start without it, and the error panel / crash report list it with its owner.
+    let report = |path: &Path, reason: String, message: String| -> String {
+        report_missing(mods.to_asset_server_path(path), reason);
+        message
+    };
+    let read_reason = |e: &std::io::Error| match e.kind() {
+        std::io::ErrorKind::NotFound => "not found".to_string(),
+        _ => e.to_string(),
+    };
 
-    let notes_raw = fs::read_to_string(&notes_path)
-        .map_err(|e| format!("failed to read {}: {e}", notes_path.display()))?;
+    let meta_raw = fs::read_to_string(&meta_path).map_err(|e| {
+        report(
+            &meta_path,
+            read_reason(&e),
+            format!("failed to read {}: {e}", meta_path.display()),
+        )
+    })?;
+    let meta: SongMetaFile = serde_json::from_str(&meta_raw).map_err(|e| {
+        report(
+            &meta_path,
+            format!("invalid JSON: {e}"),
+            format!("failed to parse {}: {e}", meta_path.display()),
+        )
+    })?;
+
+    let notes_raw = fs::read_to_string(&notes_path).map_err(|e| {
+        report(
+            &notes_path,
+            read_reason(&e),
+            format!("failed to read {}: {e}", notes_path.display()),
+        )
+    })?;
 
     let diff_key = difficulty::canonical_difficulty(difficulty)
         .ok_or_else(|| difficulty::unsupported_difficulty_message(difficulty))?;
     let notes = chart_notes_from_json(&notes_raw, &diff_key)
-        .map_err(|e| format!("failed to parse {}: {e}", notes_path.display()))?
+        .map_err(|e| {
+            report(
+                &notes_path,
+                format!("invalid chart: {e}"),
+                format!("failed to parse {}: {e}", notes_path.display()),
+            )
+        })?
         .ok_or_else(|| {
-            format!(
-                "difficulty '{diff_key}' not found in {}",
-                notes_path.display()
+            report(
+                &notes_path,
+                format!("no '{diff_key}' chart"),
+                format!(
+                    "difficulty '{diff_key}' not found in {}",
+                    notes_path.display()
+                ),
             )
         })?;
 
@@ -168,8 +200,92 @@ pub fn load_song_chart_in(
     chart.player_notes = notes.player_notes;
     chart.opponent_notes = notes.opponent_notes;
     chart.length_ms = notes.length_ms;
+    chart.source_hash = chart_source_hash(&meta_raw, &notes_raw, &fs::read(&events_path).ok());
 
     Ok(chart)
+}
+
+/// One difficulty of [`song_difficulty_charts`].
+#[derive(Debug, Clone)]
+pub(crate) struct DifficultyChart {
+    /// Metadata merged as loading the chart would merge it, without notes or events.
+    pub(crate) chart: SongChart,
+    /// `difficulties.<id>.ratingBonus`; 0 when absent or invalid.
+    pub(crate) rating_bonus: f64,
+}
+
+/// The difficulties of a song's `meta.json`, with what is wrong in them.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SongDifficultyCharts {
+    pub(crate) charts: Vec<DifficultyChart>,
+    /// Invalid `ratingBonus` values, for the error panel.
+    pub(crate) problems: Vec<String>,
+}
+
+/// Every engine difficulty in a song's `chart/meta.json` (`meta_raw`), easiest first (see
+/// [`difficulty::compare_difficulties`]). Other difficulty keys are skipped with a warning.
+pub(crate) fn song_difficulty_charts(
+    song_id: &str,
+    meta_raw: &str,
+) -> Result<SongDifficultyCharts, serde_json::Error> {
+    let meta: SongMetaFile = serde_json::from_str(meta_raw.trim_start_matches('\u{feff}'))?;
+    let mut keys: Vec<(String, &String)> = Vec::new();
+    for key in meta.difficulties.keys() {
+        match difficulty::canonical_difficulty(key) {
+            Some(id) if !keys.iter().any(|(k, _)| *k == id) => keys.push((id, key)),
+            Some(_) => {}
+            None => bevy::log::warn!(
+                "song '{song_id}': ignoring difficulty '{key}': {}",
+                difficulty::unsupported_difficulty_message(key)
+            ),
+        }
+    }
+    keys.sort_by(|(a, _), (b, _)| difficulty::compare_difficulties(a, b));
+    let mut out = SongDifficultyCharts::default();
+    if meta.base.rating_bonus.is_some() {
+        out.problems
+            .push("base.ratingBonus is ignored: put it under difficulties.<id>".to_string());
+    }
+    for (id, key) in keys {
+        let layer = meta.difficulties.get(key);
+        let variation = difficulty::resolve_variation(&id, DEFAULT_VARIATION);
+        let chart = merge_metadata(song_id, &id, &variation, &meta, layer);
+        let rating_bonus = match layer.and_then(|l| l.rating_bonus.as_ref()) {
+            None => 0.0,
+            Some(value) => rating::rating_bonus(value).unwrap_or_else(|reason| {
+                out.problems.push(format!("difficulties.{key}: {reason}"));
+                0.0
+            }),
+        };
+        out.charts.push(DifficultyChart {
+            chart,
+            rating_bonus,
+        });
+    }
+    Ok(out)
+}
+
+/// The file `name` (`notes.json`, `meta.json`, …) of a song's chart, where a chart load
+/// looks for it: `gameplay/songs/<id>/chart/`, then the older `songs/<id>/chart/` and
+/// `songs/<id>/` layouts.
+pub(crate) fn resolve_chart_file(mods: &ModRegistry, song_id: &str, name: &str) -> Option<PathBuf> {
+    mods.resolve_file(&format!("gameplay/songs/{song_id}/chart/{name}"))
+        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/chart/{name}")))
+        .or_else(|| mods.resolve_file(&format!("songs/{song_id}/{name}")))
+}
+
+/// Hex BLAKE3 of a chart's files (replays use it to tell that a chart changed).
+pub(crate) fn chart_source_hash(meta: &str, notes: &str, events: &Option<Vec<u8>>) -> String {
+    let mut hasher = blake3::Hasher::new();
+    for part in [
+        meta.as_bytes(),
+        notes.as_bytes(),
+        events.as_deref().unwrap_or_default(),
+    ] {
+        hasher.update(&(part.len() as u64).to_le_bytes());
+        hasher.update(part);
+    }
+    hasher.finalize().to_hex().to_string()
 }
 
 /// Notes of one difficulty, split per strumline and sorted by time.

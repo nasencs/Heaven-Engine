@@ -1,6 +1,7 @@
 {
   "songName": "High",
   "base": {
+    "album": "volume1",
     "stage": "limoRide",
     "scrollSpeed": 1,
     "lanes": 4,
@@ -59,6 +60,7 @@
       "scrollSpeed": 2.1
     },
     "erect": {
+      "album": "volume3",
       "scrollSpeed": 2.3,
       "stage": "limoRideErect",
       "audio": {
@@ -87,6 +89,7 @@
       }
     },
     "nightmare": {
+      "album": "volume3",
       "scrollSpeed": 2.4,
       "stage": "limoRideErect",
       "audio": {

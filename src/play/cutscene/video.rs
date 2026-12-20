@@ -355,6 +355,7 @@ pub fn tick_video_cutscene_system(
                     .or_else(|| mods.resolve_file(&format!("{path}.mkv")));
                 let Some(video_file) = resolved else {
                     warn!("play_video('{path}'): video file not found, finishing cutscene");
+                    crate::core::missing_assets::report_unresolved(path.clone(), "video not found");
                     finish_video(&mut commands, &mut state, &mut playlist, &mut vid);
                     continue;
                 };

@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 
+use crate::core::missing_assets::{io_reason, report_missing_file};
+
 use crate::animations::animate_atlas::AnimateAtlas;
 use crate::animations::atlas_composite::{
     CompositeClip, build_composite_clip, compute_atlas_whole_bounds, sample_default_composite_clip,
@@ -84,9 +86,14 @@ pub fn begin_stage_load(
                 .join(format!("{stage_id}.json"))
         });
 
-    let raw_json = fs::read_to_string(&json_path)
-        .map_err(|e| format!("failed to read {}: {e}", json_path.display()))?;
-    let mut parsed = parse_stage_json(stage_id, &raw_json)?;
+    let raw_json = fs::read_to_string(&json_path).map_err(|e| {
+        report_missing_file(&json_path, io_reason(&e));
+        format!("failed to read {}: {e}", json_path.display())
+    })?;
+    let mut parsed = parse_stage_json(stage_id, &raw_json).map_err(|e| {
+        report_missing_file(&json_path, format!("invalid stage: {e}"));
+        e
+    })?;
 
     let mut indexed: Vec<(i32, usize, StagePropData)> = parsed
         .props

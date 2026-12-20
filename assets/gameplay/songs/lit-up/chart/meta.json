@@ -1,6 +1,7 @@
 {
   "songName": "Lit Up",
   "base": {
+    "album": "volume3",
     "stickerPack": "bonus-weekend1",
     "stage": "phillyStreets",
     "scrollSpeed": 1,
@@ -60,6 +61,7 @@
       "scrollSpeed": 2.4
     },
     "bf-easy": {
+      "album": "expansion2",
       "stickerPack": "",
       "scrollSpeed": 2.4,
       "stage": "phillyStreetsErect",
@@ -104,6 +106,7 @@
       }
     },
     "bf-normal": {
+      "album": "expansion2",
       "stickerPack": "",
       "scrollSpeed": 2.8,
       "stage": "phillyStreetsErect",
@@ -148,6 +151,7 @@
       }
     },
     "bf-hard": {
+      "album": "expansion2",
       "stickerPack": "",
       "scrollSpeed": 3,
       "stage": "phillyStreetsErect",

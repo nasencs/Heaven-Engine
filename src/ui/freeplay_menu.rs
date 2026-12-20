@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::text::Justify;
 
+use crate::core::save::{GameSave, ScoreRecord, score_key};
 use crate::mods::ModRegistry;
 use crate::utils::alphabet::{
     AlphabetChar, AlphabetFontCache, AlphabetText, AtlasFont, set_alphabet_text_alpha,
@@ -48,6 +49,8 @@ struct FreeplayView {
     color: [f32; 3],
     last_diff: String,
     last_look_gen: u64,
+    /// Song and difficulty the score box shows (`"<song>\n<score key>"`).
+    last_score_key: String,
 }
 
 #[derive(Component)]
@@ -72,6 +75,7 @@ struct FreeplayAssets<'w> {
     asset_server: Res<'w, AssetServer>,
     layouts: ResMut<'w, Assets<TextureAtlasLayout>>,
     font_cache: ResMut<'w, AlphabetFontCache>,
+    save: Option<Res<'w, GameSave>>,
 }
 
 #[allow(clippy::type_complexity)]
@@ -201,6 +205,37 @@ fn draw_freeplay_system(
         }
         view.last_diff = diff;
     }
+
+    let (score_id, score_key) = current.map_or((String::new(), String::new()), |song| {
+        (
+            song.id.clone(),
+            score_key(menu.freeplay_diff(), &song.variation),
+        )
+    });
+    let shown_key = format!("{score_id}\n{score_key}");
+    if view.last_score_key != shown_key {
+        let record = assets
+            .save
+            .as_deref()
+            .and_then(|save| save.song_score(&score_id, &score_key));
+        let (score, accuracy) = freeplay_score_lines(record);
+        for (kind, mut text) in &mut q.texts {
+            match kind {
+                FreeplayText::Score => **text = score.clone(),
+                FreeplayText::Accuracy => **text = accuracy.clone(),
+                FreeplayText::Difficulty => {}
+            }
+        }
+        view.last_score_key = shown_key;
+    }
+}
+
+/// Score box lines for a saved score (zero when the song has none).
+pub(crate) fn freeplay_score_lines(record: Option<&ScoreRecord>) -> (String, String) {
+    let (score, percent) = record.map_or((0, 0), |r| {
+        (r.score, (r.completion() * 100.0).floor() as u32)
+    });
+    (format!("SCORE: {score}"), format!("ACCURACY: {percent}%"))
 }
 
 fn spawn_screen(

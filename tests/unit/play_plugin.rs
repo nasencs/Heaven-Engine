@@ -671,6 +671,8 @@ fn story_mode_advances_through_week_playlist() {
                     "dadbattle".to_string(),
                 ],
                 level_title: Some("Daddy Dearest".to_string()),
+                level_id: None,
+                replay: None,
             });
         }
 
@@ -833,6 +835,8 @@ fn freeplay_song_end_with_skip_results_returns_to_freeplay_select() {
                 story_mode: false,
                 playlist_songs: Vec::new(),
                 level_title: None,
+                level_id: None,
+                replay: None,
             });
         }
         app.update();
@@ -872,6 +876,7 @@ fn freeplay_song_end_with_skip_results_returns_to_freeplay_select() {
 fn freeplay_song_end_opens_results() {
     run_on_audio_thread(|| {
         let (mut app, _) = build_portable_test_app(ActiveScene::Play);
+        app.insert_resource(crate::core::save::GameSave::default());
         {
             let mut scene = app.world_mut().resource_mut::<AppScene>();
             scene.return_screen = crate::ui::menu_shared::MenuReturnScreen::FreeplaySelect;
@@ -882,6 +887,8 @@ fn freeplay_song_end_opens_results() {
                 story_mode: false,
                 playlist_songs: Vec::new(),
                 level_title: None,
+                level_id: None,
+                replay: None,
             });
         }
         app.update();
@@ -905,6 +912,52 @@ fn freeplay_song_end_opens_results() {
         assert_eq!(results.character_id, "bf");
         // The play scene was torn down like any exit to the menu.
         assert!(!app.world().resource::<AppScene>().exit_to_menu_requested);
+        // Practice mode: nothing saved, no highscore.
+        assert!(!results.new_highscore);
+        let save = app.world().resource::<crate::core::save::GameSave>();
+        assert!(save.song_score("bopeebo", "hard").is_none());
+    });
+}
+
+#[test]
+fn a_finished_freeplay_song_is_saved_and_shows_new_highscore() {
+    run_on_audio_thread(|| {
+        let (mut app, _) = build_portable_test_app(ActiveScene::Play);
+        app.insert_resource(crate::core::save::GameSave::default());
+        {
+            let mut scene = app.world_mut().resource_mut::<AppScene>();
+            scene.return_screen = crate::ui::menu_shared::MenuReturnScreen::FreeplaySelect;
+            scene.pending_launch = Some(crate::ui::menu_shared::PendingSongLaunch {
+                song_id: "bopeebo".to_string(),
+                difficulty: "hard".to_string(),
+                variation: "default".to_string(),
+                story_mode: false,
+                playlist_songs: Vec::new(),
+                level_title: None,
+                level_id: None,
+                replay: None,
+            });
+        }
+        app.update();
+        app.world_mut().resource_scope(
+            |world, mut playlist: Mut<crate::play::playlist::PlayStatePlaylist>| {
+                let mut st = world.resource_mut::<PlayState>();
+                st.is_bot_play_mode = false;
+                st.is_practice_mode = false;
+                st.song_score = 4321.0;
+                st.tallies.sick = 10;
+                st.tallies.total_notes = 10;
+                st.end_song(&mut playlist);
+            },
+        );
+        app.update();
+
+        let results = finish_fade_into_results(&mut app);
+        assert!(results.new_highscore);
+        let save = app.world().resource::<crate::core::save::GameSave>();
+        let saved = save.song_score("bopeebo", "hard").expect("score saved");
+        assert_eq!(saved.score, 4321);
+        assert_eq!(saved.tallies.sick, 10);
     });
 }
 
@@ -1145,6 +1198,8 @@ fn a_song_launched_from_the_menu_keeps_the_middlescroll_preference() {
                 story_mode: false,
                 playlist_songs: vec!["bopeebo".to_string()],
                 level_title: None,
+                level_id: None,
+                replay: None,
             });
         }
         app.update();
@@ -1153,5 +1208,261 @@ fn a_song_launched_from_the_menu_keeps_the_middlescroll_preference() {
         assert!(state.middlescroll_default);
         assert!(state.player_strumline.middlescroll);
         assert!(state.opponent_strumline.middlescroll);
+    });
+}
+
+#[test]
+fn a_story_level_score_is_saved_after_its_last_song_unless_assisted() {
+    run_on_audio_thread(|| {
+        let (mut app, _) = build_portable_test_app(ActiveScene::Play);
+        {
+            let mut scene = app.world_mut().resource_mut::<AppScene>();
+            scene.pending_launch = Some(crate::ui::menu_shared::PendingSongLaunch {
+                song_id: "bopeebo".to_string(),
+                difficulty: "hard".to_string(),
+                variation: "default".to_string(),
+                story_mode: true,
+                playlist_songs: vec!["bopeebo".to_string(), "fresh".to_string()],
+                level_title: Some("Daddy Dearest".to_string()),
+                level_id: Some("week1".to_string()),
+                replay: None,
+            });
+        }
+        app.update();
+        let finish = |app: &mut App, score: f64, practice: bool| {
+            app.world_mut()
+                .resource_scope(|world, mut playlist: Mut<PlayStatePlaylist>| {
+                    let mut st = world.resource_mut::<PlayState>();
+                    st.is_bot_play_mode = false;
+                    st.is_practice_mode = practice;
+                    st.song_score = score;
+                    st.end_song(&mut playlist);
+                });
+        };
+
+        finish(&mut app, 100.0, false);
+        {
+            let playlist = app.world().resource::<PlayStatePlaylist>();
+            let song = playlist.pending_song_result.as_ref().expect("song result");
+            assert_eq!((song.id.as_str(), song.score), ("bopeebo", 100));
+            assert!(playlist.pending_level_result.is_none());
+        }
+        finish(&mut app, 200.0, false);
+        {
+            let playlist = app.world().resource::<PlayStatePlaylist>();
+            let level = playlist
+                .pending_level_result
+                .as_ref()
+                .expect("level result");
+            assert_eq!(
+                (level.id.as_str(), level.score_key.as_str(), level.score),
+                ("week1", "hard", 300)
+            );
+        }
+
+        // The same level with one song in practice mode saves neither that song nor the level.
+        {
+            let mut playlist = app.world_mut().resource_mut::<PlayStatePlaylist>();
+            playlist.playlist_song_ids = vec!["bopeebo".to_string(), "fresh".to_string()];
+            playlist.pending_level_result = None;
+        }
+        finish(&mut app, 100.0, true);
+        assert!(
+            app.world()
+                .resource::<PlayStatePlaylist>()
+                .pending_song_result
+                .is_none()
+        );
+        finish(&mut app, 200.0, false);
+        let playlist = app.world().resource::<PlayStatePlaylist>();
+        assert!(playlist.pending_song_result.is_some());
+        assert!(playlist.pending_level_result.is_none());
+    });
+}
+
+#[test]
+fn botplay_practice_chosen_rates_and_replays_do_not_save_scores() {
+    run_on_audio_thread(|| {
+        let (mut app, _) = build_portable_test_app(ActiveScene::Play);
+        {
+            let mut scene = app.world_mut().resource_mut::<AppScene>();
+            scene.pending_launch = Some(crate::ui::menu_shared::PendingSongLaunch {
+                song_id: "bopeebo".to_string(),
+                difficulty: "hard".to_string(),
+                variation: "default".to_string(),
+                story_mode: false,
+                playlist_songs: Vec::new(),
+                level_title: None,
+                level_id: None,
+                replay: None,
+            });
+        }
+        app.update();
+        let cases: [(&str, fn(&mut PlayState)); 5] = [
+            ("botplay", |st| st.is_bot_play_mode = true),
+            ("practice", |st| st.is_practice_mode = true),
+            ("rate", |st| {
+                st.playback_rate = 1.5;
+                st.player_rate_changed = true;
+            }),
+            ("replay", |st| st.replay_label = Some("REPLAY".to_string())),
+            // A rate a script sets is part of the song.
+            ("normal", |st| st.playback_rate = 0.8),
+        ];
+        for (name, setup) in cases {
+            let saved =
+                app.world_mut()
+                    .resource_scope(|world, mut playlist: Mut<PlayStatePlaylist>| {
+                        let mut st = world.resource_mut::<PlayState>();
+                        st.is_bot_play_mode = false;
+                        st.is_practice_mode = false;
+                        st.playback_rate = 1.0;
+                        st.player_rate_changed = false;
+                        st.replay_label = None;
+                        setup(&mut st);
+                        playlist.pending_song_result = None;
+                        st.end_song(&mut playlist);
+                        playlist.pending_song_result.is_some()
+                    });
+            assert_eq!(saved, name == "normal", "{name}");
+        }
+    });
+}
+
+fn send_key(app: &mut App, key_code: KeyCode, pressed: bool) {
+    let window = app.world_mut().spawn_empty().id();
+    app.world_mut()
+        .write_message(bevy::input::keyboard::KeyboardInput {
+            key_code,
+            logical_key: bevy::input::keyboard::Key::Unidentified(
+                bevy::input::keyboard::NativeKey::Unidentified,
+            ),
+            state: if pressed {
+                bevy::input::ButtonState::Pressed
+            } else {
+                bevy::input::ButtonState::Released
+            },
+            text: None,
+            repeat: false,
+            window,
+        });
+}
+
+#[test]
+fn a_finished_song_writes_a_replay_with_every_key_but_pause() {
+    run_on_audio_thread(|| {
+        let dir = std::env::temp_dir().join(format!("heaven-replay-e2e-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (mut app, _) = build_portable_test_app(ActiveScene::Play);
+        app.insert_resource(crate::core::save::GameSave::default());
+        app.insert_resource(crate::play::replay::ReplayStore {
+            dir: Some(dir.clone()),
+        });
+        {
+            let mut scene = app.world_mut().resource_mut::<AppScene>();
+            scene.return_screen = crate::ui::menu_shared::MenuReturnScreen::FreeplaySelect;
+            scene.pending_launch = Some(crate::ui::menu_shared::PendingSongLaunch {
+                song_id: "bopeebo".to_string(),
+                difficulty: "hard".to_string(),
+                variation: "default".to_string(),
+                story_mode: false,
+                playlist_songs: Vec::new(),
+                level_title: None,
+                level_id: None,
+                replay: None,
+            });
+        }
+        app.update();
+        {
+            let mut st = app.world_mut().resource_mut::<PlayState>();
+            st.is_bot_play_mode = false;
+            st.is_practice_mode = false;
+            st.phase = crate::play::types::PlayPhase::Playing;
+            st.is_in_countdown = false;
+            st.conductor.song_position_ms = 1000.0;
+        }
+        send_key(&mut app, KeyCode::ArrowLeft, true);
+        send_key(&mut app, KeyCode::KeyQ, true);
+        app.update();
+        send_key(&mut app, KeyCode::ArrowLeft, false);
+        send_key(&mut app, KeyCode::KeyQ, false);
+        // Pause opens the pause menu: never recorded.
+        send_key(&mut app, KeyCode::Escape, true);
+        app.update();
+        app.world_mut()
+            .resource_scope(|world, mut playlist: Mut<PlayStatePlaylist>| {
+                let mut st = world.resource_mut::<PlayState>();
+                st.song_score = 500.0;
+                st.end_song(&mut playlist);
+            });
+        app.update();
+
+        let path = app
+            .world()
+            .resource::<PlayStatePlaylist>()
+            .last_replay
+            .clone()
+            .expect("replay written");
+        assert!(path.starts_with(dir.join("bopeebo")));
+        let loaded = crate::play::replay::load_replay_file(&path).unwrap();
+        let replay = &loaded.replay;
+        assert_eq!(replay.header.song_id, "bopeebo");
+        assert_eq!(replay.header.score_key, "hard");
+        assert_eq!(replay.header.result.score, 500);
+        assert!(!replay.header.chart_hash.is_empty());
+        let keys: Vec<(KeyCode, bool)> = replay.keys.iter().map(|k| (k.key, k.pressed)).collect();
+        for expected in [
+            (KeyCode::ArrowLeft, true),
+            (KeyCode::KeyQ, true),
+            (KeyCode::ArrowLeft, false),
+            (KeyCode::KeyQ, false),
+        ] {
+            assert!(keys.contains(&expected), "{expected:?} in {keys:?}");
+        }
+        assert!(keys.iter().all(|(k, _)| *k != KeyCode::Escape));
+        let lanes: Vec<_> = replay.notes.iter().map(|n| (n.lane, n.pressed)).collect();
+        assert!(
+            lanes.contains(&(crate::play::notes::NoteDirection::Left, true)),
+            "{lanes:?}"
+        );
+
+        // Watching it: the recorded keys come back, live ones (Right) are ignored.
+        let press_ms = replay
+            .keys
+            .iter()
+            .find(|k| k.key == KeyCode::ArrowLeft && k.pressed)
+            .map(|k| k.song_ms)
+            .unwrap();
+        let (mut app, _) = build_portable_test_app(ActiveScene::Play);
+        {
+            let mut scene = app.world_mut().resource_mut::<AppScene>();
+            scene.pending_launch = Some(crate::ui::menu_shared::PendingSongLaunch {
+                song_id: "bopeebo".to_string(),
+                difficulty: "hard".to_string(),
+                variation: "default".to_string(),
+                story_mode: false,
+                playlist_songs: Vec::new(),
+                level_title: None,
+                level_id: None,
+                replay: Some(loaded.clone()),
+            });
+        }
+        app.update();
+        {
+            let mut st = app.world_mut().resource_mut::<PlayState>();
+            st.phase = crate::play::types::PlayPhase::Playing;
+            st.is_in_countdown = false;
+            st.conductor.song_position_ms = press_ms;
+        }
+        send_key(&mut app, KeyCode::ArrowRight, true);
+        app.update();
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        assert!(keys.pressed(KeyCode::ArrowLeft));
+        assert!(keys.pressed(KeyCode::KeyQ));
+        assert!(!keys.pressed(KeyCode::ArrowRight));
+        let st = app.world().resource::<PlayState>();
+        assert_eq!(st.replay_label.as_deref(), Some("REPLAY"));
+        assert!(st.is_assisted_play());
+        let _ = std::fs::remove_dir_all(&dir);
     });
 }

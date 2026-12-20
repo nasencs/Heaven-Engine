@@ -124,11 +124,21 @@ impl AnimateAtlas {
         let dir = dir.as_ref();
         let anim_path = dir.join("Animation.json");
 
-        let anim_raw = fs::read_to_string(&anim_path)
-            .map_err(|e| format!("failed to read {}: {e}", anim_path.display()))?;
+        let anim_raw = fs::read_to_string(&anim_path).map_err(|e| {
+            crate::core::missing_assets::report_if_broken(
+                &anim_path,
+                crate::core::missing_assets::io_reason(&e),
+            );
+            format!("failed to read {}: {e}", anim_path.display())
+        })?;
         let anim_json: AnimationJsonRoot =
-            serde_json::from_str(anim_raw.trim_start_matches('\u{feff}'))
-                .map_err(|e| format!("failed to parse {}: {e}", anim_path.display()))?;
+            serde_json::from_str(anim_raw.trim_start_matches('\u{feff}')).map_err(|e| {
+                crate::core::missing_assets::report_missing_file(
+                    &anim_path,
+                    format!("invalid JSON: {e}"),
+                );
+                format!("failed to parse {}: {e}", anim_path.display())
+            })?;
 
         let mut sprites = Vec::new();
         let mut sprite_lookup = HashMap::new();
@@ -138,6 +148,7 @@ impl AnimateAtlas {
             let spritemap_path = dir.join(format!("spritemap{idx}.json"));
             if !spritemap_path.is_file() {
                 if idx == 1 {
+                    crate::core::missing_assets::report_missing_file(&spritemap_path, "not found");
                     return Err(format!("failed to find {}", spritemap_path.display()));
                 }
                 break;
@@ -145,8 +156,13 @@ impl AnimateAtlas {
             let sprite_raw = fs::read_to_string(&spritemap_path)
                 .map_err(|e| format!("failed to read {}: {e}", spritemap_path.display()))?;
             let sprite_json: SpritemapJsonRoot =
-                serde_json::from_str(sprite_raw.trim_start_matches('\u{feff}'))
-                    .map_err(|e| format!("failed to parse {}: {e}", spritemap_path.display()))?;
+                serde_json::from_str(sprite_raw.trim_start_matches('\u{feff}')).map_err(|e| {
+                    crate::core::missing_assets::report_missing_file(
+                        &spritemap_path,
+                        format!("invalid JSON: {e}"),
+                    );
+                    format!("failed to parse {}: {e}", spritemap_path.display())
+                })?;
 
             let map_idx = spritemap_count;
             spritemap_count += 1;

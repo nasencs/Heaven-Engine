@@ -245,8 +245,11 @@ fn spawn_title_visuals(
     let custom_bg = look
         .and_then(|l| l.title_bg.as_ref())
         .and_then(|(path, scale)| {
-            mods.resolve_asset_server_path(path)
-                .map(|srv| (srv, *scale))
+            let srv = mods.resolve_asset_server_path(path);
+            if srv.is_none() {
+                crate::core::missing_assets::report_unresolved(path.clone(), "not found");
+            }
+            srv.map(|srv| (srv, *scale))
         });
     if let Some((bg_srv, scale)) = custom_bg {
         let bg_tex: Handle<Image> = crate::core::render::texture_quality::load_texture(

@@ -22,13 +22,42 @@ use bevy::prelude::*;
 #[derive(Asset, TypePath, Clone, Debug)]
 pub struct LoopingAudio {
     source: AudioSource,
+    /// Optional normalized `[start_frac, end_frac]` range within the track (`0.0..=1.0`).
+    range_frac: Option<(f64, f64)>,
 }
 
 impl LoopingAudio {
     /// Wraps an encoded file, or returns an error if it cannot be decoded.
     pub fn from_audio_source(source: AudioSource) -> Result<Self, String> {
         AudioDecoder::try_new(&source).ok_or("cannot decode looping audio")?;
-        Ok(Self { source })
+        Ok(Self {
+            source,
+            range_frac: None,
+        })
+    }
+
+    /// Wraps an encoded file to loop over normalized fractions `[start_frac, end_frac]`.
+    pub fn from_audio_source_range(
+        source: AudioSource,
+        start_frac: f64,
+        end_frac: f64,
+    ) -> Result<Self, String> {
+        AudioDecoder::try_new(&source).ok_or("cannot decode looping audio")?;
+        let start = start_frac.clamp(0.0, 1.0);
+        let end = end_frac.clamp(0.0, 1.0);
+        let range_frac = (start < end && (start > 0.0 || end < 1.0)).then_some((start, end));
+        Ok(Self { source, range_frac })
+    }
+
+    /// Returns the total duration of `source` in milliseconds, if the decoder can report it.
+    pub fn source_duration_ms(source: &AudioSource) -> Option<f64> {
+        let dec = AudioDecoder::try_new(source)?;
+        let total = dec.total_frames()?;
+        let rate = f64::from(dec.sample_rate().get());
+        if rate <= 0.0 {
+            return None;
+        }
+        Some((total as f64 / rate) * 1000.0)
     }
 
     /// Size of the compressed file kept in memory.
@@ -74,17 +103,34 @@ pub struct LoopingDecoder {
     inner: Option<AudioDecoder>,
     /// Loop length in frames, once known (counted on demand if the file does not report it).
     loop_frames: Option<u64>,
+    /// Resolved frame bounds `[start_frame, end_frame)` (populated when range is active).
+    start_frame: u64,
+    end_frame: Option<u64>,
+    /// Current sample index within the current frame window (`0..channels * clip_frames`).
+    sample_cursor: u64,
 }
 
 impl LoopingDecoder {
-    /// Back to the first frame; a decoder that refuses the seek is reopened.
+    fn clip_sample_limit(&self) -> Option<u64> {
+        let end = self.end_frame?;
+        let frames = end.checked_sub(self.start_frame)?;
+        let ch = u64::from(self.inner.as_ref()?.channels().get());
+        Some(frames.saturating_mul(ch))
+    }
+
+    /// Back to the loop start frame; a decoder that refuses the seek is reopened.
     fn restart(&mut self) {
-        if !self.inner.as_mut().is_some_and(|d| d.seek_to_frame(0)) {
+        self.sample_cursor = 0;
+        let target = self.start_frame;
+        if !self.inner.as_mut().is_some_and(|d| d.seek_to_frame(target)) {
             self.inner = AudioDecoder::try_new(&self.source);
+            if target > 0 {
+                let _ = self.inner.as_mut().is_some_and(|d| d.seek_to_frame(target));
+            }
         }
     }
 
-    /// Frames in one pass of the loop.
+    /// Frames in one pass of the full file.
     fn loop_frames(&mut self) -> Option<u64> {
         if self.loop_frames.is_none() {
             let inner = self.inner.as_ref()?;
@@ -103,12 +149,24 @@ impl Iterator for LoopingDecoder {
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
+        if let Some(limit) = self.clip_sample_limit()
+            && self.sample_cursor >= limit
+        {
+            self.restart();
+        }
         if let Some(sample) = self.inner.as_mut()?.next() {
+            if self.end_frame.is_some() {
+                self.sample_cursor = self.sample_cursor.saturating_add(1);
+            }
             return Some(sample);
         }
         self.restart();
         // An empty stream ends instead of spinning.
-        self.inner.as_mut()?.next()
+        let sample = self.inner.as_mut()?.next()?;
+        if self.end_frame.is_some() {
+            self.sample_cursor = self.sample_cursor.saturating_add(1);
+        }
+        Some(sample)
     }
 }
 
@@ -135,23 +193,32 @@ impl Source for LoopingDecoder {
 
     /// Seeks within the loop: positions past the end wrap around.
     fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
-        let Some(rate) = self
-            .inner
-            .as_ref()
-            .map(|d| f64::from(d.sample_rate().get()))
-        else {
+        let Some((rate, channels)) = self.inner.as_ref().map(|d| {
+            (
+                f64::from(d.sample_rate().get()),
+                u64::from(d.channels().get()),
+            )
+        }) else {
             return Ok(());
         };
         let frames = (pos.as_secs_f64() * rate).round() as u64;
-        let target = match self.loop_frames() {
+        let (base, len) = match (self.end_frame, self.loop_frames()) {
+            (Some(end), _) if end > self.start_frame => {
+                (self.start_frame, Some(end - self.start_frame))
+            }
+            (_, total) => (0, total),
+        };
+        let rel = match len {
             Some(total) if total > 0 => frames % total,
             _ => frames,
         };
+        let target = base.saturating_add(rel);
         if !self.inner.as_mut().is_some_and(|d| d.seek_to_frame(target)) {
             return Err(SeekError::NotSupported {
                 underlying_source: "looping audio",
             });
         }
+        self.sample_cursor = rel.saturating_mul(channels);
         Ok(())
     }
 }
@@ -165,10 +232,30 @@ impl Decodable for LoopingAudio {
     type Decoder = LoopingDecoder;
 
     fn decoder(&self) -> Self::Decoder {
+        let mut inner = AudioDecoder::try_new(&self.source);
+        let total = inner.as_ref().and_then(|d| d.total_frames());
+        let (start_frame, end_frame) = match (self.range_frac, total) {
+            (Some((start_f, end_f)), Some(total)) if total > 0 => {
+                let s = ((total as f64) * start_f).round() as u64;
+                let e = ((total as f64) * end_f).round().clamp(0.0, total as f64) as u64;
+                if s < e {
+                    if s > 0 {
+                        let _ = inner.as_mut().is_some_and(|d| d.seek_to_frame(s));
+                    }
+                    (s, Some(e))
+                } else {
+                    (0, None)
+                }
+            }
+            _ => (0, None),
+        };
         LoopingDecoder {
             source: self.source.clone(),
-            inner: AudioDecoder::try_new(&self.source),
-            loop_frames: None,
+            inner,
+            loop_frames: total,
+            start_frame,
+            end_frame,
+            sample_cursor: 0,
         }
     }
 }

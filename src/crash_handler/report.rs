@@ -258,3 +258,72 @@ fn collect_ram_info() -> String {
 
     "Unavailable".to_string()
 }
+
+/// A file listed in a missing-files report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingFileLine {
+    pub path: String,
+    /// `base`, the id of the mod that owns the file, or `*` when no layer has it.
+    pub owner: String,
+    pub reason: String,
+}
+
+/// Report shown when the game cannot continue because files are missing or broken: what
+/// stopped it, then every file, grouped by owner (the base game first).
+pub fn format_missing_files_report(
+    session_id: &str,
+    uptime: Duration,
+    what_stopped: &str,
+    files: &[MissingFileLine],
+) -> String {
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let mut out = String::with_capacity(1024);
+    out.push_str("========================================================================\n");
+    out.push_str("MISSING GAME FILES\n");
+    out.push_str("========================================================================\n");
+    out.push_str(&format!(
+        "Timestamp:    {}\n",
+        format_utc_timestamp(now_secs)
+    ));
+    out.push_str(&format!("Version:      {ENGINE_VERSION}\n"));
+    out.push_str(&format!("Session ID:   {session_id}\n"));
+    out.push_str(&format!("Uptime:       {}\n", format_uptime(uptime)));
+    out.push_str(&format!("OS:           {}\n", collect_os_info()));
+    out.push_str("\n----------------------------------------\n");
+    out.push_str("WHAT STOPPED THE GAME\n");
+    out.push_str("----------------------------------------\n");
+    out.push_str(what_stopped.trim_end());
+    out.push('\n');
+    out.push_str("\n----------------------------------------\n");
+    out.push_str("FILES\n");
+    out.push_str("----------------------------------------\n");
+    if files.is_empty() {
+        out.push_str("(no file was recorded)\n");
+    }
+    let mut owners: Vec<&str> = Vec::new();
+    for file in files {
+        if !owners.contains(&file.owner.as_str()) {
+            owners.push(&file.owner);
+        }
+    }
+    owners.sort_by_key(|owner| (*owner != "base", *owner));
+    for owner in owners {
+        let label = if owner == "base" {
+            "Base game".to_string()
+        } else if owner == "*" {
+            "Not in the game or any mod".to_string()
+        } else if owner == "userdata" {
+            "Your data".to_string()
+        } else {
+            format!("Mod '{owner}'")
+        };
+        out.push_str(&format!("{label}:\n"));
+        for file in files.iter().filter(|f| f.owner == owner) {
+            out.push_str(&format!("  - {} ({})\n", file.path, file.reason));
+        }
+    }
+    out
+}

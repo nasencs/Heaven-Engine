@@ -99,6 +99,7 @@ fn expand_entries(mods: &ModRegistry, entries: &[String], ext: &str) -> Vec<(Str
             }
         } else {
             warn!("[Stickers] '{entry}' not found");
+            crate::core::missing_assets::report_unresolved(entry.clone(), "sticker not found");
         }
     }
     out

@@ -71,9 +71,6 @@ fn registry_covers_the_full_preferences_schema() {
         "lazerScoring",
         "noShaders",
         "textureQuality",
-        "subtitleTemplate",
-        "subtitleHighlight",
-        "subtitleIdlePreset",
         "scoreHudMode",
         "noteKeybinds",
     ];
@@ -134,10 +131,6 @@ fn choice_options_match_stored_formats_and_enum_order() {
     assert_eq!(vsync.step_value(&json!("Off"), -1), Some(json!("Adaptive")));
     let hud = setting_def("scoreHudMode").unwrap();
     assert_eq!(hud.step_value(&json!("detailed"), 1), Some(json!("vslice")));
-    let gap = setting_def("subtitleIdlePreset").unwrap();
-    assert_eq!(gap.step_value(&json!(2), 1), Some(json!(0)));
-    assert_eq!(gap.step_value(&json!(0), -1), Some(json!(2)));
-    assert_eq!(gap.format_value(&json!(1)), "DOTS (...)");
 }
 
 #[test]
@@ -204,9 +197,6 @@ fn aliases_still_resolve() {
         ("no_shaders", "noShaders"),
         ("texture_compression", "textureQuality"),
         ("texture_quality", "textureQuality"),
-        ("lyrics_style", "subtitleTemplate"),
-        ("lyrics_fill", "subtitleHighlight"),
-        ("lyrics_gap", "subtitleIdlePreset"),
         ("score_info", "scoreHudMode"),
         ("score_display", "scoreHudMode"),
         ("keybinds", "noteKeybinds"),
@@ -541,4 +531,21 @@ fn device_capabilities_plugin_detects_gamepad_mouse_and_physical_keyboard_live()
         .write_message(MouseMotion { delta: Vec2::X });
     app.update();
     assert!(app.world().resource::<DeviceCapabilities>().has_mouse);
+}
+
+#[test]
+fn lyric_styling_is_left_to_mods_not_preferences() {
+    for key in [
+        "subtitleTemplate",
+        "subtitleHighlight",
+        "subtitleIdlePreset",
+        "lyricsstyle",
+        "lyricsfill",
+        "lyricsgap",
+    ] {
+        assert!(setting_def(key).is_none(), "{key} should not be a setting");
+    }
+    let subtitles = setting_def("subtitles").expect("the subtitles toggle stays");
+    assert_eq!(subtitles.category, SettingCategory::Subtitles);
+    assert_eq!(SettingCategory::Subtitles.label(), "Subtitles");
 }

@@ -12,18 +12,48 @@ use crate::play::hud::judgement::{ClearRank, Tallies};
 pub const PLAYABLE_CHARACTERS_DIR: &str = "gameplay/playable-characters";
 pub const DEFAULT_PLAYABLE_CHARACTER: &str = "bf";
 
-/// The parts of a playable character file the results screen reads. Other fields (Freeplay
-/// DJ, character select, …) are kept in the file and ignored here.
-#[derive(Debug, Clone, Default, Deserialize)]
+/// The parts of a playable character file the results screen and Freeplay read. Other fields
+/// (Freeplay DJ, character select, …) are kept in the file and ignored here.
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayableCharacterData {
     /// Stage characters (chart `players`) this playable character owns.
     #[serde(default)]
     pub owned_chars: Vec<String>,
+    /// Also list charts played as a stage character that no playable character owns.
+    #[serde(default)]
+    pub show_unowned_chars: bool,
+    /// Freeplay style id (`ui/freeplay/styles/<id>/<id>.json`).
+    #[serde(default = "default_freeplay_style")]
+    // Read by the V-Slice Freeplay view, not written yet; `expect` fails once it is.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "read by the V-Slice Freeplay view, not written yet"
+        )
+    )]
+    pub freeplay_style: String,
     #[serde(default)]
     pub sticker_pack: Option<String>,
     #[serde(default)]
     pub results: Option<PlayerResultsData>,
+}
+
+impl Default for PlayableCharacterData {
+    fn default() -> Self {
+        Self {
+            owned_chars: Vec::new(),
+            show_unowned_chars: false,
+            freeplay_style: default_freeplay_style(),
+            sticker_pack: None,
+            results: None,
+        }
+    }
+}
+
+fn default_freeplay_style() -> String {
+    DEFAULT_PLAYABLE_CHARACTER.to_string()
 }
 
 /// `results` of a playable character: music and animations per rank.
@@ -377,6 +407,14 @@ pub fn clear_percent_with(tallies: &Tallies, lazer: Option<LazerAccuracy>) -> u3
     match lazer {
         Some(lazer) => (lazer.ratio() * 100.0).floor() as u32,
         None => clear_percent(tallies),
+    }
+}
+
+/// Fraction of the play cleared, 0–1: osu!lazer accuracy when given, else V-Slice completion.
+pub fn completion_with(tallies: &Tallies, lazer: Option<LazerAccuracy>) -> f64 {
+    match lazer {
+        Some(lazer) => lazer.ratio(),
+        None => completion(tallies),
     }
 }
 

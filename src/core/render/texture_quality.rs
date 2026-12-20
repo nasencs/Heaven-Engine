@@ -328,11 +328,17 @@ fn load_processed(
     // `add_async` registers the handle with this server as `Loading`, so
     // `PlayPreloadTracker` waits on it through `AssetServer::get_load_state`.
     let handle = asset_server.add_async(async move {
-        let bytes = read_asset_bytes(&server, &job_path).await?;
+        let bytes = read_asset_bytes(&server, &job_path)
+            .await
+            .inspect_err(|err| {
+                crate::core::missing_assets::report_missing(job_path.clone(), err.reason());
+            })?;
         let job = move || {
             let started = std::time::Instant::now();
-            let prepared =
-                prepare_texture(&job_path, &bytes, opts, encoding, cache_dir.as_deref())?;
+            let prepared = prepare_texture(&job_path, &bytes, opts, encoding, cache_dir.as_deref())
+                .inspect_err(|err| {
+                    crate::core::missing_assets::report_missing(job_path.clone(), err.reason());
+                })?;
             let ms = started.elapsed().as_secs_f64() * 1000.0;
             match prepared.from {
                 // First-time encodes are paid once per file and quality: worth an info line.
@@ -386,7 +392,10 @@ async fn read_asset_bytes(server: &AssetServer, path: &str) -> Result<Vec<u8>, T
         .reader()
         .read(asset_path.path())
         .await
-        .map_err(|e| TextureError::Read(format!("{path}: {e}")))?;
+        .map_err(|e| match e {
+            bevy::asset::io::AssetReaderError::NotFound(_) => TextureError::NotFound(path.into()),
+            other => TextureError::Read(format!("{path}: {other}")),
+        })?;
     let mut bytes = Vec::new();
     reader
         .read_to_end(&mut bytes)
@@ -399,10 +408,23 @@ async fn read_asset_bytes(server: &AssetServer, path: &str) -> Result<Vec<u8>, T
 pub(crate) enum TextureError {
     #[error("invalid texture path {0}")]
     Path(String),
+    #[error("texture not found: {0}")]
+    NotFound(String),
     #[error("could not read texture {0}")]
     Read(String),
     #[error("could not decode texture {path}: {message}")]
     Decode { path: String, message: String },
+}
+
+impl TextureError {
+    /// Short reason for the error panel.
+    pub(crate) fn reason(&self) -> String {
+        match self {
+            Self::NotFound(_) => "not found".to_string(),
+            Self::Path(detail) | Self::Read(detail) => detail.clone(),
+            Self::Decode { message, .. } => format!("cannot decode: {message}"),
+        }
+    }
 }
 
 /// Where a prepared texture came from (for tests and timing logs).

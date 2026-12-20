@@ -43,7 +43,7 @@ fn main() {
     ui::menu_shared::configure_process_allocator();
     crash_handler::install();
 
-    let flags = LaunchFlags::from_env_args();
+    let mut flags = LaunchFlags::from_env_args();
     if flags.show_help {
         LaunchFlags::print_help();
         return;
@@ -70,6 +70,24 @@ fn main() {
     }
     if flags.test_crash {
         crash_handler::trigger_test_crash();
+    }
+    check_base_assets();
+    if let Some(path) = flags.replay_path.clone() {
+        match play::replay::load_replay_file(&path) {
+            Ok(replay) => {
+                let header = &replay.replay.header;
+                flags.song_id = Some(header.song_id.clone());
+                flags.difficulty = Some(header.difficulty.clone());
+                flags.variation = Some(header.variation.clone());
+                flags.bot_play_mode = false;
+                flags.practice_mode = false;
+                flags.replay = Some(replay);
+            }
+            Err(err) => {
+                eprintln!("--replay: {err}");
+                std::process::exit(1);
+            }
+        }
     }
 
     let preferences = UserPreferences::load_default();
@@ -117,9 +135,6 @@ fn main() {
             botplay: flags.bot_play_mode,
             practice_mode: flags.practice_mode,
             no_shaders: pref_snap.no_shaders,
-            subtitle_template: pref_snap.parsed_subtitle_template(),
-            subtitle_highlight: pref_snap.parsed_subtitle_highlight(),
-            subtitle_idle_preset: pref_snap.subtitle_idle_preset,
         },
     };
 
@@ -150,8 +165,13 @@ fn main() {
                 .insert_resource(debug_display_cfg)
                 .insert_resource(app_scene)
                 .insert_resource(hot_reload)
+                .insert_resource(core::save::GameSave::load_default())
+                .insert_resource(play::replay::ReplayStore {
+                    dir: Some(heaven_app::resolve_user_paths().replays_dir()),
+                })
                 // Audio output (miniaudio) and the `AudioSource` asset; Bevy's own audio is off.
                 .add_plugins(core::audio::backend::AudioPlugin::default())
+                .add_plugins(core::missing_assets::MissingAssetsPlugin)
                 .add_plugins(ui::results::ResultsPlugin)
                 .add_plugins(core::preferences::DeviceCapabilitiesPlugin)
                 .add_plugins(core::discord_rpc::DiscordRpcPlugin)
@@ -173,6 +193,32 @@ fn main() {
                     PlayPlugin::with_flags_and_preferences(flags, play_prefs),
                 ));
         },
+    );
+}
+
+/// Stops before opening the window when the base `assets/` folder is missing or incomplete:
+/// without it the game would only show a black screen.
+fn check_base_assets() {
+    let assets_dir = heaven_app::resolve_assets_dir();
+    let missing = core::missing_assets::missing_base_dirs(&assets_dir);
+    if missing.is_empty() {
+        return;
+    }
+    let files: Vec<crash_handler::MissingFileLine> = missing
+        .iter()
+        .map(|dir| crash_handler::MissingFileLine {
+            path: dir.display().to_string(),
+            owner: "base".to_string(),
+            reason: "folder not found".to_string(),
+        })
+        .collect();
+    crash_handler::fatal_missing_files(
+        &format!(
+            "The game's assets folder is missing or incomplete: {}\n\
+             Set HEAVEN_ASSETS_DIR or put the 'assets' folder next to the executable.",
+            assets_dir.display()
+        ),
+        &files,
     );
 }
 

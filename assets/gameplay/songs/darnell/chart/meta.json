@@ -1,6 +1,7 @@
 {
   "songName": "Darnell",
   "base": {
+    "album": "volume3",
     "stickerPack": "bonus-weekend1",
     "stage": "phillyStreets",
     "scrollSpeed": 1,
@@ -60,6 +61,7 @@
       "scrollSpeed": 2.4
     },
     "erect": {
+      "album": "expansion2",
       "scrollSpeed": 3,
       "stage": "phillyStreetsErect",
       "audio": {
@@ -88,6 +90,7 @@
       }
     },
     "nightmare": {
+      "album": "expansion2",
       "scrollSpeed": 3.2,
       "stage": "phillyStreetsErect",
       "audio": {
@@ -116,6 +119,7 @@
       }
     },
     "bf-easy": {
+      "album": "volume4",
       "stickerPack": "",
       "scrollSpeed": 2,
       "stage": "phillyStreetsErect",
@@ -160,6 +164,7 @@
       }
     },
     "bf-normal": {
+      "album": "volume4",
       "stickerPack": "",
       "scrollSpeed": 2.3,
       "stage": "phillyStreetsErect",
@@ -204,6 +209,7 @@
       }
     },
     "bf-hard": {
+      "album": "volume4",
       "stickerPack": "",
       "scrollSpeed": 2.6,
       "stage": "phillyStreetsErect",

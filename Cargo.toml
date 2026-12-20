@@ -25,6 +25,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 toml = "1"
+# Replays (`play::replay`): BLAKE3 hashes of the chart and scripts (CC0-1.0 OR Apache-2.0) and
+# deflate compression (MIT OR Apache-2.0, pure-Rust miniz_oxide backend). Both are already
+# built for Bevy (`bevy_animation`, `png`), at these versions.
+blake3 = "1.8.7"
+flate2 = "1.1.11"
 # Pure-Rust BC1-BC5 encoder (MIT) for the optional texture-compression setting.
 # No native code; parallelism is done with Bevy's task pool, so rayon stays disabled.
 texpresso = { version = "2.0.2", default-features = false }

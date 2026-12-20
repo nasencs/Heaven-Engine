@@ -1,6 +1,7 @@
 {
   "songName": "Satin Panties",
   "base": {
+    "album": "volume1",
     "stage": "limoRide",
     "scrollSpeed": 1,
     "lanes": 4,
@@ -59,6 +60,7 @@
       "scrollSpeed": 1.8
     },
     "erect": {
+      "album": "expansion1",
       "scrollSpeed": 2.4,
       "stage": "limoRideErect",
       "audio": {
@@ -87,6 +89,7 @@
       }
     },
     "nightmare": {
+      "album": "expansion1",
       "scrollSpeed": 2.6,
       "stage": "limoRideErect",
       "audio": {

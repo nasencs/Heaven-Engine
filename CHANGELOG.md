@@ -8,6 +8,74 @@ History before this file exists only in `git log`.
 ## [Unreleased]
 
 ### Added
+- Freeplay audio previews (`ui::freeplay_preview`): hovering a song in Freeplay loops the
+  selected variation's instrumental over its `[previewStart, previewEnd]` window (fractions of
+  the duration, defaulting to `0.0` and `0.2`; legacy values `> 1` are converted from
+  milliseconds using the track duration; V-Slice fallback rules apply) with 2 s fade-in/out and
+  a 0.25 s scroll debounce, and restores `freaky-menu.ogg` on exit. `previewStart`/`previewEnd`
+  are now read from `meta.json` (`base` and `difficulties.<id>`). `LoopingAudio` supports
+  normalized frame ranges without buffering decoded PCM (`from_audio_source_range`,
+  `source_duration_ms`). `MenuSharedState` now supports bidirectional volume fading, playing an
+  already-built `LoopingAudio` (`play_menu_music_asset`), and carries a `Conductor` synced to
+  the active menu or preview track's BPM and time changes. `request_random_preview` plays
+  `freeplay-random.ogg` (145 BPM) for the upcoming V-Slice view's Random capsule.
+- Menu building blocks for the V-Slice Freeplay and Character Select screens, usable in every
+  scene: `MenuSpriteFx` (blend mode plus filters on a menu sprite, through the gameplay sprite
+  material); four V-Slice menu shaders in the sprite shader (`AngleMask`, `PureColor`,
+  `BlueFade`, `VerticalFadeShader`, as `SpriteFilter` variants), and several filters on one
+  sprite at once (`SpriteShaderConfig::with_filter`); Flixel-style tweens of menu sprites
+  (`ui::tween`) with V-Slice's exit movers; `FlxTrail`-style ghost trails (`ui::trail`). No
+  screen uses them yet. The sprite shader uniform gained three `vec4`s at its end (`filter_2`
+  to `filter_4`): mod WESL shaders that declare the old, shorter struct keep working.
+- Freeplay difficulty ratings computed by the engine (`play::song::rating`) from the player
+  notes: a strain model of our own in the spirit of osu!mania's and Quaver's (lane strain for
+  jacks, overall strain for density and chords, extra for notes pressed during a hold; BPM,
+  scroll speed and where the chart starts do not matter), scaled to V-Slice's numbers by a fit
+  to its hand-made ratings of the base game charts (mean error 0.95 over 166 charts). Modders
+  can only raise it, per difficulty, with `difficulties.<id>.ratingBonus` in `meta.json`; a
+  negative or non-numeric bonus, or one under `base`, goes to the error panel and is ignored.
+  The shown number rounds half up. Nothing displays it yet: the V-Slice Freeplay view will.
+- Freeplay data model (`ui::freeplay_data`) shared by both Freeplay views: every chart of a song
+  with its variation, player character and album; which charts each playable character lists
+  (V-Slice `ownedChars` / `showUnownedChars` rules and variation order), the difficulties it
+  offers over all songs and the closest song that has a difficulty; album and Freeplay style
+  files. Playable characters now read `showUnownedChars` and `freeplayStyle`. Missing or broken
+  album and style files go to the error panel. Only the Genesis view's difficulty list uses it
+  for now; the V-Slice view will use the rest.
+- Replays (`play::replay`, `.hrp` files in `<user data>/replays/<song>/`): a song whose score is
+  saved also records every key pressed or released with its song time (keyboard and controller,
+  without pause, restart, volume, fullscreen, screenshot, debug, mod reload keys and Tab), the
+  exact inputs the note judgement received, the chart and script hashes, the script RNG seed,
+  the settings that change play (scroll, middlescroll, ghost tapping, scoring, offset) and the
+  result. Playing one (restart key on the results screen, or `--replay <file>`) replaces the
+  keys the song reads, restarts the script RNG from the seed at every attempt, shows `REPLAY`
+  where the botplay text goes, changes speed with `[` / `]`, never saves a score, and reports in
+  the error panel a changed chart or scripts and a final score that differs from the recorded
+  one. `mod.toml` `replayable = false` stops songs that run that mod's scripts from recording.
+  New dependencies: `blake3` 1.8.7 (CC0-1.0 OR Apache-2.0) and `flate2` 1.1.11 (MIT OR
+  Apache-2.0, pure-Rust miniz_oxide backend), both already built for Bevy at these versions, so
+  no extra build cost.
+- Score saving (`core::save`, `save.json` in the user data folder): every finished song keeps
+  its best score and, separately, the tallies of its best rank (the original game's
+  `applySongRank`); story levels keep their best score. Botplay, practice mode, a playback rate the
+  player chose (`--rate`, the editor bridge; a rate a script sets is part of the song) and replays
+  are not saved, nor are `--capture-*` and editor bridge runs. The file is
+  versioned and written atomically, keeps fields it does not know, moves an unparsable file
+  aside (`save.corrupt-<time>.json`) and never overwrites a newer version's; problems show in the
+  error panel as "your data". The results screen shows `NEW HIGHSCORE` (Freeplay: the song's
+  score; story: the level's), the Freeplay box shows the saved score and accuracy, and Story Mode
+  the saved level score.
+- Missing game files are tracked in one place (`core::missing_assets`): Bevy load failures, the
+  chart, character and stage JSON, Sparrow/Packer/Animate atlases, processed textures, dialogue,
+  title backgrounds and script-requested props. The error panel (top-left, Backspace / Shift+S)
+  now lists them in every scene, with the owner (base game, a mod, or no layer), next to the
+  script errors it already showed in gameplay; its keys are cleared from `ButtonInput` so menus
+  do not also go back.
+- `crash_handler::fatal_missing_files`: a "Missing game files" dialog (same native dialog,
+  own heading and text) and report grouped by owner, then exit code 3. Used when the base
+  `assets/` folder lacks `ui/` or `gameplay/` (checked before the window opens) and when a
+  song's chart cannot be loaded outside `--capture-*` and `--editor-bridge`: before, the play
+  scene stayed on its loading message with no way out.
 - Scripting functions `set_hud_pos(x, y)` / `hud_pos()` (move the whole HUD in screen pixels,
   like Flixel's `camHUD.x/y`), `set_default_hud_zoom(z)` / `default_hud_zoom()` (the zoom the
   HUD settles back to, V-Slice's `defaultHUDCameraZoom`; until now the HUD always returned to
@@ -376,6 +444,13 @@ History before this file exists only in `git log`.
   scenarios are `#[ignore]`d.
 
 ### Fixed
+- The base game songs' `chart/meta.json` had lost their V-Slice `album` when converted; it is
+  back, per difficulty where a variation uses another album (Erect and Pico mixes).
+- `--capture-*` runs of a song that cannot be loaded exited with a segmentation fault (NVIDIA
+  driver, pipelines still compiling while the renderer was torn down) instead of code 2; they now
+  exit right after printing the error.
+- The chart loader built its fallback paths from the global assets folder instead of the
+  registry's, so a missing chart was reported with the wrong path.
 - `scripting_bindings::lua_definitions_file_matches_generator` now normalizes CRLF line
   endings before comparing `docs/heaven_api.lua`, fixing the Windows CI test failure.
 - `countdown("skip")` called from `on_create` (while the song loads) left the loading screen
@@ -618,6 +693,9 @@ History before this file exists only in `git log`.
   chart and could re-emit already spawned notes because `next_note_index` was not adjusted.
 
 ### Changed
+- The script random number generator (`random*` APIs) restarts from its fixed seed at every song
+  load and restart, instead of continuing across songs and retries, so a replay rolls the same
+  numbers as the recorded play.
 - The song clock now follows the audio as heard: it subtracts the output device's latency
   (about 66 ms with a 75 ms buffer) unless `compensateOutputLatency` is turned off. Offsets
   calibrated before this change are that much off; turn the option off to keep them.
@@ -842,6 +920,11 @@ History before this file exists only in `git log`.
   (enable with `git config core.hooksPath scripts/hooks`).
 
 ### Removed
+- Options: the lyric styling preferences `subtitleTemplate` (Lyrics Style), `subtitleHighlight`
+  (Lyrics Fill) and `subtitleIdlePreset` (Lyrics Gap). How lyrics look is each mod's decision
+  (`subtitles.json`, `subtitle_style`/`subtitle_config`); the V-Slice `subtitles` on/off toggle
+  stays, in a category now called "Subtitles". Old values in `preferences.json` are kept as
+  unknown keys and ignored.
 - Removed all backwards-compatibility scripting hook aliases (`HookKind::candidate_names`) and
   duplicate API function aliases (644 → 529 unique `(name, arity)` bindings). Scripts must now
   use canonical `on_*` hooks (`on_create`, `on_update`, `on_beat`, `on_opp_hit`, `on_event`,

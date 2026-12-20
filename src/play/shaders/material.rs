@@ -34,6 +34,12 @@ pub struct FunkinSpriteUniform {
     pub filter_0: Vec4,
     /// .xyz = HSV multipliers, .w = inverse-dots amount
     pub filter_1: Vec4,
+    /// .x = angle mask end x (frame pixels), .yzw = angle mask tint
+    pub filter_2: Vec4,
+    /// Pure colour (RGBA)
+    pub filter_3: Vec4,
+    /// .x = blue fade amount, .y = vertical fade threshold, .z = vertical fade spread
+    pub filter_4: Vec4,
 }
 
 impl Default for FunkinSpriteUniform {
@@ -56,6 +62,9 @@ impl Default for FunkinSpriteUniform {
             custom_3: Vec4::ZERO,
             filter_0: Vec4::new(0.0, 0.0, 1.0, 1.0),
             filter_1: Vec4::new(1.0, 1.0, 1.0, 0.0),
+            filter_2: Vec4::new(0.0, 1.0, 1.0, 1.0),
+            filter_3: Vec4::ONE,
+            filter_4: Vec4::new(1.0, 0.5, 0.25, 0.0),
         }
     }
 }
@@ -130,6 +139,14 @@ impl FunkinSpriteUniform {
                 cfg.filter.hsv[1],
                 cfg.filter.hsv[2],
                 cfg.filter.inverse_dots_amount,
+            ),
+            filter_2: Vec4::from_array(cfg.filter.angle_mask),
+            filter_3: Vec4::from_array(cfg.filter.pure_color),
+            filter_4: Vec4::new(
+                cfg.filter.blue_fade_amount,
+                cfg.filter.vertical_fade[0],
+                cfg.filter.vertical_fade[1],
+                0.0,
             ),
         }
     }

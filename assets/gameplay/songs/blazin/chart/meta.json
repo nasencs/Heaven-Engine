@@ -1,6 +1,7 @@
 {
   "songName": "Blazin'",
   "base": {
+    "album": "volume3",
     "stickerPack": "bonus-weekend1",
     "stage": "phillyBlazin",
     "scrollSpeed": 1,

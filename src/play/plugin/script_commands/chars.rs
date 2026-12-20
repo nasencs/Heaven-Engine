@@ -830,6 +830,10 @@ pub(super) fn handle_char_cmd(
         } => {
             let Some(dir) = resolve_atlas_dir(&scripts.mods, atlas_path) else {
                 warn!("char_attach_atlas({target}, {attach_id}): missing atlas '{atlas_path}'");
+                crate::core::missing_assets::report_unresolved(
+                    atlas_path.clone(),
+                    "atlas not found",
+                );
                 return;
             };
             let Ok(mut atlas) = AnimateAtlas::from_dir(&dir) else {

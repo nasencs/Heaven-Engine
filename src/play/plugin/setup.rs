@@ -175,7 +175,7 @@ pub(super) fn ensure_play_hud_spawned(
     ));
 
     commands.spawn((
-        Text2d::new("Bot Play Enabled"),
+        Text2d::new(super::hud_audio::BOTPLAY_TEXT),
         TextFont {
             font: score_font.clone().into(),
             font_size: FontSize::Px(SCORE_TEXT_FONT_SIZE),

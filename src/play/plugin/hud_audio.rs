@@ -121,10 +121,18 @@ pub(super) struct HudTextSyncCache {
     hud_alpha_bits: u32,
     score_visible: bool,
     botplay_layout: bool,
+    replay_label: Option<String>,
     downscroll: bool,
     centered: bool,
     initialized: bool,
 }
+
+/// Text of the botplay label: `REPLAY` (and its speed) while a replay plays.
+pub(crate) fn botplay_label_text(state: &PlayState) -> &str {
+    state.replay_label.as_deref().unwrap_or(BOTPLAY_TEXT)
+}
+
+pub(crate) const BOTPLAY_TEXT: &str = "Bot Play Enabled";
 
 fn compute_hud_text_layout(state: &PlayState) -> (String, Anchor, Justify, Vec3) {
     let bg_y_flx = if state.player_strumline.is_downscroll {
@@ -170,6 +178,7 @@ pub(super) fn sync_hud_text(
     >,
     mut botplay_text: Query<
         (
+            &mut Text2d,
             &mut TextColor,
             Option<&mut bevy::sprite::Text2dShadow>,
             &mut Visibility,
@@ -190,6 +199,7 @@ pub(super) fn sync_hud_text(
         && cache.hud_alpha_bits == hud_alpha_bits
         && cache.score_visible == score_visible
         && cache.botplay_layout == botplay_layout
+        && cache.replay_label == state.replay_label
         && cache.downscroll == downscroll
         && cache.centered == centered
     {
@@ -200,6 +210,7 @@ pub(super) fn sync_hud_text(
     cache.hud_alpha_bits = hud_alpha_bits;
     cache.score_visible = score_visible;
     cache.botplay_layout = botplay_layout;
+    cache.replay_label.clone_from(&state.replay_label);
     cache.downscroll = downscroll;
     cache.centered = centered;
 
@@ -243,13 +254,20 @@ pub(super) fn sync_hud_text(
         }
     }
 
-    let botplay_vis = if botplay_layout && hud_alpha > 0.001 {
+    let label_shown = botplay_layout || state.replay_label.is_some();
+    let botplay_vis = if label_shown && hud_alpha > 0.001 {
         Visibility::Visible
     } else {
         Visibility::Hidden
     };
     let (botplay_xy, botplay_anchor) = botplay_text_layout(state.botplay_text_place);
-    for (mut text_color, shadow_opt, mut visibility, mut anchor, mut tf) in &mut botplay_text {
+    let label = botplay_label_text(&state);
+    for (mut text, mut text_color, shadow_opt, mut visibility, mut anchor, mut tf) in
+        &mut botplay_text
+    {
+        if text.as_str() != label {
+            **text = label.to_string();
+        }
         if *anchor != botplay_anchor {
             *anchor = botplay_anchor;
         }

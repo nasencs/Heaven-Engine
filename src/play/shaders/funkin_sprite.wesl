@@ -45,6 +45,12 @@ struct FunkinSpriteUniform {
     filter_0: vec4<f32>,
     // .xyz = HSV multipliers, .w = inverse-dots amount
     filter_1: vec4<f32>,
+    // .x = angle mask end x (frame pixels), .yzw = angle mask tint
+    filter_2: vec4<f32>,
+    // pure colour (RGBA)
+    filter_3: vec4<f32>,
+    // .x = blue fade amount, .y = vertical fade threshold, .z = vertical fade spread
+    filter_4: vec4<f32>,
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(20) var<uniform> fx: FunkinSpriteUniform;
@@ -63,6 +69,11 @@ const MODE_HSV: u32 = 8192u;
 const MODE_MOSAIC: u32 = 16384u;
 const MODE_GAUSSIAN_BLUR: u32 = 32768u;
 const MODE_INVERSE_DOTS: u32 = 65536u;
+const MODE_ANGLE_MASK: u32 = 131072u;
+const MODE_PURE_COLOR: u32 = 262144u;
+const MODE_BLUE_FADE: u32 = 524288u;
+const MODE_FADE_TOP: u32 = 1048576u;
+const MODE_FADE_BOTTOM: u32 = 2097152u;
 
 const FLAG_USE_ALT_MASK: u32 = 256u;
 const FLAG_HAS_AUX_TEX: u32  = 1024u;
@@ -403,6 +414,40 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     }
     if (mode_flags & MODE_INVERSE_DOTS) != 0u {
         srgb_col = apply_inverse_dots(srgb_col, base_uv, tex_size, fx.filter_1.w, input_premultiplied);
+    }
+
+    // V-Slice menu shaders. They work in straight alpha: where the originals scale RGB by the
+    // fade (OpenFL premultiplies), only the alpha changes here.
+    let frame_uv = clamp((base_uv - frame_min) / frame_span, vec2<f32>(0.0), vec2<f32>(1.0));
+    if (mode_flags & MODE_ANGLE_MASK) != 0u {
+        // Kept: right of the line from the top-left corner to (end x, bottom). The edge is
+        // anti-aliased over one screen pixel instead of the original's 5 jittered samples.
+        let frame_px = frame_span * tex_size;
+        let end_x = max(fx.filter_2.x, 1e-3) / max(frame_px.x, 1.0);
+        let side = frame_uv.x - frame_uv.y * end_x;
+        let coverage = clamp(0.5 + side / max(fwidth(side), 1e-6), 0.0, 1.0);
+        srgb_col = vec4<f32>(srgb_col.rgb * fx.filter_2.yzw, srgb_col.a * coverage);
+    }
+    if (mode_flags & MODE_PURE_COLOR) != 0u && srgb_col.a > 0.0 {
+        srgb_col = vec4<f32>(fx.filter_3.rgb, fx.filter_3.a * srgb_col.a);
+    }
+    if (mode_flags & MODE_BLUE_FADE) != 0u {
+        let amount = fx.filter_4.x;
+        let rgb = mix(vec3<f32>(0.0, 0.0, srgb_col.b), srgb_col.rgb, amount);
+        srgb_col = vec4<f32>(rgb, srgb_col.a * amount);
+    }
+    if (mode_flags & (MODE_FADE_TOP | MODE_FADE_BOTTOM)) != 0u {
+        let threshold = fx.filter_4.y;
+        let half_spread = fx.filter_4.z * 0.5;
+        var fade = 1.0;
+        if (mode_flags & MODE_FADE_TOP) != 0u {
+            fade *= smoothstep(threshold - half_spread, threshold + half_spread, frame_uv.y);
+        }
+        if (mode_flags & MODE_FADE_BOTTOM) != 0u {
+            let bottom = 1.0 - threshold;
+            fade *= 1.0 - smoothstep(bottom - half_spread, bottom + half_spread, frame_uv.y);
+        }
+        srgb_col = vec4<f32>(srgb_col.rgb, srgb_col.a * fade);
     }
 
     var lin_col = vec4<f32>(srgb_to_linear(max(srgb_col.rgb, vec3<f32>(0.0))), srgb_col.a);

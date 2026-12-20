@@ -118,6 +118,7 @@ struct RawModManifest {
         alias = "discordClientId"
     )]
     discord_app_id: Option<String>,
+    replayable: bool,
     enabled: bool,
     priority: i32,
     dependencies: RawDependenciesField,
@@ -142,6 +143,7 @@ impl Default for RawModManifest {
             license: None,
             homepage: None,
             discord_app_id: None,
+            replayable: true,
             enabled: true,
             priority: DEFAULT_MOD_PRIORITY,
             dependencies: RawDependenciesField::List(Vec::new()),
@@ -180,6 +182,10 @@ pub struct ModManifest {
     /// Optional Discord Application ID (numeric snowflake) used for Rich Presence when this mod
     /// is active (highest-priority mod wins unless `HEAVEN_DISCORD_APP_ID` is set).
     pub discord_app_id: Option<String>,
+    /// `replayable = false`: plays of this mod's songs cannot be replayed faithfully (mechanics
+    /// replays do not cover), so the engine records no replay for a song that runs its scripts
+    /// and only keeps the best score.
+    pub replayable: bool,
     pub enabled: bool,
     pub priority: i32,
     pub dependencies: Vec<ModDependencyEntry>,
@@ -200,6 +206,7 @@ impl ModManifest {
             license: None,
             homepage: None,
             discord_app_id: None,
+            replayable: true,
             enabled: true,
             priority: DEFAULT_MOD_PRIORITY,
             dependencies: Vec::new(),
@@ -324,6 +331,7 @@ fn finalize_raw_manifest(
             .discord_app_id
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty()),
+        replayable: raw.replayable,
         enabled: raw.enabled && !disabled_marker,
         priority: raw.priority,
         dependencies,

@@ -41,6 +41,13 @@ pub(super) struct SongMetaLayer {
     pub(super) album_cover_url: Option<String>,
     /// Sticker pack of the transition out of the results screen (`""` = the character's).
     pub(super) sticker_pack: Option<String>,
+    /// Freeplay preview start (`0.0..=1.0` fraction of duration, or legacy ms `> 1.0`).
+    pub(super) preview_start: Option<f64>,
+    /// Freeplay preview end (`0.0..=1.0` fraction of duration, or legacy ms `> 1.0`).
+    pub(super) preview_end: Option<f64>,
+    /// Added to the computed Freeplay rating (difficulties only; see `rating::rating_bonus`).
+    /// Kept as raw JSON so a wrong value is reported instead of failing the whole file.
+    pub(super) rating_bonus: Option<serde_json::Value>,
     pub(super) skins: Option<SkinsMetaRaw>,
     pub(super) audio: Option<AudioMetaLayer>,
     #[serde(default)]
@@ -101,6 +108,55 @@ fn default_volume() -> f32 {
     1.0
 }
 
+pub(crate) const DEFAULT_PREVIEW_START: f64 = 0.0;
+pub(crate) const DEFAULT_PREVIEW_END: f64 = 0.2;
+
+/// Normalizes V-Slice `previewStart`/`previewEnd` into `(start_frac, end_frac)` within `0.0..=1.0`.
+///
+/// Defaults are `0.0` and `0.2`. Legacy values `> 1.0` are treated as milliseconds and divided
+/// by `duration_ms` when `duration_ms > 0.0`. Then V-Slice's `get_previewStartTime` /
+/// `get_previewEndTime` rules apply:
+/// - if `start >= end || start > 1.0`, `start = 0.0`;
+/// - if `start >= end || end > 1.0`, `end = 0.2`.
+///
+/// If the resulting range is still empty (`start >= end`, e.g. `start = 0.5, end = 1.5`),
+/// both fall back to `(0.0, 0.2)`.
+pub(crate) fn resolve_preview_range(
+    raw_start: Option<f64>,
+    raw_end: Option<f64>,
+    duration_ms: f64,
+) -> (f64, f64) {
+    let normalize = |raw: Option<f64>, default: f64| -> f64 {
+        let Some(v) = raw.filter(|v| v.is_finite()) else {
+            return default;
+        };
+        if v < 0.0 {
+            return 0.0;
+        }
+        if v > 1.0 && duration_ms.is_finite() && duration_ms > 0.0 {
+            v / duration_ms
+        } else {
+            v
+        }
+    };
+
+    let orig_start = normalize(raw_start, DEFAULT_PREVIEW_START);
+    let orig_end = normalize(raw_end, DEFAULT_PREVIEW_END);
+
+    let mut start = orig_start;
+    let mut end = orig_end;
+    if orig_start >= orig_end || orig_start > 1.0 {
+        start = DEFAULT_PREVIEW_START;
+    }
+    if orig_start >= orig_end || orig_end > 1.0 {
+        end = DEFAULT_PREVIEW_END;
+    }
+    if start >= end {
+        return (DEFAULT_PREVIEW_START, DEFAULT_PREVIEW_END);
+    }
+    (start, end)
+}
+
 impl From<TrackSpecRaw> for AudioTrackSpec {
     fn from(raw: TrackSpecRaw) -> Self {
         Self {
@@ -159,6 +215,8 @@ pub(super) fn merge_metadata(
             .filter(|s| !s.is_empty())
             .map(ToString::to_string),
         sticker_pack: base.sticker_pack.clone(),
+        preview_start: base.preview_start.filter(|v| v.is_finite()),
+        preview_end: base.preview_end.filter(|v| v.is_finite()),
         characters: apply_characters(CharactersMeta::default(), base.characters.as_ref()),
         skins: apply_skins(SkinsMeta::default(), base.skins.as_ref()),
         audio: apply_audio(ResolvedAudioConfig::default(), base.audio.as_ref()),
@@ -191,6 +249,12 @@ pub(super) fn merge_metadata(
         }
         if let Some(pack) = &ov.sticker_pack {
             chart.sticker_pack = Some(pack.clone());
+        }
+        if let Some(start) = ov.preview_start.filter(|v| v.is_finite()) {
+            chart.preview_start = Some(start);
+        }
+        if let Some(end) = ov.preview_end.filter(|v| v.is_finite()) {
+            chart.preview_end = Some(end);
         }
         chart.characters = apply_characters(chart.characters, ov.characters.as_ref());
         chart.skins = apply_skins(chart.skins, ov.skins.as_ref());

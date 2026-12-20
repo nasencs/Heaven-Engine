@@ -4,6 +4,7 @@ use bevy::text::Justify;
 use serde::Deserialize;
 
 use crate::animations::{AnimationController, BaseAnimationData};
+use crate::core::missing_assets::report_missing;
 use crate::core::preferences::UserPreferences;
 use crate::core::preferences::registry::{
     DeviceCapabilities, SettingApply, SettingCategory, SettingKind,
@@ -13,6 +14,8 @@ use crate::mods::ModRegistry;
 use crate::play::song::difficulty::{
     canonical_difficulty, compare_difficulties, unsupported_difficulty_message,
 };
+use crate::play::song::{resolve_chart_file, song_difficulty_charts};
+use crate::ui::freeplay_data::FreeplayChart;
 use crate::utils::constants::{FONT_VCR_OSD_MONO, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::utils::ecs::set_atlas_index;
 
@@ -87,9 +90,16 @@ pub(crate) struct FreeplaySongEntry {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) difficulties: Vec<String>,
-    variation: String,
+    pub(crate) variation: String,
     /// Colour of the week the song belongs to (tints the Freeplay background).
     pub(crate) color: String,
+    /// Every chart of the song, easiest first; `difficulties` lists their ids.
+    // Read by the V-Slice Freeplay view, not written yet; `expect` fails once it is.
+    #[expect(
+        dead_code,
+        reason = "read by the V-Slice Freeplay view, not written yet"
+    )]
+    pub(crate) charts: Vec<FreeplayChart>,
 }
 
 /// Difficulties offered by Story Mode, in selector order.
@@ -303,6 +313,18 @@ impl MainMenuState {
             return &self.story_difficulty;
         }
         diffs.last().map_or("normal", String::as_str)
+    }
+
+    /// Difficulty a Story Mode launch plays: [`Self::story_diff`] with the selected variation's
+    /// prefix (`pico-hard`), which is also the key the level score is saved under.
+    pub(crate) fn story_launch_difficulty(&self) -> String {
+        let variation = self.story_variation();
+        let base_diff = self.story_diff();
+        if variation != "default" && !base_diff.starts_with(&format!("{variation}-")) {
+            format!("{variation}-{base_diff}")
+        } else {
+            base_diff.to_string()
+        }
     }
 
     /// Moves the Story Mode difficulty by `step` within the week's own list, wrapping; a week
@@ -522,21 +544,27 @@ fn load_freeplay_songs(mods: &ModRegistry, weeks: &[StoryWeekEntry]) -> Vec<Free
     for (id, color) in dirs {
         let meta_rel = format!("gameplay/songs/{id}/chart/meta.json");
         let mut display = id.clone();
-        let mut diffs = Vec::new();
+        let mut charts = Vec::new();
         if let Ok(raw) = mods.read_to_string_merged(&meta_rel)
-            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+            && let Ok(song_charts) = song_difficulty_charts(&id, &raw)
         {
-            if let Some(s) = val.get("songName").and_then(|v| v.as_str()) {
-                display = s.to_string();
+            if let Some(first) = song_charts.charts.first() {
+                display = first.chart.song_name.clone();
             }
-            if let Some(obj) = val.get("difficulties").and_then(|v| v.as_object()) {
-                diffs = engine_difficulties(&id, obj.keys());
+            if !song_charts.problems.is_empty() {
+                let path = resolve_chart_file(mods, &id, "meta.json")
+                    .map_or(meta_rel.clone(), |p| mods.to_asset_server_path(&p));
+                report_missing(path, song_charts.problems.join("; "));
             }
+            charts = song_charts
+                .charts
+                .iter()
+                .map(FreeplayChart::from_chart)
+                .collect();
         }
+        let mut diffs: Vec<String> = charts.iter().map(|c| c.difficulty.clone()).collect();
         if diffs.is_empty() {
             diffs = vec!["easy".to_string(), "normal".to_string(), "hard".to_string()];
-        } else {
-            diffs.sort_by(|a, b| compare_difficulties(a, b));
         }
         entries.push(FreeplaySongEntry {
             id,
@@ -544,6 +572,7 @@ fn load_freeplay_songs(mods: &ModRegistry, weeks: &[StoryWeekEntry]) -> Vec<Free
             difficulties: diffs,
             variation: "default".to_string(),
             color,
+            charts,
         });
     }
     entries
@@ -1339,14 +1368,7 @@ pub fn tick_main_menu_system(
                     let songs = override_songs.unwrap_or(&week.songs);
                     if let Some(first_song) = songs.first() {
                         let variation = menu.story_variation().to_string();
-                        let base_diff = menu.story_diff();
-                        let difficulty = if variation != "default"
-                            && !base_diff.starts_with(&format!("{variation}-"))
-                        {
-                            format!("{variation}-{base_diff}")
-                        } else {
-                            base_diff.to_string()
-                        };
+                        let difficulty = menu.story_launch_difficulty();
                         let launch = PendingSongLaunch {
                             song_id: first_song.clone(),
                             difficulty,
@@ -1354,6 +1376,8 @@ pub fn tick_main_menu_system(
                             story_mode: true,
                             playlist_songs: songs.clone(),
                             level_title: Some(week.name.clone()),
+                            level_id: Some(week.id.clone()),
+                            replay: None,
                         };
                         play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.7);
                         menu.pending_confirm = Some((launch, MenuReturnScreen::StorySelect));
@@ -1421,6 +1445,8 @@ pub fn tick_main_menu_system(
                             story_mode: false,
                             playlist_songs: Vec::new(),
                             level_title: None,
+                            level_id: None,
+                            replay: None,
                         };
                         play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.7);
                         menu.pending_confirm = Some((launch, MenuReturnScreen::FreeplaySelect));

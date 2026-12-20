@@ -7,6 +7,7 @@ use crate::ui::script_errors::ScriptErrorOverlay;
 
 use super::super::characters::CharactersResource;
 use super::super::playlist::PlayStatePlaylist;
+use super::super::replay::{NoteInput, ReplayPlayer, ReplayRecorder};
 use super::super::scene::PlayState;
 use super::super::stage::{DynamicScriptProp, StageResource};
 use super::super::types::{PauseMode, PlayPhase};
@@ -29,6 +30,7 @@ pub(super) fn handle_play_input(
     chars_res: Option<Res<CharactersResource>>,
     dyn_props: Query<Entity, With<DynamicScriptProp>>,
     mut overlay: ResMut<ScriptErrorOverlay>,
+    mut replay: ReplayInput,
 ) {
     // Shift+S opens the script log. S is also Note Down, so that chord must not hit a lane.
     let swallow_note_s = overlay.swallow_note_s;
@@ -224,6 +226,24 @@ pub(super) fn handle_play_input(
         return;
     }
     let pos_ms = state.conductor.song_position_ms;
+    if replay.player.is_active() {
+        // The note judgement gets the recorded inputs, at their recorded times.
+        let _ = precise.drain_presses();
+        let _ = precise.drain_releases();
+        for input in replay.player.take_note_inputs(pos_ms) {
+            if input.pressed {
+                state.on_key_press_precise(input.lane, input.key, input.song_ms, input.latency_ms);
+            } else {
+                state.on_key_release_precise(
+                    input.lane,
+                    input.key,
+                    input.song_ms,
+                    input.latency_ms,
+                );
+            }
+        }
+        return;
+    }
     precise.poll_keyboard(&keys, pos_ms);
 
     for ev in precise.drain_presses() {
@@ -237,6 +257,13 @@ pub(super) fn handle_play_input(
             ev.song_position_ms,
             latency,
         );
+        replay.recorder.note_input(NoteInput {
+            song_ms: ev.song_position_ms,
+            latency_ms: latency,
+            key: Some(ev.key_code),
+            lane: ev.direction,
+            pressed: true,
+        });
     }
     for ev in precise.drain_releases() {
         if swallow_note_s && ev.key_code == KeyCode::KeyS {
@@ -249,7 +276,21 @@ pub(super) fn handle_play_input(
             ev.song_position_ms,
             latency,
         );
+        replay.recorder.note_input(NoteInput {
+            song_ms: ev.song_position_ms,
+            latency_ms: latency,
+            key: Some(ev.key_code),
+            lane: ev.direction,
+            pressed: false,
+        });
     }
+}
+
+/// Replay recording and playback (see `play::replay`).
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct ReplayInput<'w> {
+    recorder: ResMut<'w, ReplayRecorder>,
+    player: ResMut<'w, ReplayPlayer>,
 }
 
 fn retain_key(names: &mut Vec<String>, raw: &str, short: &str) {

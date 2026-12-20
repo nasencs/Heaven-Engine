@@ -56,9 +56,29 @@ pub(crate) fn resolve_or_extract_icon() -> Option<PathBuf> {
     tmp.is_file().then_some(tmp)
 }
 
+/// Heading and explanation shown above the report.
+#[derive(Debug, Clone, Copy)]
+pub struct DialogText<'a> {
+    pub heading: &'a str,
+    pub subtitle: &'a str,
+}
+
+/// Text of the dialog after a panic.
+pub const CRASH_TEXT: DialogText<'static> = DialogText {
+    heading: "Uh oh...",
+    subtitle: "Something exploded inside Heaven Engine. Please contact us so we can fix the problem as quickly as possible. If you were modifying the engine, well, good luck :)",
+};
+
+/// Text of the dialog when game files are missing and the game cannot go on.
+pub const MISSING_FILES_TEXT: DialogText<'static> = DialogText {
+    heading: "Missing game files",
+    subtitle: "Heaven Engine cannot continue because some files it needs are missing or broken. The list is below: reinstall the game, or fix or remove the mod that owns them.",
+};
+
 /// Launches the out-of-process native OS crash dialog (Qt on Linux, Windows Forms on Windows).
 /// Returns `true` if a native dialog process was started and exited cleanly.
 pub fn show_native_crash_dialog(
+    text: DialogText<'_>,
     report_path: &Path,
     gif_path: Option<&Path>,
     icon_path: Option<&Path>,
@@ -79,6 +99,7 @@ pub fn show_native_crash_dialog(
     #[cfg(target_os = "linux")]
     {
         if launch_linux_qt_dialog(
+            text,
             &title,
             &report_str,
             &gif_str,
@@ -94,6 +115,7 @@ pub fn show_native_crash_dialog(
     #[cfg(target_os = "windows")]
     {
         launch_windows_forms_dialog(
+            text,
             &title,
             &report_str,
             &gif_str,
@@ -105,7 +127,9 @@ pub fn show_native_crash_dialog(
 
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
-        let _ = (title, gif_str, icon_str, report_str, exe_str, args_json);
+        let _ = (
+            text, title, gif_str, icon_str, report_str, exe_str, args_json,
+        );
         false
     }
 }
@@ -138,6 +162,8 @@ icon_path = sys.argv[4]
 exe_path = sys.argv[5]
 restart_args = json.loads(sys.argv[6]) if len(sys.argv) > 6 else []
 bug_url = sys.argv[7] if len(sys.argv) > 7 else "https://github.com/nasencs/Heaven-Engine/issues/new"
+heading_text = sys.argv[8] if len(sys.argv) > 8 else "Uh oh..."
+subtitle_text = sys.argv[9] if len(sys.argv) > 9 else ""
 screenshot_out = os.environ.get("HEAVEN_CRASH_DIALOG_SCREENSHOT", "").strip()
 
 report_text = Path(report_path).read_text(encoding="utf-8", errors="replace") if Path(report_path).is_file() else "(crash report missing)"
@@ -222,14 +248,11 @@ text_box = QtWidgets.QVBoxLayout()
 text_box.setContentsMargins(0, 14, 0, 14)
 text_box.setSpacing(6)
 
-heading = QtWidgets.QLabel("Uh oh...")
+heading = QtWidgets.QLabel(heading_text)
 heading.setStyleSheet("color: #ffffff; font-size: 20px; font-weight: bold; background: transparent; border: none;")
 text_box.addWidget(heading)
 
-subtitle = QtWidgets.QLabel(
-    "Something exploded inside Heaven Engine. Please contact us so we can fix the problem as quickly\n"
-    "as possible. If you were modifying the engine, well, good luck :)"
-)
+subtitle = QtWidgets.QLabel(subtitle_text)
 subtitle.setWordWrap(True)
 subtitle.setStyleSheet("color: #e6e6e6; font-size: 13px; background: transparent; border: none;")
 text_box.addWidget(subtitle)
@@ -342,6 +365,7 @@ dlg.exec()
 
 #[cfg(target_os = "linux")]
 fn launch_linux_qt_dialog(
+    text: DialogText<'_>,
     title: &str,
     report_path: &str,
     gif_path: &str,
@@ -360,6 +384,8 @@ fn launch_linux_qt_dialog(
             exe_path,
             args_json,
             BUG_REPORT_URL,
+            text.heading,
+            text.subtitle,
         ])
         .stdin(Stdio::null())
         .status();
@@ -398,7 +424,9 @@ param(
     [string]$IconPath,
     [string]$ExePath,
     [string]$ArgsJson,
-    [string]$BugUrl
+    [string]$BugUrl,
+    [string]$Heading = "Uh oh...",
+    [string]$Subtitle = ""
 )
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -481,7 +509,7 @@ if ($GifPath -and (Test-Path $GifPath)) {
 $banner.Controls.Add($pic)
 
 $lblTitle = New-Object System.Windows.Forms.Label
-$lblTitle.Text = "Uh oh..."
+$lblTitle.Text = $Heading
 $lblTitle.Location = New-Object System.Drawing.Point(132, 16)
 $lblTitle.AutoSize = $true
 $lblTitle.ForeColor = [System.Drawing.Color]::White
@@ -489,7 +517,7 @@ $lblTitle.Font = New-Object System.Drawing.Font("Segoe UI", 16, [System.Drawing.
 $banner.Controls.Add($lblTitle)
 
 $lblDesc = New-Object System.Windows.Forms.Label
-$lblDesc.Text = "Something exploded inside Heaven Engine. Please contact us so we can fix the problem as quickly as possible. If you were modifying the engine, well, good luck :)"
+$lblDesc.Text = $Subtitle
 $lblDesc.Location = New-Object System.Drawing.Point(132, 52)
 $lblDesc.Size = New-Object System.Drawing.Size(610, 52)
 $lblDesc.Anchor = "Top, Left, Right"
@@ -601,6 +629,7 @@ $form.Add_Shown({
 
 #[cfg(target_os = "windows")]
 fn launch_windows_forms_dialog(
+    text: DialogText<'_>,
     title: &str,
     report_path: &str,
     gif_path: &str,
@@ -638,6 +667,10 @@ fn launch_windows_forms_dialog(
         args_json,
         "-BugUrl",
         BUG_REPORT_URL,
+        "-Heading",
+        text.heading,
+        "-Subtitle",
+        text.subtitle,
     ])
     .stdin(Stdio::null())
     .creation_flags(0x0800_0000);

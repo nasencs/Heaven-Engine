@@ -15,8 +15,6 @@ use heaven_app::{DebugDisplayConfig, DebugDisplayMode, resolve_user_paths};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::play::hud::subtitles::{SubtitleConfig, SubtitleHighlightMode, SubtitleTemplate};
-
 pub mod registry;
 
 pub use registry::{CORE_PREFERENCE_KEYS, DeviceCapabilities, setting_def};
@@ -301,7 +299,7 @@ impl Default for ScreenshotPreferences {
 /// Audio buffer choices in milliseconds (0: the system's default).
 pub const AUDIO_BUFFER_CHOICES_MS: [u32; 4] = [0, 5, 10, 20];
 
-/// Complete V-Slice user preferences schema plus Heaven gameplay/subtitle extensions.
+/// Complete V-Slice user preferences schema plus Heaven gameplay extensions.
 /// Persisted as JSON in `userdata/preferences.json` (unknown fields are preserved on round-trip).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -336,7 +334,7 @@ pub struct PreferencesData {
     pub enabled_discord_rpc: bool,
     pub screenshot: ScreenshotPreferences,
 
-    // Heaven gameplay & subtitle extensions
+    // Heaven gameplay extensions
     pub ghost_tap: bool,
     /// Note splashes and hold covers. Off disables them in every skin and mod unless a script
     /// turns them back on with `splashes_vis(true)`.
@@ -344,9 +342,6 @@ pub struct PreferencesData {
     pub lazer_scoring: bool,
     pub no_shaders: bool,
     pub texture_quality: TextureQuality,
-    pub subtitle_template: String,
-    pub subtitle_highlight: String,
-    pub subtitle_idle_preset: usize,
     pub score_hud_mode: String,
     pub note_keybinds: [Vec<String>; 4],
     /// Controller bindings: action name (`"NOTE_LEFT"`) -> inputs (`"South"`, `"LeftStickUp"`).
@@ -394,9 +389,6 @@ impl Default for PreferencesData {
             lazer_scoring: false,
             no_shaders: false,
             texture_quality: TextureQuality::High,
-            subtitle_template: "simple".to_string(),
-            subtitle_highlight: "line".to_string(),
-            subtitle_idle_preset: 0,
             score_hud_mode: ScoreHudMode::VSlice.as_str().to_string(),
             note_keybinds: default_note_keybind_strings(),
             gamepad_bindings: BTreeMap::new(),
@@ -415,39 +407,6 @@ impl PreferencesData {
         }
     }
 
-    pub fn parsed_subtitle_template(&self) -> SubtitleTemplate {
-        SubtitleTemplate::from_name(&self.subtitle_template).unwrap_or_default()
-    }
-
-    pub fn parsed_subtitle_highlight(&self) -> SubtitleHighlightMode {
-        SubtitleHighlightMode::from_name(&self.subtitle_highlight).unwrap_or_default()
-    }
-
-    pub fn subtitle_idle_text(&self) -> &'static str {
-        match self.subtitle_idle_preset % 3 {
-            1 => "...",
-            2 => "♪",
-            _ => "",
-        }
-    }
-
-    pub fn subtitle_idle_label(&self) -> &'static str {
-        match self.subtitle_idle_preset % 3 {
-            1 => "DOTS (...)",
-            2 => "NOTE (♪)",
-            _ => "NONE",
-        }
-    }
-
-    pub fn to_subtitle_config(&self) -> SubtitleConfig {
-        SubtitleConfig {
-            template: self.parsed_subtitle_template(),
-            highlight_mode: self.parsed_subtitle_highlight(),
-            idle_text: self.subtitle_idle_text().to_string(),
-            ..SubtitleConfig::default()
-        }
-    }
-
     pub fn sanitize(&mut self) {
         self.framerate = self.framerate.clamp(30, 500);
         self.debug_display_bg_opacity = self.debug_display_bg_opacity.min(100);
@@ -462,7 +421,6 @@ impl PreferencesData {
         if !AUDIO_BUFFER_CHOICES_MS.contains(&self.audio_buffer_ms) {
             self.audio_buffer_ms = 0;
         }
-        self.subtitle_idle_preset %= 3;
         self.score_hud_mode = self.parsed_score_hud_mode().as_str().to_string();
     }
 

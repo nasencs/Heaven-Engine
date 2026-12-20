@@ -452,6 +452,7 @@ pub(super) fn apply_shader_script_command(
                 let Some(shader_file) = mods.resolve_with_extensions(trimmed, &["wgsl", "wesl"])
                 else {
                     warn!("set_cam_shader({camera}): could not find '{trimmed}'");
+                    crate::core::missing_assets::report_unresolved(trimmed, "shader not found");
                     return;
                 };
                 let Ok(src) = std::fs::read_to_string(&shader_file) else {
@@ -769,6 +770,7 @@ pub(super) fn apply_shader_script_command(
                 let Some(shader_file) = mods.resolve_with_extensions(trimmed, &["wgsl", "wesl"])
                 else {
                     warn!("shader({target}): could not find '{trimmed}'");
+                    crate::core::missing_assets::report_unresolved(trimmed, "shader not found");
                     return;
                 };
                 let Ok(src) = std::fs::read_to_string(&shader_file) else {

@@ -32,6 +32,11 @@ pub fn canonical_difficulty(key: &str) -> Option<String> {
     }
 }
 
+/// The difficulty of a canonical id without its character variation: `pico-hard` → `hard`.
+pub fn base_difficulty(key: &str) -> &str {
+    split_variation(key).1
+}
+
 /// Character variation implied by a canonical difficulty id when the caller gives none:
 /// `pico-hard` → `pico`, `bf-easy` → `bf`; `erect` and `nightmare` belong to the `erect`
 /// variation. Plain `easy` / `normal` / `hard` imply no variation (`None`).

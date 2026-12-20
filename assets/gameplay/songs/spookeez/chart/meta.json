@@ -1,6 +1,7 @@
 {
   "songName": "Spookeez",
   "base": {
+    "album": "volume1",
     "stage": "spookyMansion",
     "scrollSpeed": 1,
     "lanes": 4,
@@ -59,6 +60,7 @@
       "scrollSpeed": 2.4
     },
     "erect": {
+      "album": "volume3",
       "scrollSpeed": 2.4,
       "stage": "spookyMansionErect",
       "characters": {
@@ -98,6 +100,7 @@
       }
     },
     "nightmare": {
+      "album": "volume3",
       "scrollSpeed": 2.7,
       "stage": "spookyMansionErect",
       "characters": {
@@ -137,6 +140,7 @@
       }
     },
     "pico-easy": {
+      "album": "volume4",
       "scrollSpeed": 2.3,
       "stage": "spookyMansionErect",
       "characters": {
@@ -180,6 +184,7 @@
       }
     },
     "pico-normal": {
+      "album": "volume4",
       "scrollSpeed": 2.4,
       "stage": "spookyMansionErect",
       "characters": {
@@ -223,6 +228,7 @@
       }
     },
     "pico-hard": {
+      "album": "volume4",
       "scrollSpeed": 2.6,
       "stage": "spookyMansionErect",
       "characters": {

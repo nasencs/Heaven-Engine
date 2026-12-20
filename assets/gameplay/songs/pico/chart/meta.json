@@ -1,6 +1,7 @@
 {
   "songName": "Pico",
   "base": {
+    "album": "volume1",
     "stage": "phillyTrain",
     "scrollSpeed": 1,
     "lanes": 4,
@@ -59,6 +60,7 @@
       "scrollSpeed": 1.6
     },
     "erect": {
+      "album": "volume3",
       "scrollSpeed": 2.3,
       "stage": "phillyTrainErect",
       "audio": {
@@ -87,6 +89,7 @@
       }
     },
     "nightmare": {
+      "album": "volume3",
       "scrollSpeed": 2.4,
       "stage": "phillyTrainErect",
       "audio": {
@@ -115,6 +118,7 @@
       }
     },
     "pico-easy": {
+      "album": "expansion2",
       "scrollSpeed": 1.8,
       "stage": "phillyTrainErect",
       "characters": {
@@ -158,6 +162,7 @@
       }
     },
     "pico-normal": {
+      "album": "expansion2",
       "scrollSpeed": 2.2,
       "stage": "phillyTrainErect",
       "characters": {
@@ -201,6 +206,7 @@
       }
     },
     "pico-hard": {
+      "album": "expansion2",
       "scrollSpeed": 2.5,
       "stage": "phillyTrainErect",
       "characters": {

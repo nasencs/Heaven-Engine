@@ -3031,6 +3031,8 @@ name = "heaven"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "blake3",
+ "flate2",
  "heaven-app",
  "maudio-sys",
  "mlua",

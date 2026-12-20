@@ -1,6 +1,7 @@
 {
   "songName": "Tutorial",
   "base": {
+    "album": "volume1",
     "stickerPack": "bonus-tutorial",
     "stage": "mainStage",
     "scrollSpeed": 1,

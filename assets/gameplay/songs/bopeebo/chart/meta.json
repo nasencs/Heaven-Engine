@@ -1,6 +1,7 @@
 {
   "songName": "Bopeebo",
   "base": {
+    "album": "volume1",
     "stage": "mainStage",
     "scrollSpeed": 1,
     "lanes": 4,
@@ -57,6 +58,7 @@
       "scrollSpeed": 1.6
     },
     "erect": {
+      "album": "volume3",
       "scrollSpeed": 2.2,
       "stage": "mainStageErect",
       "audio": {
@@ -79,6 +81,7 @@
       }
     },
     "nightmare": {
+      "album": "volume3",
       "scrollSpeed": 2.2,
       "stage": "mainStageErect",
       "audio": {
@@ -101,6 +104,7 @@
       }
     },
     "pico-easy": {
+      "album": "volume4",
       "scrollSpeed": 1.5,
       "stage": "mainStageErect",
       "characters": {
@@ -144,6 +148,7 @@
       }
     },
     "pico-normal": {
+      "album": "volume4",
       "scrollSpeed": 1.8,
       "stage": "mainStageErect",
       "characters": {
@@ -187,6 +192,7 @@
       }
     },
     "pico-hard": {
+      "album": "volume4",
       "scrollSpeed": 2.3,
       "stage": "mainStageErect",
       "characters": {

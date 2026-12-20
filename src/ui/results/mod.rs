@@ -4,7 +4,7 @@
 
 pub(crate) mod character;
 pub mod data;
-mod sprites;
+pub(crate) mod sprites;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -94,6 +94,10 @@ pub struct ResultsParams {
     pub song_sticker_pack: Option<String>,
     /// A gameplay script's `set_sticker_pack`.
     pub script_sticker_pack: Option<String>,
+    /// Shows `NEW HIGHSCORE`: the score beat the saved one.
+    pub new_highscore: bool,
+    /// Replay of the song just played; `R` plays it.
+    pub replay: Option<std::path::PathBuf>,
 }
 
 /// Results waiting for the screen to open.
@@ -128,6 +132,11 @@ const SCROLL_ROWS: usize = 12;
 const SCROLL_ANGLE_DEG: f32 = -3.8;
 const SCROLL_SPACING: f32 = 10.0;
 const VERTICAL_SPACING: f32 = 30.0;
+const HIGHSCORE_SHEET: &str = "ui/results/interface/highscore-new";
+const HIGHSCORE_ANIM: &str = "new";
+const HIGHSCORE_TOP_LEFT: [f32; 2] = [44.0, 557.0];
+/// Frame the `NEW HIGHSCORE` animation loops back to once it has played.
+const HIGHSCORE_LOOP_FRAME: usize = 16;
 const SCROLL_SFX: &str = "ui/main-menu/scroll-menu.ogg";
 const CONFIRM_SFX: &str = "ui/main-menu/confirm-menu.ogg";
 /// Sprite colour that turns a sprite white for the clear percent flash.
@@ -285,6 +294,8 @@ enum Music {
 
 struct Exit {
     since_s: f32,
+    /// Leaving to play this replay instead of returning to the menu.
+    replay: Option<std::sync::Arc<crate::play::replay::LoadedReplay>>,
 }
 
 /// The open results screen.
@@ -307,6 +318,8 @@ struct ScreenState {
     now_s: f32,
     fired: Vec<Cue>,
     one_shots: Vec<OneShot>,
+    /// `NEW HIGHSCORE` sprite, when the score beat the saved one.
+    highscore: Option<Entity>,
     bg_flash: Entity,
     bg_flash_tween: Option<(f32, f32)>,
     top_bar: Entity,
@@ -328,6 +341,8 @@ struct ScreenState {
     exit: Option<Exit>,
     sticker_pack: String,
     return_screen: MenuReturnScreen,
+    /// Replay of the song, played with the restart key.
+    replay: Option<std::path::PathBuf>,
 }
 
 struct RankText {
@@ -383,7 +398,13 @@ fn tick_results_system(
             app_scene.current = ActiveScene::MainMenu;
             return;
         };
-        screen.state = Some(Box::new(open_screen(&mut commands, &mut assets, params)));
+        let replay_key = controls.keys_for(Action::Reset).first().copied();
+        screen.state = Some(Box::new(open_screen(
+            &mut commands,
+            &mut assets,
+            params,
+            replay_key,
+        )));
     }
     let Some(state) = screen.state.as_deref_mut() else {
         return;
@@ -392,12 +413,19 @@ fn tick_results_system(
 
     if let Some(exit) = &state.exit {
         let since = state.now_s - exit.since_s;
+        let exit_replay = exit.replay.clone();
         state.now_s += dt;
         fade_music_out(state, since, &mut commands, &assets, &mut q);
         if stickers.take_covered() || !stickers.is_active() {
             app_scene.return_screen = state.return_screen;
             app_scene.started_from_cli = false;
-            app_scene.current = ActiveScene::MainMenu;
+            app_scene.current = match exit_replay {
+                Some(replay) => {
+                    app_scene.pending_launch = Some(replay_launch(replay));
+                    ActiveScene::Play
+                }
+                None => ActiveScene::MainMenu,
+            };
             close_screen(&mut commands, &mut screen, &q.owned);
             stickers.uncover();
             if let Some(shared) = shared.as_deref_mut() {
@@ -410,12 +438,23 @@ fn tick_results_system(
     state.now_s += dt;
     step_screen(state, dt, &mut commands, &mut assets, &mut q);
 
+    let mut replay = None;
+    if let Some(path) = &state.replay
+        && controls.just_pressed(&keys, Action::Reset)
+    {
+        match crate::play::replay::load_replay_file(path) {
+            Ok(loaded) => replay = Some(loaded),
+            Err(err) => crate::core::missing_assets::report_user_file(path, err),
+        }
+    }
     let accept = controls.just_pressed(&keys, Action::Accept)
         || controls.just_pressed(&keys, Action::Pause)
-        || keys.just_pressed(KeyCode::Enter);
+        || keys.just_pressed(KeyCode::Enter)
+        || replay.is_some();
     if accept {
         state.exit = Some(Exit {
             since_s: state.now_s,
+            replay,
         });
         if matches!(state.music, Music::Intro { .. }) {
             // The loop does not start once the intro fades out.
@@ -427,6 +466,23 @@ fn tick_results_system(
             .and_then(|l| l.sticker_pack())
             .map_or_else(|| state.sticker_pack.clone(), str::to_string);
         stickers.start(&mut commands, &assets.mods, &assets.asset_server, &pack);
+    }
+}
+
+/// Launch that plays `replay`'s song with the recorded input.
+fn replay_launch(
+    replay: std::sync::Arc<crate::play::replay::LoadedReplay>,
+) -> crate::ui::menu_shared::PendingSongLaunch {
+    let header = &replay.replay.header;
+    crate::ui::menu_shared::PendingSongLaunch {
+        song_id: header.song_id.clone(),
+        difficulty: header.difficulty.clone(),
+        variation: header.variation.clone(),
+        story_mode: false,
+        playlist_songs: Vec::new(),
+        level_title: None,
+        level_id: None,
+        replay: Some(replay),
     }
 }
 
@@ -693,8 +749,33 @@ fn open_screen(
     commands: &mut Commands,
     assets: &mut ResultsAssets,
     params: ResultsParams,
+    replay_key: Option<KeyCode>,
 ) -> ScreenState {
     let mods = assets.mods.clone();
+    let replay = params.replay.clone().filter(|_| replay_key.is_some());
+    if let (Some(_), Some(key)) = (&replay, replay_key) {
+        let font = crate::ui::genesis_style::vcr_font(&mods, &assets.asset_server);
+        commands.spawn((
+            crate::ui::genesis_style::vcr_text(
+                &font,
+                format!(
+                    "[{}] Watch replay",
+                    crate::input::controls::primary_keycode_name(key)
+                ),
+                24.0,
+                Color::WHITE,
+                bevy::sprite::Anchor::BOTTOM_RIGHT,
+                bevy::text::Justify::Right,
+                crate::ui::genesis_style::flx(
+                    SCREEN_WIDTH - 20.0,
+                    SCREEN_HEIGHT - 16.0,
+                    z_of(1400),
+                ),
+            ),
+            crate::ui::text_outline::TextOutline::black(2.0),
+            ResultsEntity,
+        ));
+    }
     let rank = data::results_rank_with(&params.tallies, params.lazer_accuracy);
     let timing = data::rank_timing(rank);
     let clear_target = data::clear_percent_with(&params.tallies, params.lazer_accuracy);
@@ -773,6 +854,20 @@ fn open_screen(
             one_shots.push(OneShot { entity, anim, cue });
         }
     }
+    // `NEW HIGHSCORE`, shown at the rank's highscore time (`ResultState.highscoreNew`).
+    let highscore = if params.new_highscore {
+        load(layouts, HIGHSCORE_SHEET).map(|sheet| {
+            spawn_sparrow(
+                commands,
+                &sheet,
+                &[(HIGHSCORE_ANIM, "highscoreAnim0")],
+                HIGHSCORE_TOP_LEFT,
+                z(1200),
+            )
+        })
+    } else {
+        None
+    };
 
     // Difficulty, title and the small clear percent that drop in together.
     let diff_path = difficulty_image(&mods, &params.difficulty);
@@ -1020,6 +1115,7 @@ fn open_screen(
         now_s: 0.0,
         fired: Vec::new(),
         one_shots,
+        highscore,
         bg_flash,
         bg_flash_tween: None,
         top_bar,
@@ -1041,6 +1137,7 @@ fn open_screen(
         exit: None,
         sticker_pack,
         return_screen,
+        replay,
     }
 }
 
@@ -1116,6 +1213,18 @@ fn step_screen(
             {
                 state.fired.push(cue);
             }
+        }
+    }
+
+    if let Some(entity) = state.highscore
+        && now >= state.timing.highscore_s
+        && let Ok((_, mut ctrl, mut vis)) = q.sparrows.get_mut(entity)
+    {
+        if *vis == Visibility::Hidden {
+            *vis = Visibility::Visible;
+            ctrl.play(HIGHSCORE_ANIM, true, false, 0);
+        } else if ctrl.is_finished() {
+            ctrl.play(HIGHSCORE_ANIM, true, false, HIGHSCORE_LOOP_FRAME);
         }
     }
 
@@ -1619,6 +1728,7 @@ where
 fn start_loop(commands: &mut Commands, assets: &ResultsAssets, rel: &str) -> Music {
     let Some(srv) = assets.mods.resolve_asset_server_path(rel) else {
         warn!("[Results] music '{rel}' not found");
+        crate::core::missing_assets::report_unresolved(rel, "not found");
         return Music::Off;
     };
     let handle: Handle<crate::core::audio::LoopingAudio> = assets.asset_server.load(srv);

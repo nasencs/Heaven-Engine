@@ -1,6 +1,7 @@
 {
   "songName": "Monster",
   "base": {
+    "album": "volume2",
     "stage": "spookyMansion",
     "scrollSpeed": 1,
     "lanes": 4,

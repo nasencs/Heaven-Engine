@@ -185,6 +185,7 @@ fn load_atlas_font(
         Ok(atlas) => atlas,
         Err(err) => {
             warn!("Could not load font atlas '{}': {err}", xml_path.display());
+            crate::core::missing_assets::report_missing_file(&xml_path, "not found");
             return None;
         }
     };

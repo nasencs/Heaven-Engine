@@ -9,6 +9,7 @@ use bevy::sprite::Anchor;
 use bevy::text::Justify;
 
 use crate::animations::{AnimationController, BaseAnimationData};
+use crate::core::save::{GameSave, score_key};
 use crate::input::{Action, Controls};
 use crate::mods::ModRegistry;
 use crate::utils::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
@@ -72,6 +73,8 @@ struct StoryView {
     diff_shown: String,
     /// Variation id the variation indicator label reflects.
     variation_shown: String,
+    /// Level and difficulty the level score shows (`"<level>\n<score key>"`).
+    level_score_key: String,
     /// Image of the difficulty sprite (scripts can pick per level, see `MenuScriptLook`).
     diff_path: String,
     diff_tween_s: f32,
@@ -120,6 +123,7 @@ struct StoryVarNametag;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum StoryText {
+    LevelScore,
     WeekName,
     Tracks,
     Variation,
@@ -157,6 +161,7 @@ struct StoryAssets<'w> {
     asset_server: Res<'w, AssetServer>,
     layouts: ResMut<'w, Assets<TextureAtlasLayout>>,
     images: Res<'w, Assets<Image>>,
+    save: Option<Res<'w, GameSave>>,
 }
 
 #[allow(clippy::type_complexity)]
@@ -487,6 +492,7 @@ fn draw_story_system(
                         **text = tracks_text(week, &look, &assets.mods);
                     }
                 }
+                StoryText::LevelScore => {}
                 StoryText::Variation => {
                     if active_nametag.is_some() {
                         text.clear();
@@ -515,6 +521,24 @@ fn draw_story_system(
                 }
             }
         }
+    }
+
+    // Saved score of the selected level and difficulty.
+    let level_id = week.map_or("", |w| w.id.as_str());
+    let level_key = score_key(&menu.story_launch_difficulty(), "");
+    let shown_key = format!("{level_id}\n{level_key}");
+    if view.level_score_key != shown_key {
+        let score = assets
+            .save
+            .as_deref()
+            .and_then(|save| save.level_score(level_id, &level_key))
+            .map_or(0, |record| record.score);
+        for (kind, mut text, _) in &mut q.texts {
+            if *kind == StoryText::LevelScore {
+                **text = format!("LEVEL SCORE: {score}");
+            }
+        }
+        view.level_score_key = shown_key;
     }
 
     // Pulse the `[Q/E]` hint label alpha smoothly between 0.3 and 0.7.
@@ -1105,6 +1129,7 @@ fn spawn_screen(
             Justify::Left,
             flx(10.0, 10.0, Z_UI),
         ),
+        StoryText::LevelScore,
         StoryEntity,
     ));
     commands.spawn((

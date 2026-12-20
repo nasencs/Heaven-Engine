@@ -11,6 +11,7 @@ use crate::animations::{
     AnimationController, BaseAnimationData, SparrowAtlas, add_sparrow_animations,
 };
 use crate::mods::ModRegistry;
+use crate::utils::conductor::{Conductor, ConductorUpdate, SongTimeChange};
 use crate::utils::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
 pub const MENU_BPM: f64 = 102.0;
@@ -39,9 +40,11 @@ pub struct PendingSongLaunch {
     pub playlist_songs: Vec<String>,
     /// Level name for the results screen (story mode).
     pub level_title: Option<String>,
+    /// Level id its score is saved under (story mode).
+    pub level_id: Option<String>,
+    /// Plays this replay instead of taking the player's input.
+    pub replay: Option<std::sync::Arc<crate::play::replay::LoadedReplay>>,
 }
-
-use crate::play::hud::subtitles::{SubtitleConfig, SubtitleHighlightMode, SubtitleTemplate};
 
 #[derive(Debug, Clone)]
 pub struct MenuGameplayOptions {
@@ -56,10 +59,6 @@ pub struct MenuGameplayOptions {
     pub botplay: bool,
     pub practice_mode: bool,
     pub no_shaders: bool,
-    pub subtitle_template: SubtitleTemplate,
-    pub subtitle_highlight: SubtitleHighlightMode,
-    /// 0 = none (""), 1 = "...", 2 = "♪"
-    pub subtitle_idle_preset: usize,
 }
 
 impl Default for MenuGameplayOptions {
@@ -76,28 +75,6 @@ impl Default for MenuGameplayOptions {
             botplay: false,
             practice_mode: false,
             no_shaders: false,
-            subtitle_template: SubtitleTemplate::default(),
-            subtitle_highlight: SubtitleHighlightMode::default(),
-            subtitle_idle_preset: 0,
-        }
-    }
-}
-
-impl MenuGameplayOptions {
-    pub fn subtitle_idle_text(&self) -> &'static str {
-        match self.subtitle_idle_preset % 3 {
-            1 => "...",
-            2 => "♪",
-            _ => "",
-        }
-    }
-
-    pub fn to_subtitle_config(&self) -> SubtitleConfig {
-        SubtitleConfig {
-            template: self.subtitle_template,
-            highlight_mode: self.subtitle_highlight,
-            idle_text: self.subtitle_idle_text().to_string(),
-            ..SubtitleConfig::default()
         }
     }
 }
@@ -148,7 +125,7 @@ pub struct MenuMusicAudio;
 #[derive(Component)]
 pub struct MenuFlashVisual;
 
-#[derive(Resource, Default)]
+#[derive(Resource)]
 pub struct MenuSharedState {
     pub music_entity: Option<Entity>,
     pub current_track: String,
@@ -156,6 +133,10 @@ pub struct MenuSharedState {
     pub target_volume: f32,
     pub fade_rate: f32,
     pub elapsed_s: f64,
+    /// Menu beat/step clock synced to the currently playing menu or preview track.
+    pub conductor: Conductor,
+    /// Changes detected on `conductor` during the latest `tick_menu_shared_system` step.
+    pub conductor_update: ConductorUpdate,
     pub flash_entity: Option<Entity>,
     pub flash_color: [f32; 3],
     pub flash_timer_s: f32,
@@ -166,6 +147,31 @@ pub struct MenuSharedState {
     pub pending_fade_in_black: bool,
     menu_sfx_cache: Vec<Handle<AudioSource>>,
     pending_heap_trim_frames: u8,
+}
+
+impl Default for MenuSharedState {
+    fn default() -> Self {
+        Self {
+            music_entity: None,
+            current_track: String::new(),
+            music_volume: 0.0,
+            target_volume: 0.0,
+            fade_rate: 0.0,
+            elapsed_s: 0.0,
+            conductor: Conductor::new(MENU_BPM),
+            conductor_update: ConductorUpdate::default(),
+            flash_entity: None,
+            flash_color: [0.0; 3],
+            flash_timer_s: 0.0,
+            flash_dur_s: 0.0,
+            fade_out_timer_s: 0.0,
+            fade_out_dur_s: 0.0,
+            pending_scene: None,
+            pending_fade_in_black: false,
+            menu_sfx_cache: Vec::new(),
+            pending_heap_trim_frames: 0,
+        }
+    }
 }
 
 /// Tunes glibc's allocator on Linux at startup (before Bevy spawns worker threads) to prevent
@@ -251,6 +257,75 @@ impl MenuSharedState {
             10.0
         };
         self.elapsed_s = 0.0;
+        self.set_menu_bpm(MENU_BPM);
+    }
+
+    /// Starts playing an already-built [`crate::core::audio::LoopingAudio`] (such as a sliced
+    /// Freeplay preview clip) through the shared menu music entity.
+    pub fn play_menu_music_asset(
+        &mut self,
+        commands: &mut Commands,
+        looping_assets: &mut Assets<crate::core::audio::LoopingAudio>,
+        audio: crate::core::audio::LoopingAudio,
+        track_id: &str,
+        fade_in_s: f32,
+        target_volume: f32,
+    ) {
+        self.stop_menu_music(commands);
+        let handle = looping_assets.add(audio);
+        let target = target_volume.max(0.0);
+        let start_vol = if fade_in_s > 0.0 { 0.0 } else { target };
+        let ent = commands
+            .spawn((
+                AudioPlayer(handle),
+                PlaybackSettings {
+                    mode: PlaybackMode::Once,
+                    volume: Volume::Linear(start_vol),
+                    ..default()
+                },
+                crate::core::audio::backend::AudioRoute::MUSIC,
+                MenuMusicAudio,
+                crate::ui::soundtray::SelfManagedVolume,
+            ))
+            .id();
+        self.music_entity = Some(ent);
+        self.current_track = track_id.to_string();
+        self.music_volume = start_vol;
+        self.target_volume = target;
+        self.fade_rate = if fade_in_s > 0.0 {
+            target / fade_in_s
+        } else {
+            10.0
+        };
+        self.elapsed_s = 0.0;
+    }
+
+    /// Fades the active menu music linearly toward `target_volume` over `duration_s`.
+    pub fn fade_menu_music(&mut self, target_volume: f32, duration_s: f32) {
+        let target = target_volume.max(0.0);
+        self.target_volume = target;
+        self.fade_rate = if duration_s > 0.0 {
+            ((self.music_volume - target).abs() / duration_s).max(0.001)
+        } else {
+            100.0
+        };
+    }
+
+    /// Sets the menu conductor to a single constant BPM.
+    pub fn set_menu_bpm(&mut self, bpm: f64) {
+        self.conductor
+            .map_time_changes(vec![SongTimeChange::new(0.0, bpm)]);
+        self.conductor_update = self.conductor.update(self.elapsed_s * 1000.0);
+    }
+
+    /// Sets the menu conductor's time-change map (e.g. from a previewed chart).
+    pub fn set_menu_time_changes(&mut self, time_changes: Vec<SongTimeChange>) {
+        if time_changes.is_empty() {
+            self.set_menu_bpm(MENU_BPM);
+            return;
+        }
+        self.conductor.map_time_changes(time_changes);
+        self.conductor_update = self.conductor.update(self.elapsed_s * 1000.0);
     }
 
     pub fn stop_menu_music(&mut self, commands: &mut Commands) {
@@ -453,16 +528,24 @@ pub fn tick_menu_shared_system(
 
     if shared.music_entity.is_some() {
         shared.elapsed_s += f64::from(dt);
-        if shared.music_volume < shared.target_volume {
-            shared.music_volume =
-                (shared.music_volume + shared.fade_rate * dt).min(shared.target_volume);
+        if (shared.music_volume - shared.target_volume).abs() > 1e-4 {
+            let step = shared.fade_rate * dt;
+            if shared.music_volume < shared.target_volume {
+                shared.music_volume = (shared.music_volume + step).min(shared.target_volume);
+            } else {
+                shared.music_volume = (shared.music_volume - step).max(shared.target_volume);
+            }
         }
+        let elapsed_ms = shared.elapsed_s * 1000.0;
+        shared.conductor_update = shared.conductor.update(elapsed_ms);
         let desired = shared.music_volume.max(0.0);
         for mut sink in &mut sinks {
             if (sink.volume().to_linear() - desired).abs() > 1e-4 {
                 sink.set_volume(Volume::Linear(desired));
             }
         }
+    } else {
+        shared.conductor_update = Default::default();
     }
 
     if shared.flash_entity.is_none() {
@@ -572,9 +655,24 @@ pub struct MenuSharedPlugin;
 
 impl Plugin for MenuSharedPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<MenuSharedState>().add_systems(
-            Update,
-            (tick_menu_shared_system, clear_glyph_atlases_on_play_exit),
-        );
+        app.init_resource::<MenuSharedState>()
+            .init_resource::<crate::ui::freeplay_preview::FreeplayPreviewState>()
+            .add_systems(
+                Update,
+                (
+                    tick_menu_shared_system,
+                    crate::ui::freeplay_preview::tick_freeplay_preview_system,
+                    clear_glyph_atlases_on_play_exit,
+                    // Menu sprite effects work in every scene; tweens move sprites before the
+                    // screens place them.
+                    (
+                        crate::ui::tween::step_flx_tweens,
+                        crate::ui::trail::update_sprite_trails,
+                        crate::ui::sprite_fx::sync_menu_sprite_fx,
+                    )
+                        .chain()
+                        .before(crate::ui::results::ResultsSystems),
+                ),
+            );
     }
 }

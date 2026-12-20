@@ -14,7 +14,6 @@ use super::{
     DebugDisplayPref, HapticsMode, PreferencesData, ScoreHudMode, TextureQuality, VSyncMode,
     coerce_bool, coerce_f64, coerce_i64, coerce_str, default_note_keybind_strings,
 };
-use crate::play::hud::subtitles::{SubtitleHighlightMode, SubtitleTemplate};
 
 /// Groups shown by the options menu, in display order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -26,7 +25,7 @@ pub enum SettingCategory {
     Performance,
     AudioTiming,
     AccessibilityEffects,
-    SubtitlesLyrics,
+    Subtitles,
     Screenshots,
     Debug,
     /// Mod-defined preferences (`ModPrefDef`); never contains core settings.
@@ -42,7 +41,7 @@ impl SettingCategory {
         Self::Performance,
         Self::AudioTiming,
         Self::AccessibilityEffects,
-        Self::SubtitlesLyrics,
+        Self::Subtitles,
         Self::Screenshots,
         Self::Debug,
         Self::Mods,
@@ -57,7 +56,7 @@ impl SettingCategory {
             Self::Performance => "Performance",
             Self::AudioTiming => "Audio & Timing",
             Self::AccessibilityEffects => "Accessibility & Visual Effects",
-            Self::SubtitlesLyrics => "Subtitles & Lyrics",
+            Self::Subtitles => "Subtitles",
             Self::Screenshots => "Screenshots",
             Self::Debug => "Debug",
             Self::Mods => "Mods",
@@ -442,22 +441,6 @@ fn set_bool(value: &Value, key: &str, slot: &mut bool) -> Result<Value, String> 
 
 fn set_clamped(value: &Value, key: &str, min: i64, max: i64) -> Result<i64, String> {
     Ok(coerce_i64(value, key)?.clamp(min, max))
-}
-
-fn subtitle_template_key(t: SubtitleTemplate) -> &'static str {
-    match t {
-        SubtitleTemplate::Simple => "simple",
-        SubtitleTemplate::ScrollThreeLine => "scroll",
-        SubtitleTemplate::BounceLetters => "bounce",
-    }
-}
-
-fn subtitle_highlight_key(h: SubtitleHighlightMode) -> &'static str {
-    match h {
-        SubtitleHighlightMode::Line => "line",
-        SubtitleHighlightMode::Word => "word",
-        SubtitleHighlightMode::Letter => "letter",
-    }
 }
 
 fn set_note_keybinds(data: &mut PreferencesData, value: &Value) -> Result<Value, String> {
@@ -933,101 +916,18 @@ const SETTINGS: &[SettingDef] = &[
         get: |p| json!(p.zoom_camera),
         set: |p, v| set_bool(v, "zoomCamera", &mut p.zoom_camera),
     },
-    // Subtitles & Lyrics
+    // Subtitles
     SettingDef {
         key: "subtitles",
         aliases: &["lyrics"],
-        category: SettingCategory::SubtitlesLyrics,
+        category: SettingCategory::Subtitles,
         label: "Subtitles",
-        description: "Show lyrics and cutscene subtitles.",
+        description: "Show subtitles during some songs and cutscenes.",
         kind: ON_OFF,
         apply: SettingApply::Live,
         visibility: SettingVisibility::Always,
         get: |p| json!(p.subtitles),
         set: |p, v| set_bool(v, "subtitles", &mut p.subtitles),
-    },
-    SettingDef {
-        key: "subtitleTemplate",
-        aliases: &["lyricsstyle"],
-        category: SettingCategory::SubtitlesLyrics,
-        label: "Lyrics Style",
-        description: "Visual style for song lyrics overlay.",
-        kind: SettingKind::Choice {
-            options: &[
-                choice("simple", "SIMPLE"),
-                choice("scroll", "SCROLL 3-LINE"),
-                choice("bounce", "BOUNCE LETTERS"),
-            ],
-        },
-        apply: SettingApply::Live,
-        visibility: SettingVisibility::Always,
-        get: |p| json!(p.subtitle_template),
-        set: |p, v| {
-            let raw = coerce_str(v, "subtitleTemplate")?;
-            let parsed = SubtitleTemplate::from_name(&raw).ok_or_else(|| {
-                format!("invalid subtitleTemplate '{raw}' (expected simple, scroll, bounce)")
-            })?;
-            let normalized = subtitle_template_key(parsed);
-            p.subtitle_template = normalized.to_string();
-            Ok(json!(normalized))
-        },
-    },
-    SettingDef {
-        key: "subtitleHighlight",
-        aliases: &["lyricsfill"],
-        category: SettingCategory::SubtitlesLyrics,
-        label: "Lyrics Fill",
-        description: "Highlight progression mode for song lyrics.",
-        kind: SettingKind::Choice {
-            options: &[
-                choice("line", "LINE"),
-                choice("word", "WORD"),
-                choice("letter", "LETTER"),
-            ],
-        },
-        apply: SettingApply::Live,
-        visibility: SettingVisibility::Always,
-        get: |p| json!(p.subtitle_highlight),
-        set: |p, v| {
-            let raw = coerce_str(v, "subtitleHighlight")?;
-            let parsed = SubtitleHighlightMode::from_name(&raw).ok_or_else(|| {
-                format!("invalid subtitleHighlight '{raw}' (expected line, word, letter)")
-            })?;
-            let normalized = subtitle_highlight_key(parsed);
-            p.subtitle_highlight = normalized.to_string();
-            Ok(json!(normalized))
-        },
-    },
-    SettingDef {
-        key: "subtitleIdlePreset",
-        aliases: &["lyricsgap"],
-        category: SettingCategory::SubtitlesLyrics,
-        label: "Lyrics Gap",
-        description: "Idle indicator displayed between lyric lines.",
-        kind: SettingKind::Choice {
-            options: &[
-                SettingChoice {
-                    value: ChoiceValue::Int(0),
-                    label: "NONE",
-                },
-                SettingChoice {
-                    value: ChoiceValue::Int(1),
-                    label: "DOTS (...)",
-                },
-                SettingChoice {
-                    value: ChoiceValue::Int(2),
-                    label: "NOTE (♪)",
-                },
-            ],
-        },
-        apply: SettingApply::Live,
-        visibility: SettingVisibility::Always,
-        get: |p| json!(p.subtitle_idle_preset),
-        set: |p, v| {
-            let n = coerce_i64(v, "subtitleIdlePreset")?.rem_euclid(3) as usize;
-            p.subtitle_idle_preset = n;
-            Ok(json!(n))
-        },
     },
     // Screenshots
     SettingDef {

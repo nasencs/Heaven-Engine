@@ -1,6 +1,7 @@
 {
   "songName": "Ugh",
   "base": {
+    "album": "volume2",
     "stage": "tankmanBattlefield",
     "scrollSpeed": 1,
     "lanes": 4,
@@ -59,6 +60,7 @@
       "scrollSpeed": 2.3
     },
     "erect": {
+      "album": "volume4",
       "scrollSpeed": 2.4,
       "stage": "tankmanBattlefieldErect",
       "audio": {
@@ -87,6 +89,7 @@
       }
     },
     "nightmare": {
+      "album": "volume4",
       "scrollSpeed": 2.8,
       "stage": "tankmanBattlefieldErect",
       "audio": {
@@ -115,6 +118,7 @@
       }
     },
     "pico-easy": {
+      "album": "volume4",
       "scrollSpeed": 2.2,
       "stage": "tankmanBattlefieldErect",
       "characters": {
@@ -158,6 +162,7 @@
       }
     },
     "pico-normal": {
+      "album": "volume4",
       "scrollSpeed": 2.6,
       "stage": "tankmanBattlefieldErect",
       "characters": {
@@ -201,6 +206,7 @@
       }
     },
     "pico-hard": {
+      "album": "volume4",
       "scrollSpeed": 2.6,
       "stage": "tankmanBattlefieldErect",
       "characters": {

@@ -24,8 +24,13 @@ pub struct PackerAtlas {
 
 impl PackerAtlas {
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self, String> {
-        let raw = fs::read_to_string(path.as_ref())
-            .map_err(|e| format!("failed to read {}: {e}", path.as_ref().display()))?;
+        let raw = fs::read_to_string(path.as_ref()).map_err(|e| {
+            crate::core::missing_assets::report_if_broken(
+                path.as_ref(),
+                crate::core::missing_assets::io_reason(&e),
+            );
+            format!("failed to read {}: {e}", path.as_ref().display())
+        })?;
         Ok(Self::parse(&raw))
     }
 

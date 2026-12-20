@@ -5,8 +5,10 @@ mod hud_audio;
 #[cfg(test)]
 pub(crate) use hud_audio::botplay_text_layout;
 mod input;
+mod load_failure;
 mod load_pipeline;
 mod reload;
+pub(crate) mod save_results;
 pub(crate) mod script_commands;
 pub(crate) mod setup;
 mod tick;
@@ -39,7 +41,7 @@ use super::hot_reload::{HotReloadState, hot_reload_assets_system};
 use super::hud::countdown::sync_countdown;
 use super::hud::healthbar::sync_health_bar;
 use super::hud::popups::sync_popups;
-use super::hud::subtitles::sync_subtitles;
+use super::hud::subtitles::{SubtitleConfig, sync_subtitles};
 use super::notes::NoteStyle;
 use super::notes::effects::sync_note_effects;
 use super::notes::render::sync_arrow_visuals;
@@ -230,7 +232,7 @@ impl Plugin for PlayPlugin {
         state.set_note_splashes_default(pref_snap.note_splashes);
         state.conductor.global_offset_ms = f64::from(pref_snap.global_offset);
         state.camera.zoom_camera_enabled = pref_snap.zoom_camera;
-        let init_sub_cfg = pref_snap.to_subtitle_config();
+        let init_sub_cfg = SubtitleConfig::default();
         state.subtitle_default_config = init_sub_cfg.clone();
         state.subtitle_config = init_sub_cfg;
         if !self.flags.has_play_flags() {
@@ -239,6 +241,12 @@ impl Plugin for PlayPlugin {
         if let Some(err) = load_error {
             state.critical_failure = true;
             state.status_message = err;
+        }
+
+        let mut replay_player = super::replay::ReplayPlayer::default();
+        if let Some(replay) = &self.flags.replay {
+            super::replay::apply_settings(&mut state, &replay.replay.header.settings);
+            replay_player.start(replay.clone());
         }
 
         let mut controls = Controls::default();
@@ -256,6 +264,7 @@ impl Plugin for PlayPlugin {
             .insert_resource(PendingEcsScriptCommands::default())
             .insert_resource(PendingSongReload::default())
             .insert_resource(PendingSongSeek::default())
+            .insert_resource(replay_player)
             .insert_resource(selection)
             .insert_resource(controls)
             .insert_resource(precise_input)
@@ -273,6 +282,8 @@ impl Plugin for PlayPlugin {
             .init_resource::<load_pipeline::PlayLoadPipeline>()
             .init_resource::<ScriptErrorOverlay>()
             .init_resource::<ResultsFade>()
+            .init_resource::<super::replay::ReplayRecorder>()
+            .init_resource::<super::replay::ReplayStore>()
             .init_resource::<crate::ui::results::ResultsRequest>()
             .init_resource::<transition_freeze::TransitionFreeze>()
             .init_resource::<audio_fx::ScriptAudioFx>()
@@ -291,15 +302,31 @@ impl Plugin for PlayPlugin {
                 },
             ))
             .add_systems(Startup, (spawn_script_error_overlay, setup_play_scene))
+            // Every scene: missing files are shown in the menus too.
+            .add_systems(
+                PreUpdate,
+                update_script_error_overlay.after(bevy::input::InputSystems),
+            )
+            // After the controller bridge (it presses keys) and the error panel (it takes
+            // Backspace and S): the replay sees, or replaces, the keys the song will read.
+            .add_systems(
+                PreUpdate,
+                super::replay::drive_replay_input
+                    .after(bevy::input::InputSystems)
+                    .after(crate::core::input::gamepad::inject_gamepad_actions)
+                    .after(update_script_error_overlay),
+            )
             .add_systems(
                 Update,
                 (
                     manage_play_scene_transitions,
                     sync_results_fade_overlay,
-                    update_script_error_overlay,
                     handle_play_input,
                     super::cutscene::runner::tick_cutscene_timeline,
                     tick_play_state,
+                    load_failure::escalate_song_load_failure,
+                    save_results::record_play_results,
+                    super::replay::check_replay,
                     ApplyDeferred,
                     super::game_over::system::drive_game_over,
                     super::camera::sub_camera::sync_sub_camera_viewports_system,
@@ -429,6 +456,7 @@ fn manage_play_scene_transitions(
     mut results: ResultsHandoff,
 ) {
     if let Some(launch) = app_scene.pending_launch.take() {
+        let launch_replay = launch.replay.clone();
         setup::ensure_play_hud_spawned(
             &mut commands,
             &scripts.mods,
@@ -445,6 +473,12 @@ fn manage_play_scene_transitions(
         playlist.campaign_lazer_accuracy = None;
         playlist.campaign_title = launch.level_title.unwrap_or_default();
         playlist.campaign_difficulty = launch.difficulty.clone();
+        playlist.campaign_id = launch.level_id;
+        playlist.campaign_assisted = false;
+        playlist.pending_song_result = None;
+        playlist.pending_level_result = None;
+        playlist.new_highscore = false;
+        playlist.last_replay = None;
         playlist.sticker_pack = None;
         playlist.results_character = None;
         playlist.skip_results = false;
@@ -461,7 +495,7 @@ fn manage_play_scene_transitions(
         state.score_hud_mode = app_scene.options.score_hud_mode;
         state.conductor.global_offset_ms = f64::from(app_scene.options.global_offset);
         state.camera.zoom_camera_enabled = app_scene.options.zoom_camera;
-        let sub_cfg = app_scene.options.to_subtitle_config();
+        let sub_cfg = SubtitleConfig::default();
         state.subtitle_default_config = sub_cfg.clone();
         state.subtitle_config = sub_cfg;
 
@@ -489,9 +523,16 @@ fn manage_play_scene_transitions(
         state.score_hud_mode = app_scene.options.score_hud_mode;
         state.conductor.global_offset_ms = f64::from(app_scene.options.global_offset);
         state.camera.zoom_camera_enabled = app_scene.options.zoom_camera;
-        let sub_cfg = app_scene.options.to_subtitle_config();
+        let sub_cfg = SubtitleConfig::default();
         state.subtitle_default_config = sub_cfg.clone();
         state.subtitle_config = sub_cfg;
+        match launch_replay {
+            Some(replay) => {
+                super::replay::apply_settings(&mut state, &replay.replay.header.settings);
+                results.replay_player.start(replay);
+            }
+            None => results.replay_player.stop(),
+        }
         return;
     }
 
@@ -679,6 +720,7 @@ struct ResultsHandoff<'w> {
     fade: ResMut<'w, ResultsFade>,
     bridge: Option<Res<'w, super::editor_bridge::EditorBridgeResource>>,
     capture: Option<Res<'w, ParityCaptureState>>,
+    replay_player: ResMut<'w, super::replay::ReplayPlayer>,
 }
 
 impl ResultsHandoff<'_> {
@@ -788,6 +830,12 @@ fn results_params(
         lazer_accuracy,
         song_sticker_pack: chart.sticker_pack.clone(),
         script_sticker_pack: playlist.sticker_pack.clone(),
+        new_highscore: playlist.new_highscore,
+        // Story results are the whole level; a replay is one song.
+        replay: playlist
+            .last_replay
+            .clone()
+            .filter(|_| !playlist.is_story_mode),
     }
 }
 
@@ -908,9 +956,6 @@ fn sync_preferences_runtime_system(
         scene.options.global_offset = snap.global_offset;
         scene.options.zoom_camera = snap.zoom_camera;
         scene.options.no_shaders = snap.no_shaders;
-        scene.options.subtitle_template = snap.parsed_subtitle_template();
-        scene.options.subtitle_highlight = snap.parsed_subtitle_highlight();
-        scene.options.subtitle_idle_preset = snap.subtitle_idle_preset;
     }
     if let Some(ref mut st) = play_state {
         st.player_strumline.is_downscroll = snap.downscroll;
@@ -926,11 +971,7 @@ fn sync_preferences_runtime_system(
         st.score_hud_mode = snap.parsed_score_hud_mode();
         st.conductor.global_offset_ms = f64::from(snap.global_offset);
         st.camera.zoom_camera_enabled = snap.zoom_camera;
-        let next_sub = snap.to_subtitle_config();
-        st.subtitle_default_config = next_sub.clone();
-        st.subtitle_config.template = next_sub.template;
-        st.subtitle_config.highlight_mode = next_sub.highlight_mode;
-        st.subtitle_config.idle_text = next_sub.idle_text;
+        let next_sub = SubtitleConfig::default();
         if !snap.subtitles {
             st.subtitle_config.active_color[3] = 0.0;
             st.subtitle_config.inactive_color[3] = 0.0;

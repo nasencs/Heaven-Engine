@@ -1,6 +1,7 @@
 {
   "songName": "Winter Horrorland",
   "base": {
+    "album": "volume2",
     "stage": "mallEvil",
     "scrollSpeed": 1,
     "lanes": 4,

@@ -232,6 +232,10 @@ pub struct SongChart {
     pub album_cover_url: Option<String>,
     /// `stickerPack` of the song's metadata; an empty id defers to the playable character.
     pub sticker_pack: Option<String>,
+    /// Optional Freeplay preview start (`previewStart` in `meta.json`): fraction `0..=1` or legacy ms `> 1`.
+    pub preview_start: Option<f64>,
+    /// Optional Freeplay preview end (`previewEnd` in `meta.json`): fraction `0..=1` or legacy ms `> 1`.
+    pub preview_end: Option<f64>,
     pub skins: SkinsMeta,
     pub audio: ResolvedAudioConfig,
     pub player_notes: Vec<SongNoteData>,
@@ -240,6 +244,9 @@ pub struct SongChart {
     pub length_ms: f64,
     pub scripts: bool,
     pub script_path: Option<String>,
+    /// Hex BLAKE3 of the chart files it was loaded from (`meta.json`, `notes.json`, events);
+    /// empty when it was not loaded from files.
+    pub source_hash: String,
 }
 
 impl Default for SongChart {
@@ -258,6 +265,8 @@ impl Default for SongChart {
             album: None,
             album_cover_url: None,
             sticker_pack: None,
+            preview_start: None,
+            preview_end: None,
             skins: SkinsMeta::default(),
             audio: ResolvedAudioConfig::default(),
             player_notes: Vec::new(),
@@ -266,6 +275,7 @@ impl Default for SongChart {
             length_ms: 60_000.0,
             scripts: false,
             script_path: None,
+            source_hash: String::new(),
         }
     }
 }

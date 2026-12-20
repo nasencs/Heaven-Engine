@@ -486,6 +486,7 @@ fn handle_editor_request(
         EditorRequest::SetPlaybackRate { rate } => {
             if rate.is_finite() && rate > 0.0 {
                 state.playback_rate = rate.clamp(0.1, 10.0);
+                state.player_rate_changed = (state.playback_rate - 1.0).abs() > 1e-6;
                 EditorResponse::ok(id, json!({ "playbackRate": state.playback_rate }))
             } else {
                 EditorResponse::err(id, "playback rate must be positive and finite")
@@ -868,6 +869,8 @@ pub fn handle_menu_request(
                 story_mode: false,
                 playlist_songs: Vec::new(),
                 level_title: None,
+                level_id: None,
+                replay: None,
             });
             shared.transition_to(ActiveScene::Play, 0.35);
             EditorResponse::ok(

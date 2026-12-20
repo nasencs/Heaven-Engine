@@ -863,6 +863,7 @@ pub fn tick_dialogue_system(
                 let conv_rel = format!("gameplay/dialogue/conversations/{conv_id}/{conv_id}.json");
                 let Ok(raw) = mods.read_to_string_merged(&conv_rel) else {
                     warn!("start_dialogue('{conv_id}'): missing '{conv_rel}'");
+                    crate::core::missing_assets::report_unresolved(conv_rel.clone(), "not found");
                     state.is_in_cutscene = false;
                     if state.may_resume_countdown() {
                         state.set_hud_visible(true, false);
@@ -870,7 +871,14 @@ pub fn tick_dialogue_system(
                     }
                     continue;
                 };
-                let Ok(data) = serde_json::from_str::<ConversationData>(&raw) else {
+                let data = serde_json::from_str::<ConversationData>(&raw);
+                if let Err(err) = &data {
+                    crate::core::missing_assets::report_unresolved(
+                        conv_rel.clone(),
+                        format!("invalid JSON: {err}"),
+                    );
+                }
+                let Ok(data) = data else {
                     warn!("start_dialogue('{conv_id}'): failed to parse JSON");
                     state.is_in_cutscene = false;
                     if state.may_resume_countdown() {

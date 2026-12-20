@@ -25,6 +25,10 @@ pub struct LaunchFlags {
     pub keybinds: Option<[KeyCode; 4]>,
     pub capture_timestamps_ms: Vec<f64>,
     pub capture_out_dir: Option<PathBuf>,
+    /// `--replay <file>`: plays a recorded replay (its song, difficulty and settings).
+    pub replay_path: Option<PathBuf>,
+    /// The replay `main` read from `replay_path`.
+    pub replay: Option<std::sync::Arc<crate::play::replay::LoadedReplay>>,
     pub editor_bridge_port: Option<u16>,
     pub editor_paused: bool,
     /// `Some` when `--hot-reload` / `--no-hot-reload` was given; see [`Self::hot_reload_enabled`].
@@ -55,6 +59,8 @@ impl Default for LaunchFlags {
             keybinds: None,
             capture_timestamps_ms: Vec::new(),
             capture_out_dir: None,
+            replay_path: None,
+            replay: None,
             editor_bridge_port: None,
             editor_paused: false,
             hot_reload: None,
@@ -193,6 +199,11 @@ impl LaunchFlags {
                         out.capture_out_dir = Some(PathBuf::from(v));
                     }
                 }
+                "--replay" => {
+                    if let Some(v) = take_value(inline_val, &mut iter) {
+                        out.replay_path = Some(PathBuf::from(v));
+                    }
+                }
                 "--editor-bridge" => {
                     if let Some(v) = take_value(inline_val, &mut iter)
                         && let Ok(port) = v.parse::<u16>()
@@ -235,6 +246,7 @@ impl LaunchFlags {
              \x20 --practice                  Enable practice mode (default: false)\n\
              \x20 --minimal                   Enable minimal HUD-only mode (default: false)\n\
              \x20 --skip-cutscenes            Skip videos, dialogues and script cutscenes (default: false)\n\
+             \x20 --replay <file>             Play a recorded replay (.hrp): its song, difficulty and settings\n\
              \x20 --upscroll                  Force upscroll note direction (default)\n\
              \x20 --downscroll                Force downscroll note direction\n\
              \x20 --rate:<f64>                Playback rate multiplier (default: 1.0)\n\

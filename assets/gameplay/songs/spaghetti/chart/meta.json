@@ -1,6 +1,7 @@
 {
   "songName": "SPAGHETTI (feat. j-hope of BTS) (Clean ver.)",
   "base": {
+    "album": "spaghetti",
     "stage": "sserafim",
     "scripts": true,
     "scrollSpeed": 1,

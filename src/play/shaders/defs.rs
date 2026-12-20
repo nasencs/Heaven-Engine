@@ -12,6 +12,11 @@ pub const SHADER_MODE_HSV: u32 = 1 << 13;
 pub const SHADER_MODE_MOSAIC: u32 = 1 << 14;
 pub const SHADER_MODE_GAUSSIAN_BLUR: u32 = 1 << 15;
 pub const SHADER_MODE_INVERSE_DOTS: u32 = 1 << 16;
+pub const SHADER_MODE_ANGLE_MASK: u32 = 1 << 17;
+pub const SHADER_MODE_PURE_COLOR: u32 = 1 << 18;
+pub const SHADER_MODE_BLUE_FADE: u32 = 1 << 19;
+pub const SHADER_MODE_FADE_TOP: u32 = 1 << 20;
+pub const SHADER_MODE_FADE_BOTTOM: u32 = 1 << 21;
 
 pub const SHADER_FLAG_USE_ALT_MASK: u32 = 1 << 8;
 pub const SHADER_FLAG_HAS_AUX_TEX: u32 = 1 << 10;
@@ -255,6 +260,23 @@ pub enum SpriteFilter {
     GaussianBlur { amount: f32 },
     /// Inverts a 4x4 dot pattern, the look of a selected object in Adobe Flash.
     InverseDots { amount: f32 },
+    /// V-Slice `AngleMask`: keeps the part of the frame right of the line from its top-left
+    /// corner to `end_x_px` (frame pixels) on its bottom edge, and tints it by `tint`.
+    AngleMask { end_x_px: f32, tint: [f32; 3] },
+    /// V-Slice `PureColor`: every visible pixel becomes `color` (RGBA, 0..1), keeping the
+    /// texture's coverage.
+    PureColor { color: [f32; 4] },
+    /// V-Slice `BlueFade`: `amount` 1 = unchanged; towards 0 the image keeps only its blue
+    /// channel while it fades out.
+    BlueFade { amount: f32 },
+    /// V-Slice `VerticalFadeShader`: fades the frame out from the top and/or bottom around
+    /// `threshold` (0..1 of the frame height) over `spread`.
+    VerticalFade {
+        top: bool,
+        bottom: bool,
+        threshold: f32,
+        spread: f32,
+    },
 }
 
 /// Parameters of the [`SpriteFilter`] modes.
@@ -265,6 +287,12 @@ pub struct SpriteFilterParams {
     pub mosaic_block_px: [f32; 2],
     pub hsv: [f32; 3],
     pub inverse_dots_amount: f32,
+    /// [`SpriteFilter::AngleMask`]: end x in frame pixels, then the tint.
+    pub angle_mask: [f32; 4],
+    pub pure_color: [f32; 4],
+    pub blue_fade_amount: f32,
+    /// [`SpriteFilter::VerticalFade`]: threshold and spread.
+    pub vertical_fade: [f32; 2],
 }
 
 impl Default for SpriteFilterParams {
@@ -275,6 +303,10 @@ impl Default for SpriteFilterParams {
             mosaic_block_px: [1.0, 1.0],
             hsv: [1.0, 1.0, 1.0],
             inverse_dots_amount: 0.0,
+            angle_mask: [0.0, 1.0, 1.0, 1.0],
+            pure_color: [1.0, 1.0, 1.0, 1.0],
+            blue_fade_amount: 1.0,
+            vertical_fade: [0.5, 0.25],
         }
     }
 }
@@ -353,7 +385,13 @@ impl SpriteShaderConfig {
     }
 
     pub fn filter(filter: SpriteFilter) -> Self {
-        let mut params = SpriteFilterParams::default();
+        Self::default().with_filter(filter)
+    }
+
+    /// Adds `filter` to the filters already on: each kind of filter keeps one setting, the
+    /// last one given.
+    pub fn with_filter(mut self, filter: SpriteFilter) -> Self {
+        let params = &mut self.filter;
         let mode_flags = match filter {
             SpriteFilter::Grayscale { amount } => {
                 params.grayscale_amount = amount;
@@ -380,12 +418,32 @@ impl SpriteShaderConfig {
                 params.inverse_dots_amount = amount;
                 SHADER_MODE_INVERSE_DOTS
             }
+            SpriteFilter::AngleMask { end_x_px, tint } => {
+                params.angle_mask = [end_x_px, tint[0], tint[1], tint[2]];
+                SHADER_MODE_ANGLE_MASK
+            }
+            SpriteFilter::PureColor { color } => {
+                params.pure_color = color;
+                SHADER_MODE_PURE_COLOR
+            }
+            SpriteFilter::BlueFade { amount } => {
+                params.blue_fade_amount = amount;
+                SHADER_MODE_BLUE_FADE
+            }
+            SpriteFilter::VerticalFade {
+                top,
+                bottom,
+                threshold,
+                spread,
+            } => {
+                params.vertical_fade = [threshold, spread];
+                self.mode_flags &= !(SHADER_MODE_FADE_TOP | SHADER_MODE_FADE_BOTTOM);
+                (if top { SHADER_MODE_FADE_TOP } else { 0 })
+                    | (if bottom { SHADER_MODE_FADE_BOTTOM } else { 0 })
+            }
         };
-        Self {
-            mode_flags,
-            filter: params,
-            ..Default::default()
-        }
+        self.mode_flags |= mode_flags;
+        self
     }
 
     pub fn rain_sprite(scale: f32, intensity: f32, rain_color: [f32; 3]) -> Self {

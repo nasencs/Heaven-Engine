@@ -968,6 +968,7 @@ fn spawn_animated_script_prop(
                 .or_else(|| mods.resolve_file(&format!("{path}.png")))
             else {
                 warn!("spawn_sparrow({id}): missing image for '{path}'");
+                crate::core::missing_assets::report_unresolved(path, "image not found");
                 return None;
             };
             let xml_path = img_path.with_extension("xml");
@@ -1056,6 +1057,7 @@ fn spawn_animated_script_prop(
         ScriptPropAnimKind::Atlas => {
             let Some(dir) = mods.resolve_dir(path) else {
                 warn!("spawn_atlas({id}): missing atlas directory '{path}'");
+                crate::core::missing_assets::report_unresolved(path, "atlas not found");
                 return None;
             };
             let Ok(mut atlas) = AnimateAtlas::from_dir(&dir) else {

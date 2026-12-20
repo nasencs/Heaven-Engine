@@ -1,6 +1,7 @@
 {
   "songName": "Senpai",
   "base": {
+    "album": "volume2",
     "stage": "school",
     "scrollSpeed": 1,
     "lanes": 4,
@@ -59,6 +60,7 @@
       "scrollSpeed": 1.6
     },
     "erect": {
+      "album": "volume3",
       "scrollSpeed": 2.2,
       "stage": "schoolErect",
       "audio": {
@@ -87,6 +89,7 @@
       }
     },
     "nightmare": {
+      "album": "volume3",
       "scrollSpeed": 2.8,
       "stage": "schoolErect",
       "audio": {
@@ -115,6 +118,7 @@
       }
     },
     "pico-easy": {
+      "album": "expansion2",
       "scrollSpeed": 2.1,
       "stage": "schoolErect",
       "characters": {
@@ -158,6 +162,7 @@
       }
     },
     "pico-normal": {
+      "album": "expansion2",
       "scrollSpeed": 2.2,
       "stage": "schoolErect",
       "characters": {
@@ -201,6 +206,7 @@
       }
     },
     "pico-hard": {
+      "album": "expansion2",
       "scrollSpeed": 2.4,
       "stage": "schoolErect",
       "characters": {

@@ -1029,3 +1029,44 @@ fn spaghetti_lua_external_mod_executes_without_errors() {
     assert!(weeks.iter().any(|w| w == "sserafim.json"), "{weeks:?}");
     assert!(weeks.iter().any(|w| w == "sserafim-lua.json"), "{weeks:?}");
 }
+
+#[test]
+fn replays_can_reseed_the_script_rng_and_fingerprint_loaded_scripts() {
+    let dir = std::env::temp_dir().join(format!("heaven-script-fp-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let mods = ModRegistry::discover(dir.clone(), dir.join("mods-missing"));
+    let source = |code: &str| ScriptSource {
+        id: "assets:scripts/a.rhai".into(),
+        mod_id: "assets".into(),
+        name: "a".into(),
+        scope: ScriptScope::Global,
+        priority: 0,
+        path: None,
+        code: code.into(),
+    };
+
+    let mut host = ScriptHost::with_registry(mods.clone());
+    let (empty, empty_mods) = host.script_fingerprint();
+    assert!(empty_mods.is_empty());
+    host.load_source("rhai", source("fn on_create() { 1 }"))
+        .unwrap();
+    let (first, first_mods) = host.script_fingerprint();
+    assert_ne!(first, empty);
+    assert_eq!(first_mods, vec!["assets".to_string()]);
+
+    host.clear_scripts();
+    host.load_source("rhai", source("fn on_create() { 2 }"))
+        .unwrap();
+    assert_ne!(host.script_fingerprint().0, first);
+    host.clear_scripts();
+    host.load_source("rhai", source("fn on_create() { 1 }"))
+        .unwrap();
+    assert_eq!(host.script_fingerprint().0, first);
+
+    let mut store = ModStore::with_root(&dir);
+    host.reseed_rng(42);
+    let ctx = host.make_context(ScriptStateSnapshot::empty_placeholder(), &mods, &mut store);
+    assert_eq!(ctx.rng_state, 42);
+    let _ = fs::remove_dir_all(&dir);
+}

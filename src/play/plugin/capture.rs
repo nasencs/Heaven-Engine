@@ -84,9 +84,9 @@ pub(super) fn drive_parity_capture(
     if state.critical_failure {
         eprintln!("[PARITY] ERROR {}", state.status_message);
         let _ = std::io::stderr().flush();
-        capture.exit_requested = true;
-        exit.write(AppExit::from_code(2));
-        return;
+        // Not `AppExit`: the load failed in the first frames, while the renderer still compiles
+        // pipelines on worker threads, and tearing it down then segfaults in the NVIDIA driver.
+        std::process::exit(2);
     }
 
     if capture.in_flight {

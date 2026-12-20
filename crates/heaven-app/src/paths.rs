@@ -97,7 +97,7 @@ impl BuildProfile {
 pub struct UserPaths {
     /// Configuration files (`preferences.json`, `sound.json`).
     pub config_dir: PathBuf,
-    /// Persistent user data (`screenshots/`, user mods in release builds).
+    /// Persistent user data (`save.json`, `screenshots/`, user mods in release builds).
     pub data_dir: PathBuf,
     /// Regenerable machine-local caches (`texture-cache/`, `shader-cache/`).
     pub cache_dir: PathBuf,
@@ -119,6 +119,16 @@ impl UserPaths {
     /// Mod GLSL shaders converted to WGSL.
     pub fn shader_cache_dir(&self) -> PathBuf {
         self.cache_dir.join("shader-cache")
+    }
+
+    /// The player's scores (`save.json`).
+    pub fn save_file(&self) -> PathBuf {
+        self.data_dir.join("save.json")
+    }
+
+    /// Recorded plays (`replays/<song>/<time>-<difficulty>.hrp`).
+    pub fn replays_dir(&self) -> PathBuf {
+        self.data_dir.join("replays")
     }
 
     pub fn screenshots_dir(&self) -> PathBuf {

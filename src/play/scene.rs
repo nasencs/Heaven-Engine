@@ -18,7 +18,7 @@ use super::hud::subtitles::{
     SubtitleConfig, SubtitleConfigPatch, SubtitleCue, parse_subtitles_auto,
 };
 use super::notes::{NoteKindManager, Strumline};
-use super::playlist::PlayStatePlaylist;
+use super::playlist::{PlayResult, PlayStatePlaylist};
 use super::types::{
     CameraState, GameOverConfig, LinearTween, PauseMode, PlayPhase, PlayStateParams,
     PreciseInputEvent, SongChart, SongEventData,
@@ -84,6 +84,13 @@ pub struct PlayState {
     pub lazer_score: LazerScoreState,
     pub start_timestamp_ms: f64,
     pub playback_rate: f64,
+    /// The player chose a playback rate other than 1x (`--rate`, the editor bridge): the score
+    /// is not saved. A rate a script sets is part of the song and does not count.
+    pub player_rate_changed: bool,
+    /// Counts song loads and restarts; a replay records and plays one attempt at a time.
+    pub attempt: u64,
+    /// Text shown where "Bot Play Enabled" goes while a replay plays (`REPLAY`, `REPLAY x1.5`).
+    pub replay_label: Option<String>,
     pub instrumental_volume: f64,
     pub player_vocals_volume: f64,
     pub opponent_vocals_volume: f64,
@@ -371,6 +378,9 @@ impl PlayState {
             lazer_score: LazerScoreState::default(),
             start_timestamp_ms: params.start_timestamp_ms,
             playback_rate: params.playback_rate,
+            player_rate_changed: (params.playback_rate - 1.0).abs() > 1e-6,
+            attempt: 0,
+            replay_label: None,
             instrumental_volume: 1.0,
             player_vocals_volume: 1.0,
             opponent_vocals_volume: 1.0,
@@ -532,6 +542,7 @@ impl PlayState {
     }
 
     pub fn enter_loading_phase(&mut self) {
+        self.attempt = self.attempt.wrapping_add(1);
         self.phase = PlayPhase::Loading;
         self.skip_countdown = false;
         self.shader_warmup = false;
@@ -749,6 +760,7 @@ impl PlayState {
 
     pub fn reset_song(&mut self) {
         self.needs_reset = false;
+        self.attempt = self.attempt.wrapping_add(1);
         // From the Game Over screen the notes are long gone; from a restart they fly off.
         let from_death = self.is_player_dying;
         if self.cutscenes.is_busy() {
@@ -1190,11 +1202,30 @@ impl PlayState {
         }
     }
 
+    /// Botplay, practice mode, a playback rate the player chose, or a replay playing: the
+    /// score is not saved.
+    pub fn is_assisted_play(&self) -> bool {
+        self.is_bot_play_mode
+            || self.is_practice_mode
+            || self.player_rate_changed
+            || self.replay_label.is_some()
+    }
+
     pub fn end_song(&mut self, playlist: &mut PlayStatePlaylist) {
         self.song_end_canceled = false;
         self.phase = PlayPhase::Ended;
         self.last_song_end_popped = None;
+        let assisted = self.is_assisted_play();
+        let song_result = (!assisted).then(|| PlayResult {
+            id: self.chart.song_id.clone(),
+            score_key: crate::core::save::score_key(&self.chart.difficulty, &self.chart.variation),
+            score: self.song_score.round() as i64,
+            tallies: self.tallies.clone(),
+            lazer_accuracy: self.lazer_accuracy(),
+        });
+        playlist.pending_song_result = song_result;
         if playlist.is_story_mode {
+            playlist.campaign_assisted |= assisted;
             let delta = self.song_score.round() as i32;
             playlist.campaign_score += delta;
             playlist.campaign_tallies = crate::ui::results::data::combine_tallies(
@@ -1210,6 +1241,18 @@ impl PlayState {
                 self.last_song_end_popped = Some((removed, delta));
             } else {
                 self.last_song_end_popped = Some((String::new(), delta));
+            }
+            if playlist.playlist_song_ids.is_empty()
+                && !playlist.campaign_assisted
+                && let Some(level_id) = playlist.campaign_id.clone()
+            {
+                playlist.pending_level_result = Some(PlayResult {
+                    id: level_id,
+                    score_key: crate::core::save::score_key(&playlist.campaign_difficulty, ""),
+                    score: i64::from(playlist.campaign_score),
+                    tallies: playlist.campaign_tallies.clone(),
+                    lazer_accuracy: playlist.campaign_lazer_accuracy,
+                });
             }
         }
         self.status_message = if self.lazer_scoring {

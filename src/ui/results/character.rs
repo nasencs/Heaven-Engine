@@ -283,6 +283,7 @@ impl CharacterAnim {
                 }
                 None => {
                     warn!("[Results] atlas '{path}' not found");
+                    crate::core::missing_assets::report_unresolved(path, "atlas not found");
                     Body::Failed
                 }
             },
@@ -538,6 +539,7 @@ fn spawn_sparrow(
 ) -> Body {
     let Some(sheet) = SparrowSheet::load(mods, asset_server, layouts, path) else {
         warn!("[Results] sparrow sheet '{path}' not found");
+        crate::core::missing_assets::report_unresolved(path, "sprite sheet not found");
         return Body::Failed;
     };
     // The original game adds every frame of the sheet as one non-looping animation.

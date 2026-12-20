@@ -18,6 +18,9 @@ use super::diagnostics::{ScriptDiagKind, ScriptDiagnostic};
 use super::events::{HookKind, ScriptEvent};
 use super::value::{ScriptLanguage, ScriptValue};
 
+/// Seed of the script random number generator.
+pub const DEFAULT_RNG_SEED: u64 = 0x517C_C1B7_2722_0A95;
+
 #[derive(Resource)]
 pub struct ScriptHost {
     backends: HashMap<ScriptLanguage, Box<dyn ScriptBackend>>,
@@ -28,6 +31,8 @@ pub struct ScriptHost {
     timers: Vec<ScriptTimer>,
     next_timer_id: u64,
     rng_state: u64,
+    /// BLAKE3 of each loaded script's code, by mod id and script id (replay checks).
+    loaded_scripts: Vec<(String, String, blake3::Hash)>,
     cached_registry: Option<(u64, usize, Arc<ModRegistry>)>,
     preferences: UserPreferences,
     pub compile_errors: Vec<String>,
@@ -53,7 +58,8 @@ impl ScriptHost {
             tweens: Vec::new(),
             timers: Vec::new(),
             next_timer_id: 1,
-            rng_state: 0x517C_C1B7_2722_0A95,
+            rng_state: DEFAULT_RNG_SEED,
+            loaded_scripts: Vec::new(),
             cached_registry: None,
             preferences: UserPreferences::in_memory(),
             compile_errors: Vec::new(),
@@ -177,6 +183,11 @@ impl ScriptHost {
         }
 
         let mod_id = source.mod_id.clone();
+        let fingerprint = (
+            source.mod_id.clone(),
+            source.id.clone(),
+            blake3::hash(source.code.as_bytes()),
+        );
         let backend = self
             .backends
             .get(&backend_lang)
@@ -186,8 +197,35 @@ impl ScriptHost {
             .entry(mod_id)
             .or_insert(backend_lang);
         self.instances.push(instance);
+        self.loaded_scripts.push(fingerprint);
         self.sort_instances();
         Ok(())
+    }
+
+    /// Restarts the script random number generator (`random*` APIs) from `seed`; replays do it
+    /// at the start of every attempt so the same rolls come out again.
+    pub fn reseed_rng(&mut self, seed: u64) {
+        self.rng_state = if seed == 0 { DEFAULT_RNG_SEED } else { seed };
+    }
+
+    /// Hex BLAKE3 of every loaded script (mod id, script id and code, in a stable order) and
+    /// the ids of the mods those scripts belong to.
+    pub fn script_fingerprint(&self) -> (String, Vec<String>) {
+        let mut entries: Vec<_> = self.loaded_scripts.iter().collect();
+        entries.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+        let mut hasher = blake3::Hasher::new();
+        let mut mods: Vec<String> = Vec::new();
+        for (mod_id, id, hash) in entries {
+            hasher.update(mod_id.as_bytes());
+            hasher.update(&[0]);
+            hasher.update(id.as_bytes());
+            hasher.update(&[0]);
+            hasher.update(hash.as_bytes());
+            if !mods.contains(mod_id) {
+                mods.push(mod_id.clone());
+            }
+        }
+        (hasher.finalize().to_hex().to_string(), mods)
     }
 
     pub fn load_discovered(&mut self, scripts: &[DiscoveredScript]) {
@@ -255,6 +293,7 @@ impl ScriptHost {
 
     pub fn clear_scripts(&mut self) {
         self.instances.clear();
+        self.loaded_scripts.clear();
         self.active_mod_languages.clear();
         self.tweens.clear();
         self.timers.clear();
