@@ -5,8 +5,12 @@ use std::fs;
 
 use crate::mods::ModRegistry;
 use crate::mods::ModStore;
-use crate::play::song::difficulty::{DIFFICULTIES, canonical_difficulty, compare_difficulties};
-use crate::play::song::{load_song_chart_in, song_difficulties_for_switch};
+use crate::play::song::difficulty::{
+    DIFFICULTIES, canonical_difficulty, compare_difficulties, implied_variation, resolve_variation,
+};
+use crate::play::song::{
+    append_song_sidecar_scripts, load_song_chart_in, song_difficulties_for_switch,
+};
 use crate::scripting::api::{ScriptCommand, ScriptStateSnapshot};
 use crate::scripting::events::{HookKind, ScriptEvent};
 use crate::scripting::{ScriptHost, ScriptSource};
@@ -187,4 +191,50 @@ fn run_create(ext: &str, code: &str) -> (Vec<String>, Vec<ScriptCommand>) {
     let ctx = host.finalize_context(ctx, &mut store);
     let _ = fs::remove_dir_all(&dir);
     (errors, ctx.commands)
+}
+
+#[test]
+fn difficulty_implies_its_variation_when_none_is_given() {
+    assert_eq!(implied_variation("pico-hard").as_deref(), Some("pico"));
+    assert_eq!(implied_variation("BF-Normal").as_deref(), Some("bf"));
+    assert_eq!(implied_variation("erect").as_deref(), Some("erect"));
+    assert_eq!(implied_variation("nightmare").as_deref(), Some("erect"));
+    assert_eq!(implied_variation("hard"), None);
+    assert_eq!(implied_variation("normal"), None);
+
+    assert_eq!(resolve_variation("erect", "default"), "erect");
+    assert_eq!(resolve_variation("nightmare", ""), "erect");
+    assert_eq!(resolve_variation("pico-hard", "default"), "pico");
+    assert_eq!(resolve_variation("bf-easy", "default"), "bf");
+    assert_eq!(resolve_variation("hard", "default"), "default");
+    // An explicit variation always wins over the one implied by the difficulty.
+    assert_eq!(resolve_variation("hard", "pico"), "pico");
+    assert_eq!(resolve_variation("pico-hard", "bf"), "bf");
+}
+
+#[test]
+fn erect_and_pico_difficulties_load_their_variation_and_scripts() {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mods = ModRegistry::discover(root.join("assets"), root.join("__no_mods__"));
+    let supported = vec!["rhai".to_string()];
+    for (song, diff, variation, expected_script) in [
+        ("eggnog", "erect", "erect", "eggnog-erect.rhai"),
+        ("eggnog", "nightmare", "erect", "eggnog-erect.rhai"),
+        ("senpai", "pico-hard", "pico", "senpai-pico.rhai"),
+        ("roses", "pico-normal", "pico", "roses-pico.rhai"),
+        ("stress", "pico-easy", "pico", "stress-pico.rhai"),
+    ] {
+        let chart = load_song_chart_in(&mods, song, diff, "default")
+            .unwrap_or_else(|err| panic!("{song} {diff}: {err}"));
+        assert_eq!(chart.variation, variation, "{song} {diff}");
+        let mut discovered = Vec::new();
+        append_song_sidecar_scripts(&mods, &chart, &supported, &mut discovered);
+        assert!(
+            discovered
+                .iter()
+                .any(|s| s.rel_path.ends_with(expected_script)),
+            "{song} {diff}: expected {expected_script} in {:?}",
+            discovered.iter().map(|s| &s.rel_path).collect::<Vec<_>>()
+        );
+    }
 }

@@ -55,8 +55,9 @@ Solo define las funciones que necesites; el engine únicamente ejecuta los hooks
 ## 2. Canción, Conductor y Flujo
 
 - **Metadatos y reloj:** `song()`, `song_len()` (ms), `diff()`, `stage()`, `bpm()`, `time()` (ms), `step()`, `beat()`, `beat_f()` (beat decimal).
-- **Control de reproducción:** `end_song()`, `restart_song()`, `pause_song()`, `resume_song()`, `seek(ms)`, `countdown(act)`, `load_song(id)`.
+- **Control de reproducción:** `end_song()`, `restart_song()`, `pause_song()`, `resume_song()`, `seek(ms)`, `countdown(act)`, `load_song(id)`. `countdown("skip")` desde `on_create` empieza la canción justo al terminar de cargar, con los receptores ya visibles (el `skipCountdown` de Psych).
 - **Playlist de Story Mode:** `story_mode()`, `set_story_mode(b)`, `playlist()`, `set_playlist(arr)`, `campaign_score()`.
+- **Cutscenes:** `cutscenes_enabled()` devuelve `false` cuando el juego se lanza con `--skip-cutscenes`; compruébalo antes de cancelar `on_countdown_start` / `on_song_end` para reproducir una cutscene. `play_video` y `start_dialogue` ya terminan al instante con esa flag.
 
 ---
 
@@ -145,6 +146,7 @@ fn on_beat(e) {
 
 - **Cámara del escenario:** `cam_zoom()`, `set_zoom(z)`, `zoom(z, s, ease)`, `pan_cam(x, y, s, ease)`, `cam_follow()`, `set_cam_follow(x, y)`, `cam_target_offset()`, `set_cam_target_offset(x, y)`, `reset_cam()`.
 - **Cámara HUD y flashes:** `hud_zoom()`, `hud_angle()`, `set_hud_angle(deg)`, `fade(hex, s, fade_in, hud)`, `flash(hex, s)`.
+- **Posición y zoom de reposo del HUD:** `set_hud_pos(x, y)` / `hud_pos()` mueven todo el HUD en píxeles de pantalla (x a la derecha, y hacia abajo, como `camHUD.x/y` de Flixel); `set_default_hud_zoom(z)` / `default_hud_zoom()` fijan el zoom al que vuelve el HUD tras los bops (el `defaultHUDCameraZoom` de V-Slice). Se animan con `tween("cam", "hud_x" | "hud_y" | "default_hud_zoom", destino, s, ease)`.
 - **Cámaras secundarias / Picture-in-Picture:** `create_cam(id, x, y, w, h[, zoom, layer, order])`, `set_cam_viewport(id, x, y, w, h)`, `set_cam_pos_id(id, x, y)`, `set_cam_zoom_id(id, zoom)`, `set_cam_angle_id(id, deg)`, `destroy_cam(id)` (coordenadas lógicas `1280x720`).
 - **Elementos del HUD e íconos:** `hud_element_visible(nombre[, b])` (`healthBar`, `healthBarBG`, `scoreText`, `iconP1`, `iconP2`, `comboPopUps`), `bar_colors(hex_opp, hex_ply)`, `set_icon(side, id)`, `icon_scale(side, s)`, `icon_bop(side, on)`.
 - **Popups, grados y bop del HUD:** `popup(judge, combo)`, `popups_vis(b)`, `popups_off(x, y)`, `popup_style("classic" | "pulse" | map)`, `set_rank_name(rank[, label])`, `set_grades(reglas[, none])`, `set_clear_types(reglas[, none])`, `grade()`, `clear_type()`, `set_hud_bop(amount)`, `reset_hud_bop()`, `botplay_text_pos(x, y[, align])`.
@@ -153,8 +155,8 @@ fn on_beat(e) {
 
 ## 7. Notas, Strumlines, Modcharts y Scroll Velocity (SV)
 
-- **Notas activas:** `notes()`, `add_note(ms, dir, len_ms, kind)`, `kill_note(id)`, `set_note(id, map)`.
-- **Strumlines y modcharts:** `lane_pos(lane, x, y)`, `strum_anim(lane, state)`, `splash(lane)`, `strum_style(side, scale, spacing)`, `set_strum_alpha(side, alpha)`, `vwoosh(side, in)`, `strum_bop(side, amount[, every_beats, duration_beats, ease])`, `holds_behind(side, behind)`.
+- **Notas activas:** `notes()`, `add_note(ms, dir, len_ms, kind)`, `kill_note(id)`, `set_note(id, map)` (campos `time`, `dir`, `len`, `kind`, `scoreable`, `alpha`; `notes()` devuelve el `alpha` de cada nota).
+- **Strumlines y modcharts:** `lane_pos(lane, x, y)`, `lane_home(lane)` (`[x, y]` centro del receptor antes de los offsets de `lane_pos`), `strum_anim(lane, state)`, `splash(lane)`, `strum_style(side, scale, spacing)`, `set_strum_alpha(side, alpha)`, `vwoosh(side, in)`, `strum_bop(side, amount[, every_beats, duration_beats, ease])`, `holds_behind(side, behind)`.
 - **Noteskins:** `noteskin(side)`, `set_noteskin(side, id)`, `popup_skin()`, `set_popup_skin(id)`, `preload_noteskin(id | [ids])`.
 - **Velocidad de scroll variable (SV):** `scroll_vel([side])`, `set_scroll_vel(v[, side])`, `add_scroll_vel(ms, v[, opts])`, `tween_scroll_vel(v, s[, ease, side])`, `set_scroll_velocities(list[, side])`, `scroll_teleport(d[, ms, side])`, `scroll_pos([ms, side])`, `clear_scroll_vel([side])`.
 
@@ -168,6 +170,49 @@ fn on_update(e) {
         let dy = sin_beat(1.0, 14.0) * (if lane % 2 == 0 { 1.0 } else { -1.0 });
         lane_pos(lane, 0.0, dy);
     }
+}
+```
+
+### Modcharts (modificadores nativos)
+
+Modificadores al estilo StepMania / NotITG que el motor evalúa cada frame a partir de una **línea de tiempo por beats**: programa todo el modchart en `on_create` y los saltos, `--start-ms` y los reintentos se verán exactamente igual.
+
+- `set_mod(nombre, valor[, target])` / `ease_mod(nombre, valor, beats, ease[, target])` — desde el beat actual.
+- `set_mod_at(beat, nombre, valor[, target])` / `ease_mod_at(beat, nombre, valor, beats, ease[, target])` — en un beat de la canción (se admiten beats fraccionarios).
+- `get_mod(nombre[, target])` — valor de este frame. `clear_mods([target])` borra todos los cambios programados.
+- `target`: `"both"` (por defecto), `"player"`, `"opponent"` o un carril `0-7` (0-3 jugador, 4-7 oponente, como `lane_pos`). Un carril es una capa sobre el valor del lado, como los mods por columna de StepMania: se suma (`x` en el carril 0 más `x` en `"both"`), o se multiplica en los modificadores cuyo neutro es 1 (`scale`, `alpha`, …). `ease` es cualquier nombre de ease de `tween` o `"instant"`. Un ease parte del valor que tenga el modificador cuando empieza.
+- Los cambios hechos con `set_mod` / `ease_mod` mientras suena la canción se descartan al reintentar (el script los vuelve a hacer); lo programado con `_at` se conserva.
+
+| Modificadores | Neutro | Qué hacen |
+| :--- | :--- | :--- |
+| `x`, `y`, `z` | 0 | Desplazamiento en píxeles (`z` apunta al espectador: más cerca = más grande). |
+| `angle` | 0 | Rotación del sprite en grados. |
+| `rotate_x`, `rotate_y`, `rotate_z` | 0 | Giran todo el strumline en 3D alrededor de su centro (grados). |
+| `fov` | 45 | Campo de visión de la perspectiva (grados). |
+| `reverse`, `centered` | 0 | Invierte el sentido del scroll (0.5 = las notas llegan planas) / lleva los receptores al centro vertical. |
+| `flip`, `invert` | 0 | Refleja los carriles / intercambia carriles vecinos. |
+| `scale`, `scale_x`, `scale_y`, `alpha` | 1 | Multiplicadores de tamaño y opacidad. |
+| `stealth`, `dark` | 0 | Ocultan las notas / los receptores. Como en StepMania, las notas que se desvanecen (`stealth`, `hidden`, `sudden`) brillan en blanco al irse: blancas del todo a la mitad y transparentes solo en la segunda mitad. |
+| `hidden`, `sudden` (+ `hidden_offset`, `sudden_offset`) | 0 | Desvanecen las notas cerca / lejos de los receptores. |
+| `confusion`, `dizzy`, `orient` | 0 | Giro (vueltas por beat), giro según la distancia, orientar las notas según su trayectoria. |
+| `drunk`, `tipsy` (+ `drunk_speed`, `tipsy_speed` = 1) | 0 | Vaivén lateral a lo largo de la trayectoria / sube y baja. |
+| `tornado`, `bumpy`, `wave`, `beat`, `zigzag`, `square`, `vibrate` | 0 | Formas de trayectoria: cruzar carriles, entrar/salir de la pantalla, ondas de velocidad, sacudidas por beat, zigzag, onda cuadrada, temblor. |
+| `path_angle` | 0 | Dirección desde la que llegan las notas (grados). |
+| `speed`, `boost`, `brake` | 1, 0, 0 | Multiplicador de velocidad, acelerar / frenar al acercarse. |
+
+Notas, receptores, splashes, hold covers y holds (dibujados como una tira que se curva) siguen la trayectoria. Los sprites siguen siendo tarjetas planas de cara a la pantalla: las rotaciones 3D (alrededor del centro actual del strumline, offsets de `lane_pos` incluidos) los mueven y la perspectiva cambia su tamaño; nunca se aplastan, reflejan ni deforman. El timing de los golpes no cambia nunca. Una canción sin eventos de modificadores se dibuja exactamente igual que antes.
+
+**Ejemplo (Rhai):**
+```rhai
+fn on_create() {
+    ease_mod_at(16, "drunk", 1.0, 4, "quadOut");
+    ease_mod_at(32, "reverse", 1.0, 2, "quartInOut", "player");
+    ease_mod_at(48, "rotate_x", 40, 4, "sineInOut");
+    for b in 64..96 {
+        set_mod_at(b, "tipsy", if b % 2 == 0 { 1.5 } else { -1.5 });
+        ease_mod_at(b, "tipsy", 0.0, 1, "quartOut");
+    }
+    ease_mod_at(96, "stealth", 0.8, 2, "linear", "opponent");
 }
 ```
 

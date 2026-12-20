@@ -34,6 +34,7 @@ mod looping_audio;
 mod manifest;
 mod mem_report;
 mod menu_shared;
+mod modchart;
 mod notes_effects;
 mod pipeline_report;
 mod play_plugin;

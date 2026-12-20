@@ -13,6 +13,8 @@ pub struct LaunchFlags {
     pub bot_play_mode: bool,
     pub practice_mode: bool,
     pub minimal_mode: bool,
+    /// `--skip-cutscenes`: videos, dialogues and script cutscenes do not play (for tests).
+    pub skip_cutscenes: bool,
     pub downscroll: Option<bool>,
     pub playback_rate: f64,
     pub start_timestamp_ms: f64,
@@ -42,6 +44,7 @@ impl Default for LaunchFlags {
             bot_play_mode: false,
             practice_mode: false,
             minimal_mode: false,
+            skip_cutscenes: false,
             downscroll: None,
             playback_rate: 1.0,
             start_timestamp_ms: 0.0,
@@ -119,6 +122,9 @@ impl LaunchFlags {
                 }
                 "--minimal" => {
                     out.minimal_mode = parse_bool_flag(inline_val, true);
+                }
+                "--skip-cutscenes" | "--no-cutscenes" => {
+                    out.skip_cutscenes = parse_bool_flag(inline_val, true);
                 }
                 "--downscroll" => {
                     out.downscroll = Some(parse_bool_flag(inline_val, true));
@@ -228,6 +234,7 @@ impl LaunchFlags {
              \x20 --botplay / --bot-play      Enable botplay mode (default: false)\n\
              \x20 --practice                  Enable practice mode (default: false)\n\
              \x20 --minimal                   Enable minimal HUD-only mode (default: false)\n\
+             \x20 --skip-cutscenes            Skip videos, dialogues and script cutscenes (default: false)\n\
              \x20 --upscroll                  Force upscroll note direction (default)\n\
              \x20 --downscroll                Force downscroll note direction\n\
              \x20 --rate:<f64>                Playback rate multiplier (default: 1.0)\n\

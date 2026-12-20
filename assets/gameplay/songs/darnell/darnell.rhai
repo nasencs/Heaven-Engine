@@ -23,7 +23,7 @@ fn on_retry() {
 
 fn on_countdown_start(ev) {
     if !story_mode() { return; }
-    if !this.has_played_video {
+    if !this.has_played_video && cutscenes_enabled() {
         this.has_played_video = true;
         ev.cancel();
         set_zoom(1.3);
@@ -31,7 +31,7 @@ fn on_countdown_start(ev) {
         play_video("gameplay/songs/darnell/story/cutscene.mp4", "starting");
         return;
     }
-    if !this.has_played_in_game {
+    if !this.has_played_in_game && cutscenes_enabled() {
         this.has_played_in_game = true;
         ev.cancel();
         darnell_intro_cutscene();
@@ -69,7 +69,7 @@ fn darnell_intro_cutscene() {
         pile_pos[0] - 10.0,
         pile_pos[1] - 550.0,
         pile_z + 1.0,
-        [#{ name: "shot", prefix: "can shot", fps: 24.0, looped: false }]
+        [#{ name: "shot", prefix: "Can Shot", fps: 24.0, looped: false }]
     );
     prop_visible("darnell_new_can", false);
 
@@ -178,7 +178,6 @@ fn darnell_step_finish() {
     let darnell_pos = char_focus("dad");
     zoom(0.77, 2.0, "sineInOut");
     pan_cam(darnell_pos[0] + 180.0, darnell_pos[1], 2.0, "sineInOut");
-    stop_snd("darnell_cutscene_mus");
     cleanup_darnell_cutscene();
     set_can_pause(true);
     set_cutscene(false);

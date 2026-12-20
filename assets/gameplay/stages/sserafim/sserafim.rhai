@@ -1184,7 +1184,7 @@ fn on_destroy() {
 fn on_countdown_start(ev) {
     if !this.has_played_cutscene {
         this.has_played_cutscene = true;
-        if start_ms() > 0.0 || time() > 0.0 {
+        if start_ms() > 0.0 || time() > 0.0 || !cutscenes_enabled() {
             if this.s != () {
                 this.s.cutscene_skipped = true;
                 this.s = run_cutscene_from_restart(this.s);

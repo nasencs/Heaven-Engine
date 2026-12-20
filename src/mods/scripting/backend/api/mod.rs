@@ -8,6 +8,7 @@ pub mod cutscenes;
 pub mod docs;
 pub mod gameplay;
 pub mod menus;
+pub mod modchart;
 pub mod notes;
 pub mod preferences;
 pub mod scoring;

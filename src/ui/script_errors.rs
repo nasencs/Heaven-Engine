@@ -68,8 +68,8 @@ pub(crate) fn spawn_script_error_overlay(
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(16.0),
-                top: Val::Px(16.0),
+                left: Val::Px(SCRIPT_ERROR_CORNER_PX),
+                top: Val::Px(SCRIPT_ERROR_CORNER_PX),
                 width: Val::Px(640.0),
                 max_width: Val::Percent(92.0),
                 max_height: Val::Percent(70.0),
@@ -107,8 +107,24 @@ pub(crate) fn spawn_script_error_overlay(
         });
 }
 
+/// Top of the error panel in logical pixels: below the performance overlay when it is shown
+/// (`overlay_bottom_px` > 0), else in the corner.
+pub(crate) fn script_error_panel_top(overlay_bottom_px: f32) -> f32 {
+    if overlay_bottom_px > 0.0 {
+        overlay_bottom_px + SCRIPT_ERROR_OVERLAY_GAP_PX
+    } else {
+        SCRIPT_ERROR_CORNER_PX
+    }
+}
+
+/// Distance from the window corner when nothing is above the panel, in logical pixels.
+const SCRIPT_ERROR_CORNER_PX: f32 = 16.0;
+/// Gap between the performance overlay and the panel, in logical pixels.
+const SCRIPT_ERROR_OVERLAY_GAP_PX: f32 = 8.0;
+
 pub(crate) fn update_script_error_overlay(
     keys: Res<ButtonInput<KeyCode>>,
+    overlay_bottom: Option<Res<heaven_app::DebugDisplayBottom>>,
     host: Res<ScriptHost>,
     mut overlay: ResMut<ScriptErrorOverlay>,
     mut panels: Query<&mut Node, With<ScriptErrorPanel>>,
@@ -136,8 +152,15 @@ pub(crate) fn update_script_error_overlay(
     step_script_error_view(&mut overlay.view, host.log_epoch, latest, action);
 
     let open = overlay.view.panel_open();
+    let top = Val::Px(script_error_panel_top(
+        overlay_bottom.map_or(0.0, |bottom| bottom.0),
+    ));
     for mut node in &mut panels {
-        node.display = if open { Display::Flex } else { Display::None };
+        let display = if open { Display::Flex } else { Display::None };
+        if node.display != display || node.top != top {
+            node.display = display;
+            node.top = top;
+        }
     }
     if !open {
         return;

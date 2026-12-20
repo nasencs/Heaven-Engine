@@ -25,6 +25,7 @@ use crate::play::stage::{
 use crate::scripting::{ScriptCommand, ScriptPropAnimKind, TweenProp};
 
 use super::{PropsQuery, TextsQuery};
+use crate::play::stage::sync::DynamicScriptText;
 
 #[derive(Component, Clone)]
 pub(crate) struct ScriptSparrowData {
@@ -74,7 +75,30 @@ fn patch_pending_prop(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn handle_prop_cmd(
+/// `set_prop` / `prop_pos` on a script text: position, layer and alpha (shadow included).
+fn apply_text_number(
+    txt: &mut DynamicScriptText,
+    color: &mut TextColor,
+    shadow: Option<&mut bevy::sprite::Text2dShadow>,
+    prop: TweenProp,
+    value: f32,
+) {
+    match prop {
+        TweenProp::X => txt.base_position[0] = value,
+        TweenProp::Y => txt.base_position[1] = value,
+        TweenProp::Z => txt.z_layer = value,
+        TweenProp::Alpha => {
+            let a = value.clamp(0.0, 1.0);
+            color.0 = color.0.with_alpha(a);
+            if let Some(shadow) = shadow {
+                shadow.color = shadow.color.with_alpha(a);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn handle_prop_cmd(
     cmd: &ScriptCommand,
     commands: &mut Commands,
     asset_server: &AssetServer,
@@ -87,6 +111,7 @@ pub(super) fn handle_prop_cmd(
     texts: &mut TextsQuery,
     prop_index: &mut Option<HashMap<String, Vec<Entity>>>,
     pending_spawned: &mut HashMap<String, Entity>,
+    pending_texts: &HashMap<String, Entity>,
 ) {
     match cmd {
         ScriptCommand::SpawnProp {
@@ -240,22 +265,43 @@ pub(super) fn handle_prop_cmd(
                     apply_prop_number(vis, sprite, p, v);
                 });
                 if !pending_spawned.contains_key(id) {
+                    let mut matched_text = false;
                     for (_, mut txt, _, _, mut color, _, shadow_opt) in texts.iter_mut() {
                         if txt.id == *id {
-                            match prop {
-                                TweenProp::X => txt.base_position[0] = *value,
-                                TweenProp::Y => txt.base_position[1] = *value,
-                                TweenProp::Z => txt.z_layer = *value,
-                                TweenProp::Alpha => {
-                                    let a = value.clamp(0.0, 1.0);
-                                    color.0 = color.0.with_alpha(a);
-                                    if let Some(mut shadow) = shadow_opt {
-                                        shadow.color = shadow.color.with_alpha(a);
-                                    }
-                                }
-                                _ => {}
-                            }
+                            apply_text_number(
+                                &mut txt,
+                                &mut color,
+                                shadow_opt.map(Mut::into_inner),
+                                *prop,
+                                *value,
+                            );
+                            matched_text = true;
                         }
+                    }
+                    // A text spawned earlier in this batch (`spawn_hud_text` then
+                    // `set_prop(id, "alpha", 0)`) is not in the query yet.
+                    if !matched_text && let Some(&ent) = pending_texts.get(id) {
+                        let (p, v) = (*prop, *value);
+                        commands.queue(move |world: &mut World| {
+                            let Ok(mut e) = world.get_entity_mut(ent) else {
+                                return;
+                            };
+                            let Ok((mut txt, mut color, shadow)) = e.get_components_mut::<(
+                                &mut DynamicScriptText,
+                                &mut TextColor,
+                                Option<&mut bevy::sprite::Text2dShadow>,
+                            )>(
+                            ) else {
+                                return;
+                            };
+                            apply_text_number(
+                                &mut txt,
+                                &mut color,
+                                shadow.map(Mut::into_inner),
+                                p,
+                                v,
+                            );
+                        });
                     }
                 }
             }

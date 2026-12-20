@@ -11,22 +11,57 @@ fn cleanup_eggnog_cutscene() {
     subtitle_clear();
 }
 
+// Both atlases are built when the song loads, hidden, so the swap at the end does not wait on
+// them: spawning them on `on_song_end` left Santa and the parents invisible for a frame.
+// The timelines have no labels: the clip is the whole 361-frame scene, played once (the
+// default clip loops, which brought Santa back to life during the fade-out).
+fn spawn_eggnog_cutscene_sprites() {
+    let santa_z = if prop_exists("santa") { get_prop_z("santa") } else { 10.0 };
+    let scene = [#{ name: "scene", start: 0, end: 360, fps: 24.0, looped: false }];
+    spawn_atlas(
+        "eggnog_santa_dead",
+        "gameplay/stages/mallXmasErect/cutscene/santa-speaks",
+        -1300.0,
+        100.0,
+        santa_z - 0.05,
+        scene
+    );
+    spawn_atlas(
+        "eggnog_parents_shoot",
+        "gameplay/stages/mallXmasErect/cutscene/parents-shoot",
+        -602.0,
+        -3.5,
+        santa_z - 0.1,
+        scene
+    );
+    for id in ["eggnog_santa_dead", "eggnog_parents_shoot"] {
+        prop_visible(id, false);
+        // `santaDead.shader = normalSanta.shader` (mallXmasErect.rhai's Santa colour).
+        set_adjust_color(id, 5.0, 20.0, 0.0, 0.0);
+    }
+}
+
 fn on_create() {
     this.has_played_cutscene = false;
     this.cutscene_skipped = false;
     this.can_skip = false;
     cleanup_eggnog_cutscene();
+    spawn_eggnog_cutscene_sprites();
 }
 
 fn on_retry() {
     this.cutscene_skipped = false;
     this.can_skip = false;
     char_visible("dad", true);
+    if prop_exists("santa") {
+        prop_visible("santa", true);
+    }
     cleanup_eggnog_cutscene();
+    spawn_eggnog_cutscene_sprites();
 }
 
 fn on_song_end(ev) {
-    if !this.has_played_cutscene {
+    if !this.has_played_cutscene && cutscenes_enabled() {
         this.has_played_cutscene = true;
         ev.cancel();
         // Plain function calls have no `this`: reset the skip state here.
@@ -46,30 +81,17 @@ fn start_eggnog_cutscene() {
     text_font("eggnog_skip_txt", "VCR OSD Mono.ttf");
     set_prop("eggnog_skip_txt", "alpha", 0.0);
 
-    let santa_z = if prop_exists("santa") {
+    if !prop_exists("eggnog_santa_dead") {
+        spawn_eggnog_cutscene_sprites();
+    }
+    for id in ["eggnog_santa_dead", "eggnog_parents_shoot"] {
+        prop_visible(id, true);
+        play_anim(id, "scene", true);
+    }
+    if prop_exists("santa") {
         prop_visible("santa", false);
-        get_prop_z("santa")
-    } else {
-        10.0
-    };
-
-    spawn_atlas(
-        "eggnog_santa_dead",
-        "gameplay/stages/mallXmasErect/cutscene/santa-speaks",
-        -1300.0,
-        100.0,
-        santa_z - 0.05,
-        []
-    );
+    }
     char_visible("dad", false);
-    spawn_atlas(
-        "eggnog_parents_shoot",
-        "gameplay/stages/mallXmasErect/cutscene/parents-shoot",
-        -602.0,
-        -3.5,
-        santa_z - 0.1,
-        []
-    );
 
     pan_cam(-100.0, 400.0, 2.8, "expoOut");
     zoom(0.73, 2.0, "quadInOut");

@@ -172,6 +172,7 @@ impl PlayState {
         if run_update {
             let mut update_ev = ScriptEvent::new(HookKind::Update)
                 .with_field("dt", dt_s)
+                .with_field("elapsed", dt_s)
                 .with_field("paused", paused);
             host.dispatch(&HookKind::Update, &mut update_ev, &mut ctx);
             if !paused {

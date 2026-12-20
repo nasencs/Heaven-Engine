@@ -23,6 +23,7 @@ pub struct ScriptNoteSnapshot {
     pub missed: bool,
     pub holding: bool,
     pub rem_ms: f64,
+    pub alpha: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -103,9 +104,13 @@ pub struct ScriptStateSnapshot {
     pub stage_zoom: f64,
     pub cam_angle_deg: f32,
     pub hud_zoom: f64,
+    pub default_hud_zoom: f64,
     pub hud_angle_deg: f32,
+    pub hud_pos: [f32; 2],
     pub start_timestamp_ms: f64,
     pub story_mode: bool,
+    /// False with `--skip-cutscenes`; read by `cutscenes_enabled()`.
+    pub cutscenes_enabled: bool,
     pub playlist_songs: Vec<String>,
     pub campaign_score: i32,
     pub hud_elements: HudElementVisibility,
@@ -133,9 +138,14 @@ pub struct ScriptStateSnapshot {
     pub char_frames: BTreeMap<String, usize>,
     pub char_anim_finished: BTreeMap<String, bool>,
     pub lane_offsets: BTreeMap<usize, [f32; 2]>,
+    /// Receptor centre of each lane in HUD pixels before script offsets (`lane_home`).
+    pub lane_homes: BTreeMap<usize, [f32; 2]>,
     pub lane_angles: BTreeMap<usize, f32>,
     pub lane_scales: BTreeMap<usize, [f32; 2]>,
     pub lane_alphas: BTreeMap<usize, f32>,
+    /// Modifier values this frame (`get_mod`); `None` means all neutral.
+    #[serde(skip)]
+    pub mod_values: Option<std::sync::Arc<crate::play::notes::modchart::ModValues>>,
     pub prop_positions: BTreeMap<String, [f32; 2]>,
     pub prop_scales: BTreeMap<String, [f32; 2]>,
     pub prop_angles: BTreeMap<String, f32>,
@@ -260,9 +270,12 @@ impl ScriptStateSnapshot {
             stage_zoom: 0.0,
             cam_angle_deg: 0.0,
             hud_zoom: 0.0,
+            default_hud_zoom: 1.0,
             hud_angle_deg: 0.0,
+            hud_pos: [0.0, 0.0],
             start_timestamp_ms: 0.0,
             story_mode: false,
+            cutscenes_enabled: true,
             playlist_songs: Vec::new(),
             campaign_score: 0,
             hud_elements: HudElementVisibility::default(),
@@ -288,9 +301,11 @@ impl ScriptStateSnapshot {
             char_frames: BTreeMap::new(),
             char_anim_finished: BTreeMap::new(),
             lane_offsets: BTreeMap::new(),
+            lane_homes: BTreeMap::new(),
             lane_angles: BTreeMap::new(),
             lane_scales: BTreeMap::new(),
             lane_alphas: BTreeMap::new(),
+            mod_values: None,
             prop_positions: BTreeMap::new(),
             prop_scales: BTreeMap::new(),
             prop_angles: BTreeMap::new(),
@@ -405,7 +420,9 @@ pub struct ScriptMutableState {
     pub cam_zoom: f64,
     pub cam_angle_deg: f32,
     pub hud_zoom: f64,
+    pub default_hud_zoom: f64,
     pub hud_angle_deg: f32,
+    pub hud_pos: [f32; 2],
     pub dirty_health: bool,
     pub dirty_score: bool,
     pub dirty_scroll_speed: bool,
@@ -424,6 +441,8 @@ pub struct ScriptMutableState {
     pub dirty_cam_angle: bool,
     pub dirty_hud_zoom: bool,
     pub dirty_hud_angle: bool,
+    pub dirty_hud_pos: bool,
+    pub dirty_default_hud_zoom: bool,
 }
 
 impl ScriptMutableState {
@@ -447,7 +466,9 @@ impl ScriptMutableState {
             cam_zoom: snap.cam_zoom,
             cam_angle_deg: snap.cam_angle_deg,
             hud_zoom: snap.hud_zoom,
+            default_hud_zoom: snap.default_hud_zoom,
             hud_angle_deg: snap.hud_angle_deg,
+            hud_pos: snap.hud_pos,
             ..Default::default()
         }
     }

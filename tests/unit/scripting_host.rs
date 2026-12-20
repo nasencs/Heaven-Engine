@@ -643,6 +643,145 @@ fn pico_and_erect_cutscenes_play_outside_story_mode() {
 }
 
 #[test]
+fn skip_cutscenes_keeps_song_scripts_from_starting_cutscenes() {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/gameplay");
+    let dir = std::env::temp_dir().join(format!("heaven-skip-cutscenes-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let mods = ModRegistry::discover(dir.clone(), dir.join("mods-missing"));
+    let mut store = ModStore::with_root(&dir);
+
+    for (file, hook) in [
+        ("songs/stress/stress.rhai", HookKind::CountdownStart),
+        ("songs/stress/stress-pico.rhai", HookKind::CountdownStart),
+        ("songs/stress/stress-pico.rhai", HookKind::SongEnd),
+        ("songs/eggnog/eggnog-erect.rhai", HookKind::SongEnd),
+        ("songs/senpai/senpai.rhai", HookKind::CountdownStart),
+        ("songs/senpai/senpai-pico.rhai", HookKind::CountdownStart),
+        ("songs/roses/roses.rhai", HookKind::CountdownStart),
+        ("songs/roses/roses-pico.rhai", HookKind::CountdownStart),
+        ("songs/thorns/thorns.rhai", HookKind::CountdownStart),
+        ("songs/ugh/ugh.rhai", HookKind::CountdownStart),
+        ("songs/guns/guns.rhai", HookKind::CountdownStart),
+        (
+            "songs/winter-horrorland/winter-horrorland.rhai",
+            HookKind::CountdownStart,
+        ),
+        ("songs/darnell/darnell.rhai", HookKind::CountdownStart),
+        ("songs/2hot/2hot.rhai", HookKind::SongEnd),
+        ("songs/blazin/blazin.rhai", HookKind::SongEnd),
+        (
+            "stages/phillyTrainErect/phillyTrainErect.rhai",
+            HookKind::CountdownStart,
+        ),
+    ] {
+        let code = fs::read_to_string(root.join(file)).unwrap();
+        for enabled in [true, false] {
+            let mut host = ScriptHost::with_registry(mods.clone());
+            host.load_source("rhai", ScriptSource::inline(file, "base", &code))
+                .unwrap();
+            // Story mode and a Pico player so every one of them would play its cutscene.
+            let snapshot = ScriptStateSnapshot {
+                story_mode: true,
+                bf_id: "pico-playable".to_string(),
+                cutscenes_enabled: enabled,
+                ..Default::default()
+            };
+            let mut ctx = host.make_context(snapshot, &mods, &mut store);
+            let mut create = ScriptEvent::new(HookKind::Create);
+            host.dispatch(&HookKind::Create, &mut create, &mut ctx);
+            let mut ev = ScriptEvent::new(hook.clone());
+            host.dispatch(&hook, &mut ev, &mut ctx);
+            assert!(
+                host.runtime_errors.is_empty(),
+                "{file}: {:?}",
+                host.runtime_errors
+            );
+            assert_eq!(ev.canceled, enabled, "{file} {hook:?} cutscenes={enabled}");
+            let _ = host.finalize_context(ctx, &mut store);
+        }
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn philly_train_erect_doppelganger_cutscene_cancels_countdown_only_for_pico_playable() {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let script_path = root.join("assets/gameplay/stages/phillyTrainErect/phillyTrainErect.rhai");
+    let code = fs::read_to_string(&script_path).unwrap();
+    let dir = std::env::temp_dir().join(format!("heaven-philly-cutscene-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let mods = ModRegistry::discover(dir.clone(), dir.join("mods-missing"));
+    let mut store = ModStore::with_root(&dir);
+
+    for (bf_id, expect_cancel) in [("pico-playable", true), ("bf", false)] {
+        let mut host = ScriptHost::with_registry(mods.clone());
+        host.load_source(
+            "rhai",
+            ScriptSource::inline("phillyTrainErect.rhai", "base", &code),
+        )
+        .unwrap();
+        let snap = ScriptStateSnapshot {
+            bf_id: bf_id.to_string(),
+            dad_id: "pico".to_string(),
+            gf_id: "nene".to_string(),
+            stage_id: "phillyTrainErect".to_string(),
+            ..Default::default()
+        };
+
+        let mut ctx = host.make_context(snap, &mods, &mut store);
+        let mut create_ev = ScriptEvent::new(HookKind::Create);
+        host.dispatch(&HookKind::Create, &mut create_ev, &mut ctx);
+        assert!(
+            host.runtime_errors.is_empty(),
+            "{bf_id}: {:?}",
+            host.runtime_errors
+        );
+
+        let mut cd_ev = ScriptEvent::new(HookKind::CountdownStart);
+        host.dispatch(&HookKind::CountdownStart, &mut cd_ev, &mut ctx);
+        assert_eq!(cd_ev.canceled, expect_cancel, "{bf_id}");
+        assert!(
+            host.runtime_errors.is_empty(),
+            "{bf_id}: {:?}",
+            host.runtime_errors
+        );
+        if expect_cancel {
+            // Let the whole cutscene (and its timers/callbacks) run without runtime errors.
+            for _ in 0..70 {
+                host.tick_timers_and_tweens(0.25, &mut ctx);
+                let mut update = ScriptEvent::new(HookKind::Update).with_field("elapsed", 0.25);
+                host.dispatch(&HookKind::Update, &mut update, &mut ctx);
+            }
+            assert!(
+                host.runtime_errors.is_empty(),
+                "{bf_id}: {:?}",
+                host.runtime_errors
+            );
+        }
+        let finalized = host.finalize_context(ctx, &mut store);
+        let spawned: Vec<_> = finalized
+            .commands
+            .iter()
+            .filter_map(|cmd| match cmd {
+                ScriptCommand::SpawnAnimatedProp { id, .. } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        if expect_cancel {
+            assert!(spawned.contains(&"philly_pico_player"), "{spawned:?}");
+            assert!(spawned.contains(&"philly_pico_opponent"), "{spawned:?}");
+            assert!(spawned.contains(&"philly_blood_pool"), "{spawned:?}");
+            assert!(spawned.contains(&"philly_cigarette"), "{spawned:?}");
+        } else {
+            assert!(spawned.is_empty(), "{spawned:?}");
+        }
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 #[ignore = "needs the local, unversioned mods/spaghetti-lua; run with `cargo test-all`"]
 fn spaghetti_lua_external_mod_executes_without_errors() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));

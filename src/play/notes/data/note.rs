@@ -25,6 +25,8 @@ pub struct NoteSprite {
     pub killed: bool,
     pub desaturated: bool,
     pub alpha: f32,
+    /// `set_note(id, #{alpha})`: script opacity of the note and its hold (0..1).
+    pub script_alpha: f32,
     pub y_offset: f32,
     pub hold_hit: bool,
     pub hold_dropped: bool,
@@ -48,6 +50,7 @@ impl NoteSprite {
             killed: false,
             desaturated: false,
             alpha: 1.0,
+            script_alpha: 1.0,
             y_offset: 0.0,
             hold_hit: false,
             hold_dropped: false,

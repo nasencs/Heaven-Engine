@@ -262,6 +262,32 @@ impl Strumline {
         self.lane_y(lane) + (distance_ms * self.scroll_rate()) as f32
     }
 
+    /// Scroll distance of a note from the receptors in pixels (positive before it is hit),
+    /// following the scroll velocity timeline.
+    pub fn scroll_distance_px(&self, note_time_ms: f64, song_pos_ms: f64) -> f32 {
+        let distance_ms = match &self.scroll_velocity {
+            Some(sv) => sv.distance_ms(song_pos_ms, note_time_ms),
+            None => note_time_ms - song_pos_ms,
+        };
+        (distance_ms * PIXELS_PER_MS * self.scroll_speed) as f32
+    }
+
+    /// Layout of `lane` the modchart path starts from.
+    pub fn mod_layout(&self, lane: usize) -> crate::play::notes::modchart::LaneLayout {
+        let spacing = NOTE_SPACING * self.note_spacing_scale * self.display_scale();
+        crate::play::notes::modchart::LaneLayout {
+            lane,
+            base_x: self.lane_x(lane),
+            offset_y: self.receptors.get(lane).map_or(0.0, |r| r.mod_offset[1]),
+            edge_y: self.receptor_y().abs(),
+            downscroll: self.is_downscroll,
+            spacing,
+            // Where the strumline is now, `lane_pos` offsets included: 3D rotations turn it
+            // around its own middle, not around where it started.
+            center_x: (self.lane_x(0) + self.lane_x(KEY_COUNT - 1)) * 0.5,
+        }
+    }
+
     pub fn clean(&mut self) {
         self.notes.clear();
         self.active_start_index = 0;
@@ -323,6 +349,7 @@ impl Strumline {
                 note.may_hit = false;
                 note.killed = false;
                 note.desaturated = false;
+                note.script_alpha = 1.0;
                 note.hold_hit = false;
                 note.hold_dropped = false;
                 note.hold_handled_miss = false;

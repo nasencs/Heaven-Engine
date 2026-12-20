@@ -464,6 +464,7 @@ pub fn run_menu_hooks(
     if host.has_hook_listeners(&HookKind::MenuUpdate) {
         let mut ev = ScriptEvent::new(HookKind::MenuUpdate)
             .with_field("dt", frame.dt_s)
+            .with_field("elapsed", frame.dt_s)
             .with_field("state", frame.state.to_string());
         host.dispatch(&HookKind::MenuUpdate, &mut ev, &mut ctx);
     }

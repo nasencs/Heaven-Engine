@@ -81,3 +81,11 @@ fn parses_hot_reload_flags() {
     let flags = LaunchFlags::parse(["--no-hot-reload", "--hot-reload"]);
     assert_eq!(flags.hot_reload, Some(true));
 }
+
+#[test]
+fn parses_skip_cutscenes_flag() {
+    assert!(!LaunchFlags::parse(["--song:stress"]).skip_cutscenes);
+    assert!(LaunchFlags::parse(["--skip-cutscenes"]).skip_cutscenes);
+    assert!(LaunchFlags::parse(["--no-cutscenes"]).skip_cutscenes);
+    assert!(!LaunchFlags::parse(["--skip-cutscenes:false"]).skip_cutscenes);
+}

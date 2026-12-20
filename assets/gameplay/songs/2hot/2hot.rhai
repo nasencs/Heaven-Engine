@@ -10,7 +10,6 @@ fn register_2hot_kinds() {
 
 fn philly_prop_names() {
     [
-        "solid",
         "phillySkyline",
         "phillyForegroundCity2",
         "phillyConstruction",
@@ -27,25 +26,37 @@ fn philly_prop_names() {
     ]
 }
 
-fn set_stage_tints(hex, include_chars) {
+fn byte_hex(byte_val) {
+    let hex_digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"];
+    let clamped = clamp(byte_val, 0.0, 255.0).to_int();
+    hex_digits[clamped / 16] + hex_digits[clamped % 16]
+}
+
+fn set_stage_tints(gray_byte, include_chars) {
+    let g = byte_hex(gray_byte);
+    let hex = "#FF" + g + g + g;
+    let factor = clamp(gray_byte, 0.0, 255.0) / 255.0;
+    if prop_exists("solid") {
+        // `solid` is a `#8E9191` color rect; multiply its base colour so fading back does not
+        // overwrite it with pure white `#FFFFFF`.
+        let solid_hex = "#FF"
+            + byte_hex(142.0 * factor)
+            + byte_hex(145.0 * factor)
+            + byte_hex(145.0 * factor);
+        prop_tint("solid", solid_hex);
+    }
     for name in philly_prop_names() {
         if prop_exists(name) {
             prop_tint(name, hex);
+            if name == "phillyHighwayLights_lightmap" || name == "phillyTraffic_lightmap" {
+                prop_alpha(name, 0.6);
+            }
         }
     }
     if include_chars {
         if char_exists("dad") { char_tint("dad", hex); }
         if char_exists("gf") { char_tint("gf", hex); }
     }
-}
-
-fn rgb_gray_hex(byte_val) {
-    let hex_digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"];
-    let clamped = clamp(byte_val, 0.0, 255.0).to_int();
-    let hi = clamped / 16;
-    let lo = clamped % 16;
-    let pair = hex_digits[hi] + hex_digits[lo];
-    "#FF" + pair + pair + pair
 }
 
 fn on_create() {
@@ -82,7 +93,7 @@ fn on_retry() {
     this.darken_phase = 0;
     this.darken_elapsed = 0.0;
     this.blacken_timer = -1.0;
-    set_stage_tints("#FFFFFFFF", true);
+    set_stage_tints(255.0, true);
 }
 
 fn on_opp_hit(ev) {
@@ -194,7 +205,7 @@ fn on_miss(ev) {
         if hp() <= 0.0 {
             set_gameover_suffix("-pico-explode", "-pico-explode", "-explosion");
             if !practice() {
-                set_stage_tints("#FF000000", true);
+                set_stage_tints(0.0, true);
                 this.blacken_timer = 1.0;
             }
         }
@@ -216,7 +227,7 @@ fn on_update() {
         this.darken_delay -= elapsed;
         if this.darken_delay <= 0.0 {
             this.darken_delay = -1.0;
-            set_stage_tints("#FF111111", false);
+            set_stage_tints(17.0, false);
             this.darken_phase = 1;
             this.darken_elapsed = 0.0;
         }
@@ -227,16 +238,15 @@ fn on_update() {
         if this.darken_elapsed >= (1.0 / 24.0) {
             this.darken_phase = 2;
             this.darken_elapsed = 0.0;
-            set_stage_tints("#FF222222", false);
+            set_stage_tints(34.0, false);
         }
     } else if this.darken_phase == 2 {
         this.darken_elapsed += elapsed;
         let t = clamp(this.darken_elapsed / 1.4, 0.0, 1.0);
-        let hex = rgb_gray_hex(34.0 + 221.0 * t);
-        set_stage_tints(hex, false);
+        set_stage_tints(34.0 + 221.0 * t, false);
         if t >= 1.0 {
             this.darken_phase = 0;
-            set_stage_tints("#FFFFFFFF", false);
+            set_stage_tints(255.0, false);
         }
     }
 
@@ -244,7 +254,7 @@ fn on_update() {
         this.blacken_timer -= elapsed;
         if this.blacken_timer <= 0.0 {
             this.blacken_timer = -1.0;
-            set_stage_tints("#FFFFFFFF", true);
+            set_stage_tints(255.0, true);
         }
     }
 
@@ -309,7 +319,7 @@ fn on_update() {
 
 fn on_song_end(ev) {
     if !story_mode() { return; }
-    if !this.has_played_cutscene {
+    if !this.has_played_cutscene && cutscenes_enabled() {
         this.has_played_cutscene = true;
         ev.cancel();
         play_video("gameplay/songs/2hot/cutscene.mp4", "ending");

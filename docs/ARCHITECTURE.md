@@ -12,7 +12,7 @@ Line counts are approximate and only meant to show where the weight is.
 | Crate | Path | Purpose |
 | :--- | :--- | :--- |
 | `heaven` | `src/` | The game: Bevy app, gameplay, UI, modding, scripting (~59k lines). |
-| `heaven-app` | `crates/heaven-app/` | Window bootstrap (`run_window`, `WindowConfig`, `HEAVEN_WGPU_MEMORY_HINTS`), platform user/mod path resolution (`paths`: XDG on Linux, AppData on Windows, Application Support on macOS, Android internal + external mod roots), FPS + resident/private memory overlay (`process_memory`, `fps_counter`), Text2d shadow fix. |
+| `heaven-app` | `crates/heaven-app/` | Window bootstrap (`run_window`, `WindowConfig`, `HEAVEN_WGPU_MEMORY_HINTS`), platform user/mod path resolution (`paths`: XDG on Linux, AppData on Windows, Application Support on macOS, Android internal + external mod roots), FPS + resident/private memory overlay (`process_memory`, `fps_counter`; `DebugDisplayBottom` publishes where it ends so the script error panel sits below it), Text2d shadow fix. |
 
 Main dependencies (exact versions in `Cargo.toml`/`Cargo.lock`): Bevy `=0.20.1` (2d, ui;
 Bevy's own audio is off), Rhai, mlua (LuaJIT, vendored, so a C compiler is needed to build),
@@ -49,7 +49,7 @@ thiserror.
 | `plugin/` | `PlayPlugin`: setup, load pipeline, per-frame tick, input, reload, screenshot capture, script command application. `audio_fx`: game side of the script effect API (`ScriptAudioFx`: effect name → target, script-sound routes, beat tweens on the song clock), reset when the song is unloaded. |
 | `scene.rs`, `types.rs`, `playlist.rs`, `preload.rs` | PlayState resource, phases, story/freeplay playlist, asset preloading. |
 | `song/` | Song metadata, chart loading, per-song scripts and lyrics. `difficulty.rs` holds the fixed difficulty set (`DIFFICULTIES`) that chart loading, menus and the script API accept. |
-| `notes/` | Note data, scroll velocity, hit/hold gameplay, strumlines, note rendering, noteskins, effects (splashes, etc.). Each strumline has its own noteskin assets (`render::StrumlineSkins`); `skin_swap` caches preloaded noteskins (`NoteskinPreloadCache`) and rebuilds one side when a script changes its noteskin. |
+| `notes/` | Note data, scroll velocity, hit/hold gameplay, strumlines, note rendering, noteskins, effects (splashes, etc.). Each strumline has its own noteskin assets (`render::StrumlineSkins`); `skin_swap` caches preloaded noteskins (`NoteskinPreloadCache`) and rebuilds one side when a script changes its noteskin. `modchart/` holds native modcharts: `modifiers` (the built-in modifier table), `timeline` (per-lane beat timeline replayed every frame, so seeking and retries are deterministic) and `path` (note path, 3D field rotation and perspective projection); `PlayState::modchart` keeps the timeline, and while any modifier is not neutral the renderer places receptors, notes, splashes and hold covers through `path::place` and draws holds as path-following meshes (`render::modchart_holds`) instead of stretched sprites. |
 | `hud/` | Health bar and icons, judgements/popups, countdown, subtitles and lyrics (SRT, LRC, Enhanced LRC). `elements.rs`: per-element HUD visibility (health bar, its background, score text, icons, popups). |
 | `characters/` | Character schema, loading, asset cache, behaviour (dance/sing), spawning and sync. `CharacterPreloadCache` keeps characters preloaded by scripts for later swaps/spawns. |
 | `stage/` | Stage schema, loading, props and their sync. `swap` swaps stages at runtime (`swap_stage`), shared with hot-reload. |

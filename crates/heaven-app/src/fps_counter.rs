@@ -36,6 +36,11 @@ impl Default for DebugDisplayConfig {
     }
 }
 
+/// Bottom edge of the performance overlay as laid out, in logical pixels from the top of the
+/// window; zero while it is hidden. Other overlays in the top-left corner sit below it.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Default)]
+pub struct DebugDisplayBottom(pub f32);
+
 /// Optional runtime metrics surfaced inside the built-in performance overlay.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DebugDisplayMetrics {
@@ -49,10 +54,18 @@ impl Plugin for FpsCounterPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DebugDisplayConfig>()
             .init_resource::<DebugDisplayMetrics>()
+            .init_resource::<DebugDisplayBottom>()
             .add_systems(Startup, spawn_fps_counter)
-            .add_systems(Update, (sync_debug_display_config, update_fps_counter));
+            .add_systems(Update, (sync_debug_display_config, update_fps_counter))
+            .add_systems(
+                PostUpdate,
+                track_overlay_bottom.after(bevy::ui::UiSystems::Layout),
+            );
     }
 }
+
+/// Gap between the top of the window and the overlay, in logical pixels.
+const OVERLAY_TOP_PX: f32 = 12.0;
 
 #[derive(Component)]
 struct FpsOverlayCamera;
@@ -102,7 +115,7 @@ fn spawn_fps_counter(mut commands: Commands) {
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(16.0),
-                top: Val::Px(12.0),
+                top: Val::Px(OVERLAY_TOP_PX),
                 padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(2.0),
@@ -256,6 +269,23 @@ fn sync_debug_display_config(
             }
             (DebugDisplayMode::Advanced, _) => Display::Flex,
         };
+    }
+}
+
+/// Publishes where the overlay ends, from its laid-out size (it changes with the mode, the Lua
+/// GC line and the window's scale factor).
+fn track_overlay_bottom(
+    config: Res<DebugDisplayConfig>,
+    root_q: Query<&ComputedNode, With<FpsOverlayRoot>>,
+    mut bottom: ResMut<DebugDisplayBottom>,
+) {
+    let next = match (config.mode, root_q.iter().next()) {
+        (DebugDisplayMode::Off, _) | (_, None) => 0.0,
+        (_, Some(node)) => OVERLAY_TOP_PX + node.size().y * node.inverse_scale_factor(),
+    };
+    // Only on a change, so readers can rely on change detection.
+    if (bottom.0 - next).abs() > 0.01 {
+        bottom.0 = next;
     }
 }
 

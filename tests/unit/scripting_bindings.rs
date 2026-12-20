@@ -27,7 +27,7 @@ fn api_entries_have_unique_name_arity_pairs_and_supported_arities() {
             }
         }
     }
-    assert_eq!(seen.len(), 576);
+    assert_eq!(seen.len(), 594);
 }
 
 #[test]

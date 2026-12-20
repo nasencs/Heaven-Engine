@@ -154,6 +154,18 @@ fn api_get_lane_pos(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Scr
     Ok(vec2_f32_list(p))
 }
 
+/// `lane_home(lane)`: `[x, y]` receptor centre in HUD pixels before `lane_pos` offsets.
+fn api_lane_home(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    let l = arg_usize(args, 0)?;
+    let p = ctx
+        .snapshot
+        .lane_homes
+        .get(&l)
+        .copied()
+        .unwrap_or([0.0, 0.0]);
+    Ok(vec2_f32_list(p))
+}
+
 fn api_get_lane_angle(
     ctx: &mut ScriptContext,
     args: &[ScriptValue],
@@ -471,6 +483,7 @@ fn api_notes(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValue, 
         m.insert("missed".to_string(), ScriptValue::Bool(n.missed));
         m.insert("holding".to_string(), ScriptValue::Bool(n.holding));
         m.insert("rem_ms".to_string(), ScriptValue::Float(n.rem_ms));
+        m.insert("alpha".to_string(), ScriptValue::Float(f64::from(n.alpha)));
         out.push(ScriptValue::Map(m));
     }
     Ok(ScriptValue::List(out))
@@ -497,6 +510,11 @@ fn api_set_note(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptV
         .get("kind")
         .and_then(|v| v.as_str().map(str::to_string));
     let scoreable = fields.get("scoreable").and_then(ScriptValue::as_bool);
+    let alpha = fields
+        .get("alpha")
+        .map(val_f64)
+        .transpose()?
+        .map(|a| a.clamp(0.0, 1.0) as f32);
     ctx.commands.push(ScriptCommand::ModifyNote {
         id: note_id,
         time_ms,
@@ -504,6 +522,7 @@ fn api_set_note(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptV
         length_ms,
         kind,
         scoreable,
+        alpha,
     });
     Ok(ScriptValue::Null)
 }
@@ -517,6 +536,7 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["lane_scale"], &[3], api_lane_scale),
         ScriptApiEntry::new(&["lane_alpha"], &[2], api_lane_alpha),
         ScriptApiEntry::new(&["get_lane_pos"], &[1], api_get_lane_pos),
+        ScriptApiEntry::new(&["lane_home"], &[1], api_lane_home),
         ScriptApiEntry::new(&["get_lane_angle"], &[1], api_get_lane_angle),
         ScriptApiEntry::new(&["get_lane_scale"], &[1], api_get_lane_scale),
         ScriptApiEntry::new(&["get_lane_alpha"], &[1], api_get_lane_alpha),

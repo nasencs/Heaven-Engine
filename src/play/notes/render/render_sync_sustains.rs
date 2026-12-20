@@ -152,7 +152,7 @@ fn apply_body_geom(
             1.0,
             1.0,
             1.0,
-            geom.alpha * mod_alpha * strum.middlescroll_alpha() * hud_alpha,
+            geom.alpha * note.script_alpha * mod_alpha * strum.middlescroll_alpha() * hud_alpha,
         ),
     );
     set_sprite_custom_size(
@@ -312,7 +312,7 @@ fn apply_end_geom(
             1.0,
             1.0,
             1.0,
-            geom.alpha * mod_alpha * strum.middlescroll_alpha() * hud_alpha,
+            geom.alpha * note.script_alpha * mod_alpha * strum.middlescroll_alpha() * hud_alpha,
         ),
     );
     set_sprite_custom_size(

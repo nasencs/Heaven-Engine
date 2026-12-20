@@ -150,12 +150,25 @@ fn dialogue_portraits_keep_sparrow_trims() {
     let origin = Vec2::new(-100.0, 50.0);
     let scale = 5.4;
     // Bevy y is up: the trim moves the sprite down by `top * scale`.
-    let placed = dialogue_sprite_translation(origin, scale, Some(&trim), false, false);
+    let placed = dialogue_sprite_translation(origin, scale, Some(&trim), false, false, [0.0, 0.0]);
     assert!((placed - Vec2::new(-100.0, 50.0 - 13.0 * scale)).length() < 1e-4);
     // Untrimmed frames stay at the origin.
     assert_eq!(
-        dialogue_sprite_translation(origin, scale, None, false, false),
+        dialogue_sprite_translation(origin, scale, None, false, false, [0.0, 0.0]),
         origin
+    );
+}
+
+#[test]
+fn dialogue_animation_offsets_move_the_sprite_in_screen_pixels() {
+    use crate::play::cutscene::dialogue::dialogue_sprite_translation;
+
+    // senpai-angry's `talk` has offsets [-20, 10]: V-Slice adds them to x/y (y down), unscaled,
+    // which drops the portrait onto the box instead of leaving it floating above it.
+    let origin = Vec2::new(-375.5, 269.0);
+    assert_eq!(
+        dialogue_sprite_translation(origin, 5.4, None, false, false, [-20.0, 10.0]),
+        Vec2::new(-395.5, 259.0)
     );
 }
 

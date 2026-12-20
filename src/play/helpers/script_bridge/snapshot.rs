@@ -23,20 +23,32 @@ fn push_active_strum_notes(out: &mut Vec<ScriptNoteSnapshot>, strum: &Strumline,
             missed: note.has_missed,
             holding: note.hold_hit && !note.hold_dropped && !note.hold_killed,
             rem_ms: note.hold_remaining_ms,
+            alpha: note.script_alpha,
         });
     }
+}
+
+/// Receptor centre of `lane` without the script offset (`lane_pos`).
+fn lane_home(strum: &Strumline, lane: usize) -> [f32; 2] {
+    let offset = strum
+        .receptors
+        .get(lane)
+        .map_or([0.0, 0.0], |r| r.mod_offset);
+    [strum.lane_x(lane) - offset[0], strum.receptor_y()]
 }
 
 impl PlayState {
     /// Captures a read-only gameplay snapshot consumed by script APIs.
     pub fn snapshot_for_scripts(&self, dt_s: f64) -> ScriptStateSnapshot {
         let mut lane_offsets = BTreeMap::new();
+        let mut lane_homes = BTreeMap::new();
         let mut lane_angles = BTreeMap::new();
         let mut lane_scales = BTreeMap::new();
         let mut lane_alphas = BTreeMap::new();
         for idx in 0..KEY_COUNT {
             let p_rec = &self.player_strumline.receptors[idx];
             lane_offsets.insert(idx, p_rec.mod_offset);
+            lane_homes.insert(idx, lane_home(&self.player_strumline, idx));
             lane_angles.insert(idx, p_rec.mod_angle_deg);
             lane_scales.insert(idx, p_rec.mod_scale);
             lane_alphas.insert(idx, p_rec.mod_alpha);
@@ -44,6 +56,7 @@ impl PlayState {
             let o_idx = idx + KEY_COUNT;
             let o_rec = &self.opponent_strumline.receptors[idx];
             lane_offsets.insert(o_idx, o_rec.mod_offset);
+            lane_homes.insert(o_idx, lane_home(&self.opponent_strumline, idx));
             lane_angles.insert(o_idx, o_rec.mod_angle_deg);
             lane_scales.insert(o_idx, o_rec.mod_scale);
             lane_alphas.insert(o_idx, o_rec.mod_alpha);
@@ -135,9 +148,12 @@ impl PlayState {
             stage_zoom: self.camera.stage_zoom,
             cam_angle_deg: self.camera.angle_deg,
             hud_zoom: self.camera.hud_zoom,
+            default_hud_zoom: self.camera.default_hud_zoom,
             hud_angle_deg: self.camera.hud_angle_deg,
+            hud_pos: self.camera.hud_offset,
             start_timestamp_ms: self.start_timestamp_ms,
             story_mode: false,
+            cutscenes_enabled: !self.skip_cutscenes,
             playlist_songs: Vec::new(),
             campaign_score: 0,
             hud_elements: self.hud_elements,
@@ -166,9 +182,11 @@ impl PlayState {
             char_frames: self.script_char_frames.clone(),
             char_anim_finished: self.script_char_anim_finished.clone(),
             lane_offsets,
+            lane_homes,
             lane_angles,
             lane_scales,
             lane_alphas,
+            mod_values: (!self.modchart.timeline.is_empty()).then(|| self.modchart.values()),
             prop_positions: self.script_prop_positions.clone(),
             prop_scales: self.script_prop_scales.clone(),
             prop_angles: self.script_prop_angles.clone(),
@@ -273,6 +291,12 @@ impl PlayState {
         }
         if m.dirty_hud_angle {
             self.camera.hud_angle_deg = m.hud_angle_deg;
+        }
+        if m.dirty_default_hud_zoom {
+            self.camera.default_hud_zoom = m.default_hud_zoom.max(0.05);
+        }
+        if m.dirty_hud_pos {
+            self.camera.hud_offset = m.hud_pos;
         }
     }
 }

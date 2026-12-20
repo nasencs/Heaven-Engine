@@ -473,20 +473,33 @@ pub(crate) struct DialogueFrameTrim {
     pub trims: FrameTrims,
 }
 
+/// `anim_offset` is the playing animation's `offsets` entry: V-Slice's `Speaker` and
+/// `DialogueBox` add it to `x`/`y` in unscaled screen pixels with y down (`set_animOffsets`).
 pub(crate) fn dialogue_sprite_translation(
     origin: Vec2,
     scale: f32,
     trim: Option<&FrameTrim>,
     flip_x: bool,
     flip_y: bool,
+    anim_offset: [f32; 2],
 ) -> Vec2 {
     let [x, y] = trim.map_or([0.0, 0.0], |t| t.top_left(flip_x, flip_y));
-    Vec2::new(origin.x + x * scale, origin.y - y * scale)
+    Vec2::new(
+        origin.x + anim_offset[0] + x * scale,
+        origin.y - anim_offset[1] - y * scale,
+    )
 }
 
 /// Keeps trimmed dialogue frames in place; runs after the dialogue tick has set the frame.
-pub fn place_dialogue_frames(mut q: Query<(&Sprite, &DialogueFrameTrim, &mut Transform)>) {
-    for (sprite, trim, mut tf) in &mut q {
+pub fn place_dialogue_frames(
+    mut q: Query<(
+        &Sprite,
+        &DialogueFrameTrim,
+        Option<&AnimationController>,
+        &mut Transform,
+    )>,
+) {
+    for (sprite, trim, ctrl, mut tf) in &mut q {
         let frame = sprite
             .texture_atlas
             .as_ref()
@@ -497,6 +510,7 @@ pub fn place_dialogue_frames(mut q: Query<(&Sprite, &DialogueFrameTrim, &mut Tra
             frame,
             sprite.flip_x,
             sprite.flip_y,
+            ctrl.map_or([0.0, 0.0], AnimationController::current_offset),
         );
         if tf.translation.x != pos.x || tf.translation.y != pos.y {
             tf.translation.x = pos.x;
@@ -837,6 +851,15 @@ pub fn tick_dialogue_system(
             }
             DialogueRuntimeCmd::Start(conv_id) => {
                 cleanup_dialogue_entities(&mut commands, &mut dlg);
+                if state.skip_cutscenes {
+                    info!("start_dialogue('{conv_id}'): skipped (--skip-cutscenes)");
+                    state.is_in_cutscene = false;
+                    if state.may_resume_countdown() {
+                        state.set_hud_visible(true, false);
+                        state.start_countdown();
+                    }
+                    continue;
+                }
                 let conv_rel = format!("gameplay/dialogue/conversations/{conv_id}/{conv_id}.json");
                 let Ok(raw) = mods.read_to_string_merged(&conv_rel) else {
                     warn!("start_dialogue('{conv_id}'): missing '{conv_rel}'");

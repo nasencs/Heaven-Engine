@@ -257,6 +257,20 @@ pub enum ScriptCommand {
         alpha: f32,
     },
     ResetLanes,
+    /// `set_mod` / `ease_mod` (`start_beat: None` = now) and `set_mod_at` / `ease_mod_at`.
+    ScheduleMod {
+        modifier: crate::play::notes::modchart::Modifier,
+        target: crate::play::notes::modchart::ModTarget,
+        start_beat: Option<f64>,
+        len_beats: f64,
+        value: f32,
+        /// `None` sets the value at once.
+        ease: Option<crate::utils::easing::EaseKind>,
+    },
+    /// `clear_mods([target])`.
+    ClearMods {
+        target: crate::play::notes::modchart::ModTarget,
+    },
     SpawnProp {
         id: String,
         image_path: Option<String>,
@@ -370,6 +384,8 @@ pub enum ScriptCommand {
         length_ms: Option<f64>,
         kind: Option<String>,
         scoreable: Option<bool>,
+        /// Opacity of the note and its hold (0..1).
+        alpha: Option<f32>,
     },
     StrumAnim {
         lane: usize,

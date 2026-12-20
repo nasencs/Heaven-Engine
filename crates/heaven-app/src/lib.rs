@@ -13,7 +13,9 @@ mod paths;
 mod process_memory;
 mod text2d_shadow_fix;
 use fps_counter::FpsCounterPlugin;
-pub use fps_counter::{DebugDisplayConfig, DebugDisplayMetrics, DebugDisplayMode};
+pub use fps_counter::{
+    DebugDisplayBottom, DebugDisplayConfig, DebugDisplayMetrics, DebugDisplayMode,
+};
 pub use paths::{
     ANDROID_CACHE_DIR_ENV, ANDROID_FILES_DIR_ENV, ANDROID_MODS_DIR_ENV, BuildProfile, TargetOs,
     USERDATA_DIR_ENV, UserPaths, resolve_android_mod_roots_with, resolve_extra_mods_dirs,

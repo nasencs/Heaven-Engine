@@ -79,3 +79,91 @@ fn same_batch_overlay_and_style_apply_to_newly_spawned_text() {
     assert!((shadow.color.alpha() - 1.0).abs() < 1e-5);
     assert_eq!(*layers, RenderLayers::layer(OVERLAY_RENDER_LAYER));
 }
+
+#[test]
+fn same_batch_set_prop_alpha_applies_to_newly_spawned_text() {
+    use crate::play::plugin::script_commands::{PropsQuery, ScriptSparrowData, handle_prop_cmd};
+    use crate::scripting::api::TweenProp;
+
+    // `spawn_hud_text(...)` then `set_prop(id, "alpha", 0.0)` in one hook: the skip prompts of
+    // the eggnog and Pico-doppelganger cutscenes must start hidden.
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .init_asset::<TextureAtlasLayout>();
+    let cmds = vec![
+        ScriptCommand::SpawnText {
+            id: "skipText".to_string(),
+            text: "Skip [Enter]".to_string(),
+            pos: [1248.0, 696.0],
+            z: 90.0,
+            size: 28.0,
+            color: [1.0, 1.0, 1.0, 1.0],
+            font: None,
+            align: "br".to_string(),
+            hud: true,
+        },
+        ScriptCommand::SetPropNumber {
+            id: "skipText".to_string(),
+            prop: TweenProp::Alpha,
+            value: 0.0,
+        },
+    ];
+
+    app.world_mut().insert_resource(ModRegistry::default());
+    let asset_server = app.world().resource::<AssetServer>().clone();
+    app.add_systems(
+        Update,
+        move |mut commands: Commands,
+              mut texts: TextsQuery,
+              mut props: PropsQuery,
+              sparrows: Query<&ScriptSparrowData>,
+              mut layouts: ResMut<Assets<TextureAtlasLayout>>,
+              mut images: ResMut<Assets<Image>>,
+              mods: Res<ModRegistry>| {
+            let mut pending_texts = HashMap::new();
+            let mut pending_spawned = HashMap::new();
+            let mut prop_index = None;
+            for cmd in &cmds {
+                if matches!(cmd, ScriptCommand::SpawnText { .. }) {
+                    handle_text_cmd(
+                        cmd,
+                        &mut commands,
+                        &asset_server,
+                        &mods,
+                        &mut texts,
+                        &mut pending_texts,
+                    );
+                } else {
+                    handle_prop_cmd(
+                        cmd,
+                        &mut commands,
+                        &asset_server,
+                        &mut layouts,
+                        &mut images,
+                        &mods,
+                        None,
+                        &mut props,
+                        &sparrows,
+                        &mut texts,
+                        &mut prop_index,
+                        &mut pending_spawned,
+                        &pending_texts,
+                    );
+                }
+            }
+        },
+    );
+    app.update();
+
+    let mut q = app
+        .world_mut()
+        .query::<(&DynamicScriptText, &TextColor, &bevy::sprite::Text2dShadow)>();
+    let results: Vec<_> = q.iter(app.world()).collect();
+    assert_eq!(results.len(), 1);
+    let (txt, tc, shadow) = results[0];
+    assert_eq!(txt.id, "skipText");
+    assert!(tc.0.alpha().abs() < 1e-5, "text alpha {}", tc.0.alpha());
+    assert!(shadow.color.alpha().abs() < 1e-5);
+}

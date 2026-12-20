@@ -14,7 +14,7 @@ fn on_retry() {
 
 fn on_countdown_start(ev) {
     if !story_mode() || variation() == "pico" { return; }
-    if !this.has_played_cutscene {
+    if !this.has_played_cutscene && cutscenes_enabled() {
         this.has_played_cutscene = true;
         ev.cancel();
         set_cutscene(true);

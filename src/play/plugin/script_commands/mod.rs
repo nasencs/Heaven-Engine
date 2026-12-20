@@ -23,7 +23,8 @@ use super::{AudioTickParams, ScriptHudAndTextParams, ScriptTickParams};
 use chars::handle_char_cmd;
 use hud_audio::handle_hud_audio_cmd;
 pub(crate) use props::ScriptSparrowData;
-use props::{build_prop_index_ci, handle_prop_cmd};
+use props::build_prop_index_ci;
+pub(crate) use props::handle_prop_cmd;
 use skins::handle_skin_cmd;
 use text::handle_text_cmd;
 
@@ -94,6 +95,7 @@ pub(super) fn apply_ecs_script_commands(
                     &mut hud_texts.texts,
                     &mut prop_index,
                     &mut pending_spawned,
+                    &pending_texts,
                 );
             }
             ScriptCommand::SetPropOverlay { .. } => {
@@ -110,6 +112,7 @@ pub(super) fn apply_ecs_script_commands(
                     &mut hud_texts.texts,
                     &mut prop_index,
                     &mut pending_spawned,
+                    &pending_texts,
                 );
                 handle_text_cmd(
                     cmd,

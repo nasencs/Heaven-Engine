@@ -495,9 +495,9 @@ fn setup_quick_panel_ui(
                     Node {
                         position_type: PositionType::Absolute,
                         left: Val::Px(0.0),
-                        top: Val::Px(-2.0),
-                        bottom: Val::Px(-2.0),
-                        width: Val::Percent(100.0),
+                        right: Val::Px(-12.0),
+                        top: Val::Px(-4.0),
+                        bottom: Val::Px(-4.0),
                         ..default()
                     },
                     ImageNode::from_atlas_image(

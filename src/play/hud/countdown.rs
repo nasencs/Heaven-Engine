@@ -85,7 +85,15 @@ pub fn sync_countdown(
         }
     }
 
-    if let Some(step) = state.pending_countdown_step.take() {
+    let awaiting_countdown_hook = state.countdown_paused
+        || state.pending_hooks.iter().any(|(kind, _)| {
+            matches!(
+                kind,
+                crate::scripting::HookKind::CountdownStart
+                    | crate::scripting::HookKind::CountdownStep
+            )
+        });
+    if !awaiting_countdown_hook && let Some(step) = state.pending_countdown_step.take() {
         if let Some((handle, volume)) = assets.sounds.get(step).and_then(|s| s.as_ref()) {
             commands.spawn((
                 AudioPlayer(handle.clone()),

@@ -35,9 +35,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: windows
-            os: windows-latest
-            artifact: heaven-windows
           - platform: linux
             os: ubuntu-latest
             artifact: heaven-linux
@@ -78,36 +75,15 @@ jobs:
         with:
           cache-on-failure: "true"
 
-      - name: Build heaven (debug)
-        if: ${{ inputs.profile != 'release' }}
-        run: cargo build --features audio
-
       - name: Build heaven (release)
-        if: ${{ inputs.profile == 'release' }}
         run: cargo build --release --features audio
-
-      - name: Stage binary artifact (Windows)
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          $profileDir = if ("${{ inputs.profile }}" -eq "release") { "release" } else { "debug" }
-          Copy-Item "target/$profileDir/heaven.exe" "dist/heaven.exe"
-          if (Test-Path "target/$profileDir/heaven.pdb") {
-            Copy-Item "target/$profileDir/heaven.pdb" "dist/heaven.pdb"
-          }
 
       - name: Stage binary artifact (Linux)
         if: matrix.platform == 'linux'
         shell: bash
         run: |
           mkdir -p dist
-          if [ "${{ inputs.profile }}" = "release" ]; then
-            PROFILE_DIR="release"
-          else
-            PROFILE_DIR="debug"
-          fi
-          cp "target/$PROFILE_DIR/heaven" "dist/heaven"
+          cp "target/release/heaven" "dist/heaven"
           chmod +x "dist/heaven"
 
       - name: Upload ${{ matrix.artifact }} artifact

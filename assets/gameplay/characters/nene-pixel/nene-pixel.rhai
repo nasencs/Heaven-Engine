@@ -19,10 +19,8 @@ fn on_create() {
     if target != "" {
         let tl = char_top_left(target);
         let gz = char_z(target);
-        let nx = tl[0] + 7.0;
-        let ny = tl[1] + 23.0;
-        let ax = nx + 38.5;
-        let ay = ny + 302.5;
+        let ax = tl[0] + 38.5;
+        let ay = tl[1] + 302.5;
 
         spawn_sparrow(
             "abot_pixel_head",

@@ -2,6 +2,9 @@ use std::f32::consts::FRAC_PI_2;
 
 use bevy::prelude::*;
 
+use crate::play::notes::modchart::{ModchartState, PlaceKind, place};
+use crate::play::notes::strum::Strumline;
+
 use crate::animations::AnimationController;
 use crate::play::scene::PlayState;
 use crate::utils::ecs::{set_atlas_index, set_sprite_color, set_transform_full, set_visibility};
@@ -133,19 +136,25 @@ pub fn sync_note_effects(
             continue;
         }
         set_visibility(&mut visibility, Visibility::Visible);
+        let anchor = receptor_anchor(&state.modchart, p_strum, true, vis.lane);
         let mod_alpha = p_strum.receptors.get(vis.lane).map_or(1.0, |r| r.mod_alpha);
         set_sprite_color(
             &mut sprite,
-            Color::srgba(1.0, 1.0, 1.0, style.splash_alpha * mod_alpha * hud_alpha),
+            Color::srgba(
+                1.0,
+                1.0,
+                1.0,
+                style.splash_alpha * mod_alpha * anchor.alpha * hud_alpha,
+            ),
         );
         apply_frame_transform(
             &mut transform,
             &anim,
-            p_strum.lane_x(vis.lane),
-            p_strum.lane_y(vis.lane),
+            anchor.pos.x,
+            anchor.pos.y,
             style.splash_offset,
             style.splash_scale,
-            p_strum.display_scale(),
+            p_strum.display_scale() * anchor.scale,
         );
     }
 
@@ -186,6 +195,7 @@ pub fn sync_note_effects(
         if cov.phase == HoldCoverPhase::Hidden {
             continue;
         }
+        let anchor = receptor_anchor(&state.modchart, strum, cov.is_player, cov.lane);
         let mod_alpha = strum.receptors.get(cov.lane).map_or(1.0, |r| r.mod_alpha);
         set_sprite_color(
             &mut sprite,
@@ -193,17 +203,21 @@ pub fn sync_note_effects(
                 1.0,
                 1.0,
                 1.0,
-                style.hold_cover_alpha * mod_alpha * strum.middlescroll_alpha() * hud_alpha,
+                style.hold_cover_alpha
+                    * mod_alpha
+                    * anchor.alpha
+                    * strum.middlescroll_alpha()
+                    * hud_alpha,
             ),
         );
         apply_frame_transform(
             &mut transform,
             &anim,
-            strum.lane_x(cov.lane),
-            strum.lane_y(cov.lane) + strum.receptors[cov.lane].y_offset,
+            anchor.pos.x,
+            anchor.pos.y + strum.receptors[cov.lane].y_offset,
             style.hold_cover_offset,
             style.hold_cover_scale,
-            strum.display_scale(),
+            strum.display_scale() * anchor.scale,
         );
     }
 }
@@ -286,6 +300,42 @@ fn apply_cover_cmd(
 fn sync_atlas_frame(sprite: &mut Mut<'_, Sprite>, anim: &AnimationController) {
     if let Some(idx) = anim.current_atlas_index() {
         set_atlas_index(sprite, idx);
+    }
+}
+
+/// Where a receptor's splash / hold cover is drawn: the receptor's modchart placement while
+/// a modchart is active, its plain lane position otherwise.
+pub(crate) struct EffectAnchor {
+    pub pos: Vec2,
+    pub scale: f32,
+    pub alpha: f32,
+}
+
+pub(crate) fn receptor_anchor(
+    modchart: &ModchartState,
+    strum: &Strumline,
+    is_player: bool,
+    lane: usize,
+) -> EffectAnchor {
+    if !modchart.is_active() {
+        return EffectAnchor {
+            pos: Vec2::new(strum.lane_x(lane), strum.lane_y(lane)),
+            scale: 1.0,
+            alpha: 1.0,
+        };
+    }
+    let p = place(
+        &strum.mod_layout(lane),
+        modchart.lane(is_player, lane),
+        modchart.clock,
+        0.0,
+        0.0,
+        PlaceKind::Receptor,
+    );
+    EffectAnchor {
+        pos: p.pos,
+        scale: (p.scale.x.abs() + p.scale.y.abs()) * 0.5,
+        alpha: if p.visible { p.alpha } else { 0.0 },
     }
 }
 

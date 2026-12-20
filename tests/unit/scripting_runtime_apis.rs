@@ -1306,3 +1306,205 @@ end
         ));
     }
 }
+
+#[test]
+fn cutscenes_enabled_reflects_skip_cutscenes_in_rhai_and_lua() {
+    let rhai = r#"
+fn on_create() {
+    log("cutscenes=" + cutscenes_enabled());
+}
+"#;
+    let lua = r#"
+function on_create()
+    log("cutscenes=" .. tostring(cutscenes_enabled()))
+end
+"#;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        for enabled in [true, false] {
+            let snapshot = ScriptStateSnapshot {
+                cutscenes_enabled: enabled,
+                ..Default::default()
+            };
+            let cmds = run_create(ext, code, snapshot);
+            assert_eq!(logged(&cmds), vec![format!("cutscenes={enabled}")], "{ext}");
+        }
+    }
+    // Scripts see cutscenes unless the game was started with `--skip-cutscenes`.
+    assert!(ScriptStateSnapshot::default().cutscenes_enabled);
+}
+
+/// Runs `code`'s `on_create` and one `on_update` frame through the play bridge.
+fn run_play_frame(ext: &str, code: &str, state: &mut PlayState) {
+    let (dir, mods) = temp_registry(&format!("play-frame-{ext}"));
+    let mut host = ScriptHost::with_registry(mods.clone());
+    host.load_source(
+        ext,
+        ScriptSource::inline(format!("frame.{ext}"), format!("demo-{ext}"), code),
+    )
+    .unwrap();
+    let mut store = ModStore::with_root(&dir);
+    let mut playlist = PlayStatePlaylist::default();
+    let cmds = state.run_script_hooks(
+        vec![(HookKind::Create, ScriptEvent::new(HookKind::Create))],
+        true,
+        0.25,
+        &mut playlist,
+        &mut host,
+        &mods,
+        &mut store,
+    );
+    for cmd in &cmds {
+        state.apply_state_script_command(cmd, &mut playlist);
+    }
+    assert!(
+        host.runtime_errors.is_empty(),
+        "{ext}: {:?}",
+        host.runtime_errors
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+fn state_with_player_note() -> PlayState {
+    use crate::play::notes::data::{NoteSprite, SongNoteData};
+    let mut state = PlayState::new(PlayStateParams::default());
+    let data = SongNoteData {
+        id: 7,
+        time_ms: 900.0,
+        direction: 2,
+        sustain_length_ms: 0.0,
+        kind: None,
+        low_priority: false,
+        scoreable: true,
+    };
+    state.player_strumline.notes = vec![NoteSprite::from_data(data).expect("lane 2")];
+    state.player_strumline.next_note_index = 1;
+    state
+}
+
+#[test]
+fn hud_pos_lane_home_note_alpha_and_update_elapsed_in_rhai_and_lua() {
+    let rhai = r#"
+        fn on_create() {
+            this.frames = 0;
+            set_hud_pos(30, -12);
+            let home = lane_home(1);
+            let base = lane_home(0);
+            lane_pos(1, -(home[0] - base[0]), 0);
+        }
+        fn on_update(e) {
+            if this.frames == 0 {
+                for n in notes() {
+                    if n.alpha == 1.0 { set_note(n.id, #{ alpha: e.elapsed }); }
+                }
+                tween("cam", "hud_x", 0, 0.5, "linear");
+            }
+            this.frames += 1;
+        }
+    "#;
+    let lua = r#"
+        local frames = 0
+        function on_create()
+            set_hud_pos(30, -12)
+            local home = lane_home(1)
+            local base = lane_home(0)
+            lane_pos(1, -(home[1] - base[1]), 0)
+        end
+        function on_update(e)
+            if frames == 0 then
+                for _, n in ipairs(notes()) do
+                    if n.alpha == 1.0 then set_note(n.id, { alpha = e.elapsed }) end
+                end
+                tween("cam", "hud_x", 0, 0.5, "linear")
+            end
+            frames = frames + 1
+        end
+    "#;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let mut state = state_with_player_note();
+        let home0 = state.player_strumline.lane_x(0);
+        run_play_frame(ext, code, &mut state);
+        // The tween started this frame: the HUD x is halfway between 30 and 0.
+        assert_eq!(state.camera.hud_offset[1], -12.0, "{ext}");
+        assert!(
+            (state.camera.hud_offset[0] - 15.0).abs() < 1e-3,
+            "{ext}: {:?}",
+            state.camera.hud_offset
+        );
+        // lane_home ignores offsets: lane 1 now sits on lane 0's home.
+        assert!(
+            (state.player_strumline.lane_x(1) - home0).abs() < 1e-3,
+            "{ext}"
+        );
+        // `e.elapsed` (0.25 s) reached the note's script alpha.
+        assert_eq!(state.player_strumline.notes[0].script_alpha, 0.25, "{ext}");
+        let snap = state.snapshot_for_scripts(0.0);
+        assert_eq!(snap.active_notes[0].alpha, 0.25, "{ext}");
+        assert_eq!(snap.hud_pos, [15.0, -12.0], "{ext}");
+    }
+}
+
+#[test]
+fn set_note_alpha_is_clamped_and_reset_on_seek() {
+    let mut state = state_with_player_note();
+    let mut playlist = PlayStatePlaylist::default();
+    state.apply_state_script_command(
+        &ScriptCommand::ModifyNote {
+            id: 7,
+            time_ms: None,
+            dir: None,
+            length_ms: None,
+            kind: None,
+            scoreable: None,
+            alpha: Some(3.0),
+        },
+        &mut playlist,
+    );
+    assert_eq!(state.player_strumline.notes[0].script_alpha, 1.0);
+    state.apply_state_script_command(
+        &ScriptCommand::ModifyNote {
+            id: 7,
+            time_ms: None,
+            dir: None,
+            length_ms: None,
+            kind: None,
+            scoreable: None,
+            alpha: Some(0.2),
+        },
+        &mut playlist,
+    );
+    assert_eq!(state.player_strumline.notes[0].script_alpha, 0.2);
+    state.player_strumline.seek_to(0.0);
+    assert_eq!(state.player_strumline.notes[0].script_alpha, 1.0);
+}
+
+#[test]
+fn countdown_skip_during_loading_waits_for_the_load_to_finish() {
+    let mut state = PlayState::new(PlayStateParams::default());
+    let mut playlist = PlayStatePlaylist::default();
+    state.enter_loading_phase();
+    let skip = ScriptCommand::ControlCountdown {
+        action: "skip".into(),
+    };
+    state.apply_state_script_command(&skip, &mut playlist);
+    // Still loading: the load pipeline hides the loading screen when it leaves this phase.
+    assert_eq!(state.phase, crate::play::types::PlayPhase::Loading);
+    assert!(state.skip_countdown);
+
+    state.start_countdown();
+    assert_eq!(state.phase, crate::play::types::PlayPhase::Playing);
+    assert!(!state.is_in_countdown);
+    // Like Psych's skipCountdown, the receptors show at once instead of fading in.
+    assert!(
+        state
+            .player_strumline
+            .receptors
+            .iter()
+            .all(|r| r.alpha == 1.0 && r.fade_tween.is_none())
+    );
+
+    // A new load forgets the request.
+    state.enter_loading_phase();
+    assert!(!state.skip_countdown);
+    state.start_countdown();
+    assert_eq!(state.phase, crate::play::types::PlayPhase::Countdown);
+}

@@ -147,8 +147,11 @@ impl ScriptContext {
             (TweenTarget::Camera, TweenProp::Y) => self.mutable.cam_y,
             (TweenTarget::Camera, TweenProp::Zoom) => self.mutable.cam_zoom,
             (TweenTarget::Camera, TweenProp::HudZoom) => self.mutable.hud_zoom,
+            (TweenTarget::Camera, TweenProp::DefaultHudZoom) => self.mutable.default_hud_zoom,
             (TweenTarget::Camera, TweenProp::Angle) => f64::from(self.mutable.cam_angle_deg),
             (TweenTarget::Camera, TweenProp::HudAngle) => f64::from(self.mutable.hud_angle_deg),
+            (TweenTarget::Camera, TweenProp::HudX) => f64::from(self.mutable.hud_pos[0]),
+            (TweenTarget::Camera, TweenProp::HudY) => f64::from(self.mutable.hud_pos[1]),
             (TweenTarget::Scroll, TweenProp::Scroll) => self.mutable.scroll_speed,
             (TweenTarget::Lane(lane), TweenProp::X) => self
                 .snapshot

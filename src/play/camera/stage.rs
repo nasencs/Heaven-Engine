@@ -1,6 +1,8 @@
 use crate::play::scene::PlayState;
 use crate::play::types::LinearTween;
-use crate::utils::constants::{CAMERA_DECAY_RATE, DEFAULT_CAMERA_ZOOM};
+use crate::utils::constants::{
+    CAMERA_DECAY_RATE, DEFAULT_CAMERA_ZOOM, SCREEN_HEIGHT, SCREEN_WIDTH,
+};
 use crate::utils::easing::EaseKind;
 
 impl PlayState {
@@ -289,8 +291,8 @@ impl PlayState {
                 self.camera.shake_offset = [0.0, 0.0];
             } else {
                 let (rx, ry) = next_shake_pair(&mut self.camera.shake_seed);
-                let amp = self.camera.shake_intensity;
-                self.camera.shake_offset = [rx * amp, ry * amp];
+                let amp = self.camera.shake_intensity.max(0.0);
+                self.camera.shake_offset = [rx * amp * SCREEN_WIDTH, ry * amp * SCREEN_HEIGHT];
             }
         }
         if self.camera.hud_shake_timer_s > 0.0 {
@@ -300,8 +302,8 @@ impl PlayState {
                 self.camera.hud_shake_offset = [0.0, 0.0];
             } else {
                 let (rx, ry) = next_shake_pair(&mut self.camera.shake_seed);
-                let amp = self.camera.hud_shake_intensity;
-                self.camera.hud_shake_offset = [rx * amp, ry * amp];
+                let amp = self.camera.hud_shake_intensity.max(0.0);
+                self.camera.hud_shake_offset = [rx * amp * SCREEN_WIDTH, ry * amp * SCREEN_HEIGHT];
             }
         }
         if self.camera.flash_timer_s > 0.0 {

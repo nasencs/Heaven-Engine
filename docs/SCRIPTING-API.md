@@ -55,8 +55,9 @@ Define any of these functions in your script—the engine only calls the ones yo
 ## 2. Song, Conductor & Transport
 
 - **Metadata & clock:** `song()`, `song_len()` (ms), `diff()`, `stage()`, `bpm()`, `time()` (ms), `step()`, `beat()`, `beat_f()` (fractional beat).
-- **Transport:** `end_song()`, `restart_song()`, `pause_song()`, `resume_song()`, `seek(ms)`, `countdown(act)`, `load_song(id)`.
+- **Transport:** `end_song()`, `restart_song()`, `pause_song()`, `resume_song()`, `seek(ms)`, `countdown(act)`, `load_song(id)`. `countdown("skip")` from `on_create` starts the song right after loading, with the receptors already shown (Psych's `skipCountdown`).
 - **Story playlist:** `story_mode()`, `set_story_mode(b)`, `playlist()`, `set_playlist(arr)`, `campaign_score()`.
+- **Cutscenes:** `cutscenes_enabled()` is `false` when the game runs with `--skip-cutscenes`; check it before cancelling `on_countdown_start` / `on_song_end` to play a cutscene. `play_video` and `start_dialogue` already finish at once under that flag.
 
 ---
 
@@ -145,6 +146,7 @@ fn on_beat(e) {
 
 - **World camera:** `cam_zoom()`, `set_zoom(z)`, `zoom(z, s, ease)`, `pan_cam(x, y, s, ease)`, `cam_follow()`, `set_cam_follow(x, y)`, `cam_target_offset()`, `set_cam_target_offset(x, y)`, `reset_cam()`.
 - **Camera & HUD flashes:** `hud_zoom()`, `hud_angle()`, `set_hud_angle(deg)`, `fade(hex, s, fade_in, hud)`, `flash(hex, s)`.
+- **HUD position and rest zoom:** `set_hud_pos(x, y)` / `hud_pos()` move the whole HUD by screen pixels (x right, y down, like Flixel's `camHUD.x/y`); `set_default_hud_zoom(z)` / `default_hud_zoom()` set the zoom the HUD settles back to after bops (V-Slice's `defaultHUDCameraZoom`). Tween them with `tween("cam", "hud_x" | "hud_y" | "default_hud_zoom", to, s, ease)`.
 - **Secondary / Picture-in-Picture cameras:** `create_cam(id, x, y, w, h[, zoom, layer, order])`, `set_cam_viewport(id, x, y, w, h)`, `set_cam_pos_id(id, x, y)`, `set_cam_zoom_id(id, zoom)`, `set_cam_angle_id(id, deg)`, `destroy_cam(id)`. (Coordinates are logical `1280x720`, scaled automatically to the window.)
 - **HUD elements & icons:** `hud_element_visible(name[, b])` (`healthBar`, `healthBarBG`, `scoreText`, `iconP1`, `iconP2`, `comboPopUps`), `bar_colors(opp_hex, ply_hex)`, `set_icon(side, id)`, `icon_scale(side, s)`, `icon_bop(side, on)`.
 - **Popups, grades & HUD bop:** `popup(judge, combo)`, `popups_vis(b)`, `popups_off(x, y)`, `popup_style("classic" | "pulse" | map)`, `set_rank_name(rank[, label])`, `set_grades(rules[, none])`, `set_clear_types(rules[, none])`, `grade()`, `clear_type()`, `set_hud_bop(amount)`, `reset_hud_bop()`, `botplay_text_pos(x, y[, align])`.
@@ -153,8 +155,8 @@ fn on_beat(e) {
 
 ## 7. Notes, Strumlines, Modcharts & Scroll Velocity
 
-- **Active notes:** `notes()`, `add_note(ms, dir, len_ms, kind)`, `kill_note(id)`, `set_note(id, map)`.
-- **Strumlines & modcharts:** `lane_pos(lane, x, y)`, `strum_anim(lane, state)`, `splash(lane)`, `strum_style(side, scale, spacing)`, `set_strum_alpha(side, alpha)`, `vwoosh(side, in)`, `strum_bop(side, amount[, every_beats, duration_beats, ease])`, `holds_behind(side, behind)`.
+- **Active notes:** `notes()`, `add_note(ms, dir, len_ms, kind)`, `kill_note(id)`, `set_note(id, map)` (fields `time`, `dir`, `len`, `kind`, `scoreable`, `alpha`; `notes()` reports each note's `alpha`).
+- **Strumlines & modcharts:** `lane_pos(lane, x, y)`, `lane_home(lane)` (`[x, y]` receptor centre before `lane_pos` offsets), `strum_anim(lane, state)`, `splash(lane)`, `strum_style(side, scale, spacing)`, `set_strum_alpha(side, alpha)`, `vwoosh(side, in)`, `strum_bop(side, amount[, every_beats, duration_beats, ease])`, `holds_behind(side, behind)`.
 - **Noteskins:** `noteskin(side)`, `set_noteskin(side, id)`, `popup_skin()`, `set_popup_skin(id)`, `preload_noteskin(id | [ids])`.
 - **Scroll Velocity (SV):** `scroll_vel([side])`, `set_scroll_vel(v[, side])`, `add_scroll_vel(ms, v[, opts])`, `tween_scroll_vel(v, s[, ease, side])`, `set_scroll_velocities(list[, side])`, `scroll_teleport(d[, ms, side])`, `scroll_pos([ms, side])`, `clear_scroll_vel([side])`.
 
@@ -168,6 +170,49 @@ fn on_update(e) {
         let dy = sin_beat(1.0, 14.0) * (if lane % 2 == 0 { 1.0 } else { -1.0 });
         lane_pos(lane, 0.0, dy);
     }
+}
+```
+
+### Modcharts (native modifiers)
+
+StepMania / NotITG-style modifiers, evaluated by the engine every frame from a **beat timeline**: schedule the whole modchart in `on_create` and seeking, `--start-ms` and retries show exactly the same thing.
+
+- `set_mod(name, value[, target])` / `ease_mod(name, value, beats, ease[, target])` — from the current beat.
+- `set_mod_at(beat, name, value[, target])` / `ease_mod_at(beat, name, value, beats, ease[, target])` — at a song beat (fractional beats are fine).
+- `get_mod(name[, target])` — this frame's value. `clear_mods([target])` removes every scheduled change.
+- `target`: `"both"` (default), `"player"`, `"opponent"` or a lane number `0-7` (0-3 player, 4-7 opponent, like `lane_pos`). A lane target is a layer on top of the side value, like StepMania's per-column mods: it adds (`x` on lane 0 plus `x` on `"both"`), or multiplies for modifiers whose neutral is 1 (`scale`, `alpha`, …). `ease` is any tween ease name or `"instant"`. An ease starts from the value the modifier has when it begins.
+- Changes made with `set_mod` / `ease_mod` while the song plays are dropped on retry (the script makes them again); the `_at` schedule is kept.
+
+| Modifiers | Neutral | What they do |
+| :--- | :--- | :--- |
+| `x`, `y`, `z` | 0 | Offset in pixels (`z` points at the viewer: closer = bigger). |
+| `angle` | 0 | Sprite rotation in degrees. |
+| `rotate_x`, `rotate_y`, `rotate_z` | 0 | Rotate the whole strumline in 3D around its centre (degrees). |
+| `fov` | 45 | Perspective field of view (degrees). |
+| `reverse`, `centered` | 0 | Flip the scroll direction (0.5 = notes arrive flat) / move the receptors to the vertical centre. |
+| `flip`, `invert` | 0 | Mirror the lanes / swap neighbouring lanes. |
+| `scale`, `scale_x`, `scale_y`, `alpha` | 1 | Size and opacity multipliers. |
+| `stealth`, `dark` | 0 | Hide the notes / the receptors. Like StepMania, fading notes (`stealth`, `hidden`, `sudden`) flash white on the way out: fully white at half, transparent only in the last half. |
+| `hidden`, `sudden` (+ `hidden_offset`, `sudden_offset`) | 0 | Fade notes near / far from the receptors. |
+| `confusion`, `dizzy`, `orient` | 0 | Spin (turns per beat), spin by distance, point notes along their path. |
+| `drunk`, `tipsy` (+ `drunk_speed`, `tipsy_speed` = 1) | 0 | Sideways sway along the path / bobbing up and down. |
+| `tornado`, `bumpy`, `wave`, `beat`, `zigzag`, `square`, `vibrate` | 0 | Path shapes: swing across lanes, in/out of the screen, speed waves, beat jolts, zigzag, square wave, jitter. |
+| `path_angle` | 0 | Direction the notes come from (degrees). |
+| `speed`, `boost`, `brake` | 1, 0, 0 | Scroll speed multiplier, speed up / slow down as notes approach. |
+
+Notes, receptors, splashes, hold covers and holds (drawn as a bending strip) all follow the path. Sprites stay flat cards facing the screen: 3D rotations (around the strumline's current middle, `lane_pos` offsets included) move them and perspective sizes them; they are never squashed, mirrored or skewed. Hit timing never changes. A song without modifier events renders exactly as before.
+
+**Example (Rhai):**
+```rhai
+fn on_create() {
+    ease_mod_at(16, "drunk", 1.0, 4, "quadOut");
+    ease_mod_at(32, "reverse", 1.0, 2, "quartInOut", "player");
+    ease_mod_at(48, "rotate_x", 40, 4, "sineInOut");
+    for b in 64..96 {
+        set_mod_at(b, "tipsy", if b % 2 == 0 { 1.5 } else { -1.5 });
+        ease_mod_at(b, "tipsy", 0.0, 1, "quartOut");
+    }
+    ease_mod_at(96, "stealth", 0.8, 2, "linear", "opponent");
 }
 ```
 

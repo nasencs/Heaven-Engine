@@ -8,6 +8,37 @@ History before this file exists only in `git log`.
 ## [Unreleased]
 
 ### Added
+- Scripting functions `set_hud_pos(x, y)` / `hud_pos()` (move the whole HUD in screen pixels,
+  like Flixel's `camHUD.x/y`), `set_default_hud_zoom(z)` / `default_hud_zoom()` (the zoom the
+  HUD settles back to, V-Slice's `defaultHUDCameraZoom`; until now the HUD always returned to
+  1.0, so a script could not hold another zoom) and `lane_home(lane)` (receptor centre before
+  `lane_pos` offsets, to lay strumlines out whatever the scroll preferences). New tween props
+  `hud_x`, `hud_y` and `default_hud_zoom` on `"cam"`. `set_note` takes an `alpha` field and
+  `notes()` reports it, for per-note fades (kept apart from the engine's own miss alpha and
+  reset on seek/retry). Needed to port the Psych mod Phantom Train Journey natively.
+- Native modcharts (`play::notes::modchart`): 40 StepMania / NotITG-style modifiers (`drunk`,
+  `tipsy`, `tornado`, `bumpy`, `beat`, `wave`, `zigzag`, `square`, `vibrate`, `reverse`,
+  `centered`, `flip`, `invert`, `stealth`, `dark`, `hidden`, `sudden`, `confusion`, `dizzy`,
+  `orient`, `path_angle`, `speed`, `boost`, `brake`, 3D `rotate_x/y/z` with perspective `z`/`fov`,
+  `scale`, `alpha`, …) per lane, scheduled on a beat timeline with the new scripting functions
+  `set_mod`, `ease_mod`, `set_mod_at`, `ease_mod_at`, `get_mod` and `clear_mods` (Rhai and Lua).
+  The timeline is replayed every frame, so seeking and retries are deterministic; live
+  `set_mod`/`ease_mod` changes are dropped on retry. Receptors, notes, splashes and hold covers
+  follow the path; holds are drawn as path-following meshes (`render::modchart_holds`) while a
+  modifier is active. Songs without modifier events keep the previous renderer path unchanged.
+  A lane target is a layer over the side value (added, or multiplied for neutral-1 modifiers),
+  like StepMania's per-column `movex0` on top of `x`, so per-column and whole-field changes
+  can overlap.
+  Fading notes glow white like StepMania (full glow at half `stealth`/`hidden`/`sudden`,
+  drawn as a sprite/vertex colour above 1, which saturates the texture). 3D field rotations
+  turn the strumline around its current middle (with `lane_pos` offsets), and sprites stay
+  flat: they are no longer squashed by `cos` of `rotate_x`/`rotate_y`, which made centred
+  strumlines orbit like a carousel compared with FunkinModchart.
+- `--skip-cutscenes` (alias `--no-cutscenes`) CLI flag, so test runs do not wait through
+  cutscenes: `play_video` and `start_dialogue` finish at once, and the new scripting function
+  `cutscenes_enabled()` returns `false`, which every built-in song/stage script with a
+  cutscene (Week 3 Pico Mix doppelgangers, Week 6, Week 7, Weekend 1, Eggnog Erect, Stress Pico
+  Mix ending, sserafim intro) checks before cancelling `on_countdown_start` / `on_song_end`.
 - WebAssembly audio effects: `fx_add(target, name, "wasm:<id>")` adds `effects/<id>.wasm`, run
   by an interpreter inside the mixer callback (`core::audio::fx::wasm`), so unlike effect scripts
   it adds no delay and needs no worker thread. The module imports nothing and exports `memory`,
@@ -345,6 +376,82 @@ History before this file exists only in `git log`.
   scenarios are `#[ignore]`d.
 
 ### Fixed
+- `countdown("skip")` called from `on_create` (while the song loads) left the loading screen
+  covering the game: it switched the phase to playing before the load pipeline could hide the
+  screen. It is now remembered and applied when loading ends, and the receptors show at once.
+- `on_update(e)` had no `e.elapsed`, though the scripting docs and LuaLS definitions name it
+  (only `e.dt` was set); Rhai read it as `()`. Both fields are set now, also for
+  `on_menu_update`.
+- Dialogue portraits and boxes now apply their animation `offsets` (V-Slice `Speaker` /
+  `DialogueBox` add them to x/y in screen pixels): Senpai's angry portrait in the Roses
+  (Pico Mix) dialogue rested above the text box because its `[-20, 10]` offset was ignored.
+- `set_prop(id, "alpha"/"x"/"y"/"z", v)` on a text spawned earlier in the same hook (same
+  command batch) is no longer dropped; the Skip prompts of the Pico doppelganger and Eggnog
+  Erect cutscenes showed from the start instead of after the first key press.
+- Pico Mix doppelganger cutscene (`phillyTrainErect.rhai`): the doppelgangers, blood pool and
+  cigarette are placed from the characters' drawn position (`char_top_left` minus their JSON
+  `offsets`), like V-Slice; `char_pos` (the feet anchor) put them below the screen.
+- Eggnog Erect ending: Santa's and the parents' cutscene atlases are spawned hidden at song
+  start (with Santa's stage colour adjustment) and play a non-looping 360-frame clip, so there
+  is no frame without Santa/parents when the cutscene starts and Santa no longer comes back
+  to life during the fade out.
+- Stress Pico Mix: Tankman's bloody mask (`mask-tankman-bloody.png`, 8192x4096) is loaded with
+  his shader at song start instead of on the `EnableMask` event, removing the hitch and the
+  Tankman / Pico / Nene flicker at the mid-song cutscene; the engine still keeps the mask off
+  until `EnableMask`.
+- Otis (`otis-speaker.rhai`) now shows the muzzle flash (`otis-flashes`, additive for 2
+  frames) for each shot, as in V-Slice; Otis firing on every `picospeaker` note and the
+  number of tankmen (one per ~16 notes) match V-Slice and were left as is.
+- Erect/Nightmare and character-variation cutscenes now play: `load_song_chart_in` derives the
+  chart variation from the difficulty when none is given (`erect`/`nightmare` → `erect`,
+  `pico-hard` → `pico`, `bf-easy` → `bf`), so variation sidecar scripts like `eggnog-erect.rhai`,
+  `stress-pico.rhai`, `senpai-pico.rhai` and `roses-pico.rhai` are discovered and their
+  scripts see the right `variation()` value. Previously choosing Erect, Nightmare or a Pico Mix
+  difficulty in Freeplay left `variation` at `default`, so those cutscenes never appeared.
+- `phillyTrainErect.rhai`: ported the missing Pico doppelganger countdown cutscene from
+  `phillyTrainErect.hxc` (spawns the two doppelgangers, blood pool and cigarette from
+  `phillyTrainErect/pico-doppelganger`, `blood-pool` and `cigarette`, plays the cutscene music
+  and sound cues, random shooter/explosion branches, camera pans, Skip prompt with 0.5 s
+  unlock, skip/finish countdown or tragic ending, and cancels opponent hits while mute).
+  It runs on Week 3 stages when Boyfriend is `pico-playable` (Pico Mix), as in V-Slice.
+- Quick Panel (`TAB` side drawer): extended `QuickPanelBgImage` 12 px past the right edge
+  and 4 px past the top/bottom edges so subpixel layout rounding no longer leaves a thin gap
+  showing the menu background along the right border.
+- Camera shake (`shake` / `hud_shake` in `play::camera::stage`): `shake_intensity` and
+  `hud_shake_intensity` are now scaled by `SCREEN_WIDTH` / `SCREEN_HEIGHT` to match Flixel's
+  fractional intensity units (previously `0.01` moved the camera by `0.01` px, making screen
+  shakes in `akage-reimagined`, `blazin'`, `eggnog-erect`, and `sserafim` invisible).
+- `2hot.rhai`: shooting a spraycan no longer leaves the `phillyStreets` sky backdrop (`solid`)
+  pure white for the rest of the song; `set_stage_tints` now scales `solid`'s `#8E9191` base
+  colour instead of resetting it to `#FFFFFF` and preserves the `0.6` alpha on the lightmaps.
+- `phillyBlazin` (`blazin'`): updated `cameraZoom` (`0.9` → `0.75`) and `opponent`/`player`
+  stage positions in `phillyBlazin.json` so Darnell, Pico, and Nene/A-Bot align with V-Slice.
+- `AnimateAtlas::find_frame_label_indices` now falls back to ASCII case-insensitive matching
+  (and `darnell.rhai` uses `"Can Shot"`), fixing the spraycan arc repeating twice in Darnell's
+  intro cutscene when `"can shot"` missed the `"Can Shot"` label and fell back to the full
+  timeline.
+- `sync_countdown` now waits while `countdown_paused` is set or a `CountdownStart` /
+  `CountdownStep` script hook is still pending, preventing the "three" countdown audio/graphic
+  from firing for a frame when skipping a video cutscene into a follow-up cutscene.
+- Animate atlases exported by Better TA Extension with array-formatted filters
+  (`"F": [{"N": "BLF", …}, {"N": "ACF", …}]`) now parse and bake their filters instead of
+  failing to load; fixes missing spraycans in `darnell`/`2hot`, missing Pico and Darnell in
+  `blazin`, and other BTA atlases (`nene-christmas`, `pico-speaker`, character select `nene`).
+- `PlaySound` / `StopSound` script commands now use `try_despawn()` so repeated `stop_snd`
+  calls on the same tag within one tick (such as `darnell_step_finish`) no longer log a Bevy
+  `Entity despawned` warning.
+- Two-stage `on_countdown_start` cutscenes (Weekend 1 / `darnell` video followed by the
+  in-game sprite cutscene) no longer run in parallel or start the song underneath the video:
+  `PlayState::enter_loading_phase` now clears stale `CountdownStart`/`CountdownStep` hooks
+  left from `PlayState::new`, and `start_countdown` deduplicates them so `on_countdown_start`
+  fires once when loading finishes instead of twice in the same tick.
+- `nene-pixel` no longer floats above A-Bot on pixel stages: `nene-pixel.rhai` was adding
+  `+7, +23` on top of `char_top_left` (which already includes the character's drawn `offsets`),
+  pushing A-Bot 23 px too low and 7 px to the right.
+- The script error panel no longer covers the FPS / memory overlay: it sits just below it,
+  following its laid-out height (Simple, Advanced, with or without the Lua GC line), and keeps
+  the corner when the overlay is off. `heaven_app::DebugDisplayBottom` publishes where the
+  overlay ends.
 - Retrying a song (Game Over or pause menu) puts the camera back where the song starts (stage
   focus point, then the chart's camera events at 0 ms) instead of leaving it where it was, which
   showed the stage's edges; and `reset_character` now replaces a special animation still playing

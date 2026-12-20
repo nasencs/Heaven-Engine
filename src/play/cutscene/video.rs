@@ -344,6 +344,11 @@ pub fn tick_video_cutscene_system(
                 state.is_in_cutscene = true;
                 state.set_hud_visible(false, true);
 
+                if state.skip_cutscenes {
+                    info!("play_video('{path}'): skipped (--skip-cutscenes)");
+                    finish_video(&mut commands, &mut state, &mut playlist, &mut vid);
+                    continue;
+                }
                 let resolved = mods
                     .resolve_file(&path)
                     .or_else(|| mods.resolve_file(&format!("{path}.mp4")))

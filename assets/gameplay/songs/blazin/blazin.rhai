@@ -51,7 +51,7 @@ fn on_retry() {
 
 fn on_song_end(ev) {
     if !story_mode() { return; }
-    if !this.has_played_cutscene {
+    if !this.has_played_cutscene && cutscenes_enabled() {
         this.has_played_cutscene = true;
         ev.cancel();
         play_video("gameplay/songs/blazin/cutscene.mp4", "ending");

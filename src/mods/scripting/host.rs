@@ -674,6 +674,10 @@ fn emit_tween_value(target: &TweenTarget, prop: TweenProp, val: f64, ctx: &mut S
             ctx.mutable.hud_zoom = val;
             ctx.mutable.dirty_hud_zoom = true;
         }
+        (TweenTarget::Camera, TweenProp::DefaultHudZoom) => {
+            ctx.mutable.default_hud_zoom = val;
+            ctx.mutable.dirty_default_hud_zoom = true;
+        }
         (TweenTarget::Camera, TweenProp::Angle) => {
             ctx.mutable.cam_angle_deg = val as f32;
             ctx.mutable.dirty_cam_angle = true;
@@ -681,6 +685,14 @@ fn emit_tween_value(target: &TweenTarget, prop: TweenProp, val: f64, ctx: &mut S
         (TweenTarget::Camera, TweenProp::HudAngle) => {
             ctx.mutable.hud_angle_deg = val as f32;
             ctx.mutable.dirty_hud_angle = true;
+        }
+        (TweenTarget::Camera, TweenProp::HudX) => {
+            ctx.mutable.hud_pos[0] = val as f32;
+            ctx.mutable.dirty_hud_pos = true;
+        }
+        (TweenTarget::Camera, TweenProp::HudY) => {
+            ctx.mutable.hud_pos[1] = val as f32;
+            ctx.mutable.dirty_hud_pos = true;
         }
         (TweenTarget::Scroll, TweenProp::Scroll) => {
             ctx.mutable.scroll_speed = val;

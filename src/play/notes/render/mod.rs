@@ -1,3 +1,4 @@
+pub mod modchart_holds;
 pub mod render_sync;
 pub mod render_sync_sustains;
 pub mod sustain_trail;

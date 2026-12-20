@@ -14,6 +14,7 @@ use super::visuals::{
     NoteVisual, ReceptorVisual, StrumlineSkins, SustainBodyVisual, SustainEndVisual,
 };
 use crate::play::notes::data::NoteSprite;
+use crate::play::notes::modchart::{ModchartState, PlaceKind, place};
 use crate::play::notes::skin::NoteStyle;
 use crate::play::notes::strum::{ReceptorAnimState, Strumline};
 
@@ -78,6 +79,12 @@ pub fn sync_arrow_visuals(
         ),
     >,
 ) {
+    let beat = state.conductor.current_beat_time;
+    let time_s = state.conductor.song_position_ms / 1000.0;
+    let beat_ms = state.conductor.beat_length_ms();
+    state.modchart.update(beat, time_s, beat_ms);
+    let modchart_on = state.modchart.is_active();
+
     // Pixel noteskins get their nearest sampler at load time (`visuals::load_skin_texture`).
     // `hud_visible(false)` fades the whole HUD, including the strumline and notes.
     // Receptors keep their Visibility component and scale alpha by `state.hud_alpha`.
@@ -124,6 +131,7 @@ pub fn sync_arrow_visuals(
             .unwrap_or([(0, 0, 52.0, 44.0); 4]);
         let missing_notes = sync_note_pool(
             strumline(&state, is_player),
+            &state.modchart,
             is_player,
             style,
             hud_alpha,
@@ -131,30 +139,62 @@ pub fn sync_arrow_visuals(
             &mut scratch,
             &mut notes,
         );
-        let missing_bodies = sync_sustain_body_pool(
-            strumline(&state, is_player),
-            is_player,
-            style,
-            hud_alpha,
-            sustain_indices,
-            &mut scratch,
-            &mut sustain_bodies,
-        );
-        let missing_ends = sync_sustain_end_pool(
-            strumline(&state, is_player),
-            is_player,
-            style,
-            hud_alpha,
-            sustain_indices,
-            &mut scratch,
-            &mut sustain_ends,
-        );
+        // With an active modchart the holds bend along the note path: they are drawn as
+        // meshes (`modchart_holds`) and the straight sprites stay hidden.
+        let (missing_bodies, missing_ends) = if modchart_on {
+            hide_side_sprites(is_player, &mut sustain_bodies, |v| {
+                (v.is_player, &mut v.assigned_idx)
+            });
+            hide_side_sprites(is_player, &mut sustain_ends, |v| {
+                (v.is_player, &mut v.assigned_idx)
+            });
+            (0, 0)
+        } else {
+            (
+                sync_sustain_body_pool(
+                    strumline(&state, is_player),
+                    is_player,
+                    style,
+                    hud_alpha,
+                    sustain_indices,
+                    &mut scratch,
+                    &mut sustain_bodies,
+                ),
+                sync_sustain_end_pool(
+                    strumline(&state, is_player),
+                    is_player,
+                    style,
+                    hud_alpha,
+                    sustain_indices,
+                    &mut scratch,
+                    &mut sustain_ends,
+                ),
+            )
+        };
         // Dense charts can need more sprites than the warm pool holds: grow it so the missing
         // notes get a sprite next frame instead of not being drawn at all.
         if let Some(assets) = side_assets {
             spawn_note_visuals(&mut commands, assets, is_player, pool_growth(missing_notes));
             let missing_holds = missing_bodies.max(missing_ends);
             spawn_hold_visuals(&mut commands, assets, is_player, pool_growth(missing_holds));
+        }
+    }
+}
+
+/// Hides and unassigns one side's sprites of a hold pool.
+fn hide_side_sprites<
+    V: Component<Mutability = bevy::ecs::component::Mutable>,
+    F: bevy::ecs::query::QueryFilter,
+>(
+    is_player: bool,
+    pool: &mut Query<(Entity, &mut V, &mut Sprite, &mut Transform, &mut Visibility), F>,
+    side_and_slot: impl Fn(&mut V) -> (bool, &mut Option<usize>),
+) {
+    for (_, mut vis, _, _, mut visibility) in pool.iter_mut() {
+        let (side, slot) = side_and_slot(&mut vis);
+        if side == is_player {
+            *slot = None;
+            set_visibility(&mut visibility, Visibility::Hidden);
         }
     }
 }
@@ -181,6 +221,7 @@ fn sync_receptors(
     )>,
 ) {
     let beat_time = state.conductor.current_beat_time;
+    let modchart = &state.modchart;
     for (mut rec, mut sprite, mut transform, mut anim) in receptors.iter_mut() {
         let style = styles[usize::from(rec.is_player)];
         let strum = if rec.is_player {
@@ -192,13 +233,28 @@ fn sync_receptors(
             strum.receptors[rec.lane].on_confirm_anim_finished();
         }
         let rec_state = &strum.receptors[rec.lane];
+        let placed = modchart.is_active().then(|| {
+            place(
+                &strum.mod_layout(rec.lane),
+                modchart.lane(rec.is_player, rec.lane),
+                modchart.clock,
+                0.0,
+                0.0,
+                PlaceKind::Receptor,
+            )
+        });
+        let (mod_pos, mod_angle, mod_scale, mod_alpha) = match placed {
+            Some(p) if p.visible => (Some(p.pos), p.angle_deg, p.scale, p.alpha),
+            Some(_) => (None, 0.0, Vec2::ZERO, 0.0),
+            None => (None, 0.0, Vec2::ONE, 1.0),
+        };
         let z = {
             let t: &Transform = &transform;
             t.translation.z
         };
         let base_scale = style.strum_scale * strum.display_scale() * strum.bop.factor(beat_time);
-        let sx = base_scale * rec_state.mod_scale[0];
-        let sy = base_scale * rec_state.mod_scale[1];
+        let sx = base_scale * rec_state.mod_scale[0] * mod_scale.x;
+        let sy = base_scale * rec_state.mod_scale[1] * mod_scale.y;
         let f_off = anim.current_frame_offset();
         let anim_off = anim.current_offset();
         let flip = anim.current_flip();
@@ -211,14 +267,17 @@ fn sync_receptors(
         } else {
             0.0
         };
-        let rot = Quat::from_rotation_z(-rec_state.mod_angle_deg.to_radians() + frame_rot);
+        let rot =
+            Quat::from_rotation_z(-(rec_state.mod_angle_deg + mod_angle).to_radians() + frame_rot);
         let middle_alpha = strum.middlescroll_alpha();
+        let anchor =
+            mod_pos.unwrap_or_else(|| Vec2::new(strum.lane_x(rec.lane), strum.lane_y(rec.lane)));
         set_sprite_flip(&mut sprite, flip[0], flip[1]);
         set_transform_full(
             &mut transform,
             Vec3::new(
-                strum.lane_x(rec.lane) + (f_off[0] - anim_off[0]) * sx,
-                strum.lane_y(rec.lane) + rec_state.y_offset + (f_off[1] + anim_off[1]) * sy,
+                anchor.x + (f_off[0] - anim_off[0]) * sx,
+                anchor.y + rec_state.y_offset + (f_off[1] + anim_off[1]) * sy,
                 z,
             ),
             Vec3::new(sx, sy, 1.0),
@@ -233,6 +292,7 @@ fn sync_receptors(
                 style.strum_alpha
                     * rec_state.alpha
                     * rec_state.mod_alpha
+                    * mod_alpha
                     * middle_alpha
                     * hud_alpha,
             ),
@@ -254,8 +314,10 @@ fn sync_receptors(
     }
 }
 
+#[allow(clippy::too_many_arguments)] // One pool pass needs its strumline, skin and modchart.
 fn sync_note_pool(
     strum: &Strumline,
+    modchart: &ModchartState,
     is_player: bool,
     style: &NoteStyle,
     hud_alpha: f32,
@@ -298,6 +360,8 @@ fn sync_note_pool(
         let (_, f_off, rotated) = note_frames[vis.lane];
         apply_note_transform(
             strum,
+            modchart,
+            is_player,
             style,
             vis_pos,
             note,
@@ -329,6 +393,8 @@ fn sync_note_pool(
             set_atlas_index(&mut sprite, tex_idx);
             apply_note_transform(
                 strum,
+                modchart,
+                is_player,
                 style,
                 vis_pos,
                 note,
@@ -347,6 +413,8 @@ fn sync_note_pool(
 #[allow(clippy::too_many_arguments)]
 fn apply_note_transform(
     strum: &Strumline,
+    modchart: &ModchartState,
+    is_player: bool,
     style: &NoteStyle,
     vis_pos: f64,
     note: &NoteSprite,
@@ -363,41 +431,98 @@ fn apply_note_transform(
     let mod_alpha = rec_state.map_or(1.0, |r| r.mod_alpha);
     let mod_angle = rec_state.map_or(0.0, |r| r.mod_angle_deg);
 
-    let y = strum.note_y_at(lane_idx, note.data.time_ms, vis_pos)
-        + style.notes_offset[1]
-        + note.y_offset;
-    if y < -520.0 || y > 520.0 {
-        set_visibility(visibility, Visibility::Hidden);
-        return;
-    }
+    let (anchor, path_angle, path_scale, path_alpha, glow) = if modchart.is_active() {
+        let y_off = strum.scroll_distance_px(note.data.time_ms, vis_pos);
+        let beat_ms = modchart.clock.beat_ms.max(1.0);
+        let beats_away = ((note.data.time_ms - vis_pos) / beat_ms) as f32;
+        let p = place(
+            &strum.mod_layout(lane_idx),
+            modchart.lane(is_player, lane_idx),
+            modchart.clock,
+            y_off,
+            beats_away,
+            PlaceKind::Note,
+        );
+        let off_screen = p.pos.x.abs() > 1000.0 || p.pos.y.abs() > 700.0;
+        if !p.visible || off_screen || p.alpha <= 0.001 {
+            set_visibility(visibility, Visibility::Hidden);
+            return;
+        }
+        let anchor = Vec2::new(
+            p.pos.x + style.notes_offset[0],
+            p.pos.y + style.notes_offset[1] + note.y_offset,
+        );
+        (anchor, p.angle_deg, p.scale, p.alpha, p.glow)
+    } else {
+        let y = strum.note_y_at(lane_idx, note.data.time_ms, vis_pos)
+            + style.notes_offset[1]
+            + note.y_offset;
+        if y < -520.0 || y > 520.0 {
+            set_visibility(visibility, Visibility::Hidden);
+            return;
+        }
+        (
+            Vec2::new(strum.lane_x(lane_idx) + style.notes_offset[0], y),
+            0.0,
+            Vec2::ONE,
+            1.0,
+            0.0,
+        )
+    };
     set_visibility(visibility, Visibility::Visible);
     let z = {
         let t: &Mut<'_, Transform> = &*transform;
         t.translation.z
     };
     let base_scale = style.notes_scale * strum.display_scale();
-    let sx = base_scale * mod_scale[0];
-    let sy = base_scale * mod_scale[1];
-    let rot_z = -mod_angle.to_radians() + if rotated { FRAC_PI_2 } else { 0.0 };
+    let sx = base_scale * mod_scale[0] * path_scale.x;
+    let sy = base_scale * mod_scale[1] * path_scale.y;
+    let rot_z = -(mod_angle + path_angle).to_radians() + if rotated { FRAC_PI_2 } else { 0.0 };
     let rot = Quat::from_rotation_z(rot_z);
     set_transform_full(
         transform,
         Vec3::new(
-            strum.lane_x(lane_idx) + style.notes_offset[0] + frame_offset[0] * sx,
-            y + frame_offset[1] * sy,
+            anchor.x + frame_offset[0] * sx,
+            anchor.y + frame_offset[1] * sy,
             z,
         ),
         Vec3::new(sx, sy, 1.0),
         rot,
     );
     let tint = if note.desaturated { 0.65 } else { 1.0 };
+    let alpha = style.notes_alpha
+        * note.alpha
+        * note.script_alpha
+        * mod_alpha
+        * path_alpha
+        * strum.middlescroll_alpha()
+        * hud_alpha;
+    if glow > 0.0 {
+        // Sprite colours multiply the texture: a factor above 1 saturates every lit texel
+        // toward white (outlines stay dark), the look of StepMania's note glow.
+        let gain = Color::srgb(tint, tint, tint).to_linear().red * glow_gain(glow);
+        set_sprite_color(sprite, Color::linear_rgba(gain, gain, gain, alpha));
+        return;
+    }
     set_sprite_color(
         sprite,
         Color::srgba(
             tint,
             tint,
             tint,
-            style.notes_alpha * note.alpha * mod_alpha * strum.middlescroll_alpha() * hud_alpha,
+            style.notes_alpha
+                * note.alpha
+                * note.script_alpha
+                * mod_alpha
+                * path_alpha
+                * strum.middlescroll_alpha()
+                * hud_alpha,
         ),
     );
+}
+
+/// Colour multiplier for a modchart glow of `glow` (0..1).
+pub(crate) fn glow_gain(glow: f32) -> f32 {
+    const MAX_GAIN: f32 = 24.0;
+    1.0 + (MAX_GAIN - 1.0) * glow.clamp(0.0, 1.0) * glow.clamp(0.0, 1.0)
 }

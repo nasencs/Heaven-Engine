@@ -80,9 +80,9 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "playlist",
-        signature: "story_mode() / set_story_mode(b) / playlist() / set_playlist(arr) / campaign_score()",
+        signature: "story_mode() / set_story_mode(b) / playlist() / set_playlist(arr) / campaign_score() / cutscenes_enabled()",
         category: "gameplay",
-        summary: "Story playlist queue inspection and mutation",
+        summary: "Story playlist queue inspection and mutation; cutscenes_enabled() is false with --skip-cutscenes",
     },
     ScriptApiDoc {
         name: "cam",
@@ -92,9 +92,9 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "hud_cam",
-        signature: "hud_zoom() / hud_angle() / set_hud_angle(deg) / fade(hex, s, in, hud) / flash(hex, s)",
+        signature: "hud_zoom() / default_hud_zoom() / set_default_hud_zoom(z) / hud_angle() / set_hud_angle(deg) / hud_pos() / set_hud_pos(x, y) / fade(hex, s, in, hud) / flash(hex, s)",
         category: "hud",
-        summary: "HUD camera angle, flash and fades",
+        summary: "HUD camera zoom it settles to, angle, screen offset (tween props hud_x / hud_y / default_hud_zoom), flash and fades",
     },
     ScriptApiDoc {
         name: "icons",
@@ -154,13 +154,19 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
         name: "notes",
         signature: "notes() / add_note(t, dir, len, kind) / kill_note(id) / set_note(id, map)",
         category: "notes",
-        summary: "Active note inspection and mutation",
+        summary: "Active note inspection and mutation (set_note fields: time, dir, len, kind, scoreable, alpha)",
     },
     ScriptApiDoc {
         name: "strums",
-        signature: "lane_pos(l, x, y) / strum_anim(l, state) / splash(l) / strum_style(side, sc, sp) / vwoosh(side, in)",
+        signature: "lane_pos(l, x, y) / lane_home(l) / strum_anim(l, state) / splash(l) / strum_style(side, sc, sp) / vwoosh(side, in)",
         category: "notes",
         summary: "Strumline receptor animations, modchart and vwoosh",
+    },
+    ScriptApiDoc {
+        name: "modchart",
+        signature: "set_mod(name, v[, target]) / ease_mod(name, v, beats, ease[, target]) / set_mod_at(beat, name, v[, target]) / ease_mod_at(beat, name, v, beats, ease[, target]) / get_mod(name[, target]) / clear_mods([target])",
+        category: "notes",
+        summary: "StepMania-style modifiers (drunk, tipsy, reverse, rotate_x, stealth, ...) on a beat timeline; target = \"both\", \"player\", \"opponent\" or lane 0-7 (lane targets add to the side value)",
     },
     ScriptApiDoc {
         name: "props",

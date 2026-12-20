@@ -873,6 +873,13 @@ fn api_countdown(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Script
     Ok(ScriptValue::Null)
 }
 
+/// False when the game runs with `--skip-cutscenes`; scripts skip their cutscenes then.
+fn api_cutscenes_enabled(
+    ctx: &mut ScriptContext,
+    _: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    Ok(ScriptValue::Bool(ctx.snapshot.cutscenes_enabled))
+}
 fn api_story_mode(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValue, String> {
     Ok(ScriptValue::Bool(ctx.snapshot.story_mode))
 }
@@ -1049,6 +1056,7 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["seek"], &[1], api_seek),
         ScriptApiEntry::new(&["countdown"], &[1], api_countdown),
         ScriptApiEntry::new(&["story_mode"], &[0], api_story_mode),
+        ScriptApiEntry::new(&["cutscenes_enabled"], &[0], api_cutscenes_enabled),
         ScriptApiEntry::new(&["set_story_mode"], &[1], api_set_story_mode),
         ScriptApiEntry::new(&["playlist"], &[0], api_playlist),
         ScriptApiEntry::new(&["set_playlist"], &[1], api_set_playlist),

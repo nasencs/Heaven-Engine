@@ -1,6 +1,10 @@
 // Tankman Battlefield (Erect) stage script (ported from tankmanBattlefieldErect.hxc to heaven-engine Rhai)
 
-fn apply_tankman_shaders(use_alt_mask) {
+// The bloody mask is passed from the start, as V-Slice's `loadAltMask` does in `addCharacter`:
+// it is 8192x4096, and loading it on `EnableMask` stalled the game and hid Tankman until it
+// arrived. The engine keeps it switched off until the `EnableMask` event
+// (`StageShaderRuntime::tankman_alt_mask`), so the event needs no script work.
+fn apply_tankman_shaders() {
     // AdjustColor order in set_drop_shadow is (hue, saturation, brightness, contrast).
     // Original HScript setAdjustColor(-46, -38, -25, -20) is (brightness, hue, contrast, saturation).
     set_drop_shadow("bf", "#DFEF3C", 90.0, 15.0, 1.0, 0.1, -38.0, -20.0, -46.0, -25.0, "", 0.5);
@@ -15,7 +19,7 @@ fn apply_tankman_shaders(use_alt_mask) {
     }
 
     let dad_id = char_id("dad");
-    if dad_id == "tankman-bloody" && use_alt_mask {
+    if dad_id == "tankman-bloody" {
         set_drop_shadow("dad", "#DFEF3C", 25.0, 15.0, 1.0, 0.3, -38.0, -20.0, -46.0, -25.0, "gameplay/stages/tankmanBattlefieldErect/masks/mask-tankman-bloody.png", 1.0);
     } else {
         set_drop_shadow("dad", "#DFEF3C", 25.0, 15.0, 1.0, 0.3, -38.0, -20.0, -46.0, -25.0, "", 0.5);
@@ -23,7 +27,7 @@ fn apply_tankman_shaders(use_alt_mask) {
 }
 
 fn on_create() {
-    apply_tankman_shaders(false);
+    apply_tankman_shaders();
 }
 
 fn on_beat() {
@@ -32,16 +36,10 @@ fn on_beat() {
     }
 }
 
-fn on_event(ev) {
-    if ev.get("kind") == "EnableMask" {
-        apply_tankman_shaders(true);
-    }
-}
-
 fn on_game_over() {
     clear_shader("bf");
 }
 
 fn on_retry() {
-    apply_tankman_shaders(false);
+    apply_tankman_shaders();
 }

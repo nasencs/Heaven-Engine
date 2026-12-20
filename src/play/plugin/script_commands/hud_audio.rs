@@ -192,7 +192,7 @@ pub(super) fn handle_hud_audio_cmd(
         } => {
             for (ent, tagged) in &hud_texts.tagged_sounds {
                 if tagged.tag == *tag {
-                    commands.entity(ent).despawn();
+                    commands.entity(ent).try_despawn();
                 }
             }
             let resolved = resolve_audio_asset_path(&scripts.mods, path);
@@ -213,7 +213,7 @@ pub(super) fn handle_hud_audio_cmd(
         ScriptCommand::StopSound(tag) => {
             for (ent, tagged) in &hud_texts.tagged_sounds {
                 if tagged.tag == *tag {
-                    commands.entity(ent).despawn();
+                    commands.entity(ent).try_despawn();
                 }
             }
         }

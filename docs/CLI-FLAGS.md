@@ -24,6 +24,7 @@ explicitly. Unknown flags are ignored.
 | `--botplay` | `--bot-play`, `--wb` | bool | `false` | Botplay on the player strumline. |
 | `--practice` | | bool | `false` | Practice mode (no game over at zero health). |
 | `--minimal` | | bool | `false` | Minimal mode: no stage or characters. |
+| `--skip-cutscenes` | `--no-cutscenes` | bool | `false` | Skip cutscenes (for tests): `play_video` and `start_dialogue` finish at once, and `cutscenes_enabled()` returns `false` so song and stage scripts skip their own (Eggnog, Stress, Pico Mix doppelgangers, …). |
 | `--upscroll` / `--downscroll` | | bool | upscroll | Note scroll direction. |
 | `--rate:<f64>` | `--playback-rate` | f64 | `1.0` | Playback rate multiplier. |
 | `--start-ms:<f64>` | | f64 | `0.0` | Start position in milliseconds. |

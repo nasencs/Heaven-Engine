@@ -124,6 +124,7 @@ pub const SCRIPT_EVENT_FIELD_NAMES: &[&str] = &[
     "beat",
     "measure",
     "dt",
+    "elapsed",
     "name",
     "value",
     "data",

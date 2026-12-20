@@ -70,6 +70,76 @@ fn fade_hud_supports_partial_alpha_and_instant_snap() {
 }
 
 #[test]
+fn camera_shake_scales_flixel_intensity_by_viewport_dimensions() {
+    use crate::utils::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
+
+    let mut state = PlayState::new(PlayStateParams::default());
+    state.camera.shake_intensity = 0.01;
+    state.camera.shake_timer_s = 1.0;
+    state.camera.hud_shake_intensity = 0.01;
+    state.camera.hud_shake_timer_s = 1.0;
+
+    let mut max_game_x = 0.0_f32;
+    let mut max_game_y = 0.0_f32;
+    let mut max_hud_x = 0.0_f32;
+    let mut max_hud_y = 0.0_f32;
+    for _ in 0..20 {
+        state.advance_tweens(1.0 / 60.0);
+        max_game_x = max_game_x.max(state.camera.shake_offset[0].abs());
+        max_game_y = max_game_y.max(state.camera.shake_offset[1].abs());
+        max_hud_x = max_hud_x.max(state.camera.hud_shake_offset[0].abs());
+        max_hud_y = max_hud_y.max(state.camera.hud_shake_offset[1].abs());
+    }
+
+    assert!(max_game_x > 1.0 && max_game_x <= 0.01 * SCREEN_WIDTH + 1e-3);
+    assert!(max_game_y > 1.0 && max_game_y <= 0.01 * SCREEN_HEIGHT + 1e-3);
+    assert!(max_hud_x > 1.0 && max_hud_x <= 0.01 * SCREEN_WIDTH + 1e-3);
+    assert!(max_hud_y > 1.0 && max_hud_y <= 0.01 * SCREEN_HEIGHT + 1e-3);
+
+    // Expiring the timer zeroes both offsets cleanly.
+    state.advance_tweens(1.0);
+    assert_eq!(state.camera.shake_offset, [0.0, 0.0]);
+    assert_eq!(state.camera.hud_shake_offset, [0.0, 0.0]);
+}
+
+#[test]
+fn enter_loading_phase_clears_stale_countdown_hooks_so_start_fires_once() {
+    let mut state = PlayState::new(PlayStateParams::default());
+    assert_eq!(
+        state
+            .pending_hooks
+            .iter()
+            .filter(|(k, _)| *k == crate::scripting::HookKind::CountdownStart)
+            .count(),
+        1
+    );
+
+    state.enter_loading_phase();
+    assert_eq!(
+        state
+            .pending_hooks
+            .iter()
+            .filter(|(k, _)| matches!(
+                k,
+                crate::scripting::HookKind::CountdownStart
+                    | crate::scripting::HookKind::CountdownStep
+            ))
+            .count(),
+        0
+    );
+
+    state.start_countdown();
+    assert_eq!(
+        state
+            .pending_hooks
+            .iter()
+            .filter(|(k, _)| *k == crate::scripting::HookKind::CountdownStart)
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn start_countdown_retriggers_strumline_fade_in_after_cutscene() {
     let mut state = PlayState::new(PlayStateParams::default());
     // Simulate a 4s cutscene elapsing while HUD was hidden, finishing initial fade-in tweens.

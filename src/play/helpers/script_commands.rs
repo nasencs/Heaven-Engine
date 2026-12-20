@@ -9,6 +9,7 @@ use super::super::notes::data::NoteDirection;
 use super::super::notes::strum::{ReceptorState, Strumline};
 use super::super::playlist::PlayStatePlaylist;
 use super::super::scene::PlayState;
+use super::super::types::PlayPhase;
 use super::super::types::{PauseMode, SongEventData};
 
 fn parse_judgement(raw: &str) -> Option<Judgement> {
@@ -30,6 +31,7 @@ fn mutate_strumline_note(
     length_ms: Option<f64>,
     kind: Option<&str>,
     scoreable: Option<bool>,
+    alpha: Option<f32>,
 ) -> bool {
     let Some(note) = strum.notes.iter_mut().find(|n| n.data.id == id) else {
         return false;
@@ -53,6 +55,9 @@ fn mutate_strumline_note(
     }
     if let Some(sc) = scoreable {
         note.data.scoreable = sc;
+    }
+    if let Some(a) = alpha {
+        note.script_alpha = a.clamp(0.0, 1.0);
     }
     if time_ms.is_some() {
         strum
@@ -485,6 +490,32 @@ impl PlayState {
                 }
                 true
             }
+            ScriptCommand::ScheduleMod {
+                modifier,
+                target,
+                start_beat,
+                len_beats,
+                value,
+                ease,
+            } => {
+                let start = start_beat.unwrap_or(self.conductor.current_beat_time);
+                self.modchart.timeline.add(
+                    *modifier,
+                    *target,
+                    crate::play::notes::modchart::ModEvent {
+                        start_beat: start,
+                        len_beats: *len_beats,
+                        value: *value,
+                        ease: *ease,
+                        live: start_beat.is_none(),
+                    },
+                );
+                true
+            }
+            ScriptCommand::ClearMods { target } => {
+                self.modchart.timeline.clear(*target);
+                true
+            }
             ScriptCommand::ResetLanes => {
                 for rec in &mut self.player_strumline.receptors {
                     rec.reset_modchart();
@@ -551,6 +582,7 @@ impl PlayState {
                 length_ms,
                 kind,
                 scoreable,
+                alpha,
             } => {
                 if !mutate_strumline_note(
                     &mut self.player_strumline,
@@ -560,6 +592,7 @@ impl PlayState {
                     *length_ms,
                     kind.as_deref(),
                     *scoreable,
+                    *alpha,
                 ) {
                     mutate_strumline_note(
                         &mut self.opponent_strumline,
@@ -569,6 +602,7 @@ impl PlayState {
                         *length_ms,
                         kind.as_deref(),
                         *scoreable,
+                        *alpha,
                     );
                 }
                 true
@@ -760,7 +794,16 @@ impl PlayState {
                 true
             }
             ScriptCommand::ControlCountdown { action } => {
-                match action.trim().to_ascii_lowercase().as_str() {
+                let action = action.trim().to_ascii_lowercase();
+                if self.phase == PlayPhase::Loading {
+                    // Leaving the loading phase here would keep the loading screen up: the
+                    // load pipeline starts the countdown (or the song) when it finishes.
+                    if matches!(action.as_str(), "skip" | "end") {
+                        self.skip_countdown = true;
+                    }
+                    return true;
+                }
+                match action.as_str() {
                     "start" | "restart" => self.start_countdown(),
                     "pause" => self.countdown_paused = true,
                     "resume" => self.countdown_paused = false,

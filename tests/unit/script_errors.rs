@@ -23,3 +23,14 @@ fn overlay_style_is_orange_mono_11() {
     assert!(SCRIPT_ERROR_HINT.contains("Backspace"));
     assert!(SCRIPT_ERROR_HINT.contains("Shift+S"));
 }
+
+#[test]
+fn the_error_panel_sits_below_the_performance_overlay() {
+    // Hidden overlay: the panel keeps the corner.
+    assert_eq!(script_error_panel_top(0.0), 16.0);
+    // Shown overlay (Simple is shorter than Advanced): the panel follows its bottom edge.
+    let simple = script_error_panel_top(40.0);
+    let advanced = script_error_panel_top(80.0);
+    assert!(simple > 40.0 && advanced > 80.0);
+    assert_eq!(advanced - simple, 40.0);
+}

@@ -29,7 +29,7 @@ fn on_retry() {
 }
 
 fn on_countdown_start(ev) {
-    if !this.has_played_cutscene {
+    if !this.has_played_cutscene && cutscenes_enabled() {
         this.has_played_cutscene = true;
         ev.cancel();
         play_video("gameplay/songs/stress/pico/cutscene.mkv", "starting");
@@ -37,7 +37,7 @@ fn on_countdown_start(ev) {
 }
 
 fn on_song_end(ev) {
-    if !this.has_played_end_cutscene {
+    if !this.has_played_end_cutscene && cutscenes_enabled() {
         this.has_played_end_cutscene = true;
         ev.cancel();
         start_stress_pico_end_cutscene();

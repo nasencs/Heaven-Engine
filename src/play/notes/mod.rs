@@ -4,6 +4,7 @@
 pub mod data;
 pub mod effects;
 pub mod gameplay;
+pub mod modchart;
 pub mod render;
 pub mod skin;
 pub mod skin_swap;

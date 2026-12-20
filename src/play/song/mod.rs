@@ -162,7 +162,8 @@ pub fn load_song_chart_in(
         .find(|(k, _)| k.eq_ignore_ascii_case(&diff_key))
         .map(|(_, v)| v);
 
-    let mut chart = merge_metadata(song_id, &diff_key, variation, &meta, overlay);
+    let effective_variation = difficulty::resolve_variation(&diff_key, variation);
+    let mut chart = merge_metadata(song_id, &diff_key, &effective_variation, &meta, overlay);
     chart.events = crate::play::camera::events::load_song_events(&events_path, &diff_key);
     chart.player_notes = notes.player_notes;
     chart.opponent_notes = notes.opponent_notes;

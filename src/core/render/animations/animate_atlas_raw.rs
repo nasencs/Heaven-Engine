@@ -326,17 +326,42 @@ pub(super) struct SymbolInstanceRaw {
 }
 
 /// Filters of a symbol instance. Only the blur and adjust-colour filters are read; others
-/// (glow, drop shadow, …) are ignored.
+/// (glow, drop shadow, …) are ignored. Supports both standard Adobe Animate object form
+/// (`{"BLF": …, "ACF": …}`) and Better TA Extension array form (`[{"N": "BLF", …}, …]`).
 #[derive(Deserialize)]
-pub(super) struct FiltersRaw {
-    #[serde(rename = "BLF", alias = "BlurFilter")]
-    blur: Option<BlurFilterRaw>,
-    #[serde(rename = "ACF", alias = "AdjustColorFilter")]
-    adjust: Option<AdjustColorFilterRaw>,
+#[serde(untagged)]
+pub(super) enum FiltersRaw {
+    Object {
+        #[serde(rename = "BLF", alias = "BlurFilter")]
+        blur: Option<BlurFilterRaw>,
+        #[serde(rename = "ACF", alias = "AdjustColorFilter")]
+        adjust: Option<AdjustColorFilterRaw>,
+    },
+    List(Vec<FilterListItemRaw>),
 }
 
 #[derive(Deserialize)]
-struct BlurFilterRaw {
+pub(super) struct FilterListItemRaw {
+    #[serde(rename = "N", alias = "name", default)]
+    name: String,
+    #[serde(rename = "BLX", alias = "blurX", default)]
+    blur_x: f32,
+    #[serde(rename = "BLY", alias = "blurY", default)]
+    blur_y: f32,
+    #[serde(rename = "Q", alias = "quality", default = "default_quality")]
+    quality: u8,
+    #[serde(rename = "BRT", alias = "brightness", default)]
+    brightness: f32,
+    #[serde(rename = "CT", alias = "contrast", default)]
+    contrast: f32,
+    #[serde(rename = "SAT", alias = "saturation", default)]
+    saturation: f32,
+    #[serde(rename = "H", alias = "hue", default)]
+    hue: f32,
+}
+
+#[derive(Deserialize)]
+pub(super) struct BlurFilterRaw {
     #[serde(rename = "BLX", alias = "blurX", default)]
     x: f32,
     #[serde(rename = "BLY", alias = "blurY", default)]
@@ -350,7 +375,7 @@ fn default_quality() -> u8 {
 }
 
 #[derive(Deserialize)]
-struct AdjustColorFilterRaw {
+pub(super) struct AdjustColorFilterRaw {
     #[serde(rename = "BRT", alias = "brightness", default)]
     brightness: f32,
     #[serde(rename = "CT", alias = "contrast", default)]
@@ -363,12 +388,38 @@ struct AdjustColorFilterRaw {
 
 impl FiltersRaw {
     fn convert(self) -> Option<AnimateFilters> {
-        let blur = self
-            .blur
+        let (blur_raw, adjust_raw) = match self {
+            Self::Object { blur, adjust } => (blur, adjust),
+            Self::List(items) => {
+                let mut blur = None;
+                let mut adjust = None;
+                for item in items {
+                    match item.name.as_str() {
+                        "BLF" | "BlurFilter" => {
+                            blur = Some(BlurFilterRaw {
+                                x: item.blur_x,
+                                y: item.blur_y,
+                                quality: item.quality,
+                            });
+                        }
+                        "ACF" | "AdjustColorFilter" => {
+                            adjust = Some(AdjustColorFilterRaw {
+                                brightness: item.brightness,
+                                contrast: item.contrast,
+                                saturation: item.saturation,
+                                hue: item.hue,
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+                (blur, adjust)
+            }
+        };
+        let blur = blur_raw
             .filter(|b| b.x > 0.0 || b.y > 0.0)
             .map(|b| ([b.x.max(0.0), b.y.max(0.0)], b.quality.clamp(1, 3)));
-        let adjust = self
-            .adjust
+        let adjust = adjust_raw
             .map(|a| [a.brightness, a.contrast, a.saturation, a.hue])
             .filter(|a| a.iter().any(|v| *v != 0.0));
         (blur.is_some() || adjust.is_some()).then_some(AnimateFilters { blur, adjust })

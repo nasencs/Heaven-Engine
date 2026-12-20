@@ -116,6 +116,13 @@ impl Strumline {
         }
     }
 
+    /// Shows the receptors without the countdown fade-in (a skipped countdown).
+    pub fn show_arrows(&mut self) {
+        for rec in &mut self.receptors {
+            rec.show_now();
+        }
+    }
+
     pub fn fade_out_arrows(&mut self) {
         for rec in &mut self.receptors {
             rec.start_fade_out();

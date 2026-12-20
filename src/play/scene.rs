@@ -52,6 +52,8 @@ pub struct PlayState {
     pub is_in_cutscene: bool,
     /// Cutscene timelines of this song (`cutscene::timeline`).
     pub cutscenes: crate::play::cutscene::timeline::CutsceneQueue,
+    /// Native modchart: modifier timeline and this frame's values (`set_mod` & co.).
+    pub modchart: super::notes::modchart::ModchartState,
     pub cutscene_dialogue_active: bool,
     pub cutscene_video_active: bool,
     pub cutscene_dialogue_speaker: String,
@@ -59,6 +61,9 @@ pub struct PlayState {
     pub is_practice_mode: bool,
     pub is_bot_play_mode: bool,
     pub is_minimal_mode: bool,
+    /// `--skip-cutscenes`: `play_video` and `start_dialogue` finish at once and
+    /// `cutscenes_enabled()` is false for scripts.
+    pub skip_cutscenes: bool,
     pub loop_song: bool,
     pub is_player_dying: bool,
     pub may_pause_game: bool,
@@ -95,6 +100,9 @@ pub struct PlayState {
     pub countdown_ticks_remaining: i32,
     pub countdown_timer_s: f64,
     pub countdown_paused: bool,
+    /// `countdown("skip")` called while the song loads (e.g. from `on_create`): the song
+    /// starts right after loading instead of counting down, like Psych's `skipCountdown`.
+    pub skip_countdown: bool,
     /// Seconds left of the pause a retry makes before the countdown: the old notes fly off
     /// meanwhile, then the new ones slide in (V-Slice's "vwoosh"). Zero when not retrying.
     pub retry_delay_s: f64,
@@ -337,6 +345,7 @@ impl PlayState {
             is_in_countdown: true,
             is_in_cutscene: false,
             cutscenes: Default::default(),
+            modchart: super::notes::modchart::ModchartState::default(),
             cutscene_dialogue_active: false,
             cutscene_video_active: false,
             cutscene_dialogue_speaker: String::new(),
@@ -344,6 +353,7 @@ impl PlayState {
             is_practice_mode: params.practice_mode,
             is_bot_play_mode: params.bot_play_mode,
             is_minimal_mode: params.minimal_mode,
+            skip_cutscenes: params.skip_cutscenes,
             loop_song: params.loop_song,
             is_player_dying: false,
             may_pause_game: true,
@@ -377,6 +387,7 @@ impl PlayState {
             countdown_ticks_remaining: 4,
             countdown_timer_s: 0.0,
             countdown_paused: false,
+            skip_countdown: false,
             retry_delay_s: 0.0,
             pending_countdown_step: None,
             pending_miss_sfx: false,
@@ -522,6 +533,7 @@ impl PlayState {
 
     pub fn enter_loading_phase(&mut self) {
         self.phase = PlayPhase::Loading;
+        self.skip_countdown = false;
         self.shader_warmup = false;
         self.is_in_countdown = false;
         self.countdown_paused = false;
@@ -530,6 +542,9 @@ impl PlayState {
         self.countdown_timer_s = 0.0;
         self.pending_countdown_step = None;
         self.last_raw_audio_ms = None;
+        self.pending_hooks.retain(|(kind, _)| {
+            !matches!(kind, HookKind::CountdownStart | HookKind::CountdownStep)
+        });
         // Keep a load error readable: it is what the capture runner and the HUD report.
         if !self.critical_failure {
             self.status_message = "Loading assets...".to_string();
@@ -550,11 +565,20 @@ impl PlayState {
         let offset_ms = self.start_timestamp_ms - self.conductor.beat_length_ms() * 4.0;
         self.conductor.update(offset_ms);
         self.status_message = "3... 2... 1... GO!".to_string();
+        self.pending_hooks.retain(|(kind, _)| {
+            !matches!(kind, HookKind::CountdownStart | HookKind::CountdownStep)
+        });
         // `start` cutscenes play first; the countdown starts again once they end.
         if self.cutscenes.trigger_start() {
             self.countdown_paused = true;
             self.pending_countdown_step = None;
             self.is_in_cutscene = true;
+            return;
+        }
+        if self.skip_countdown {
+            self.player_strumline.show_arrows();
+            self.opponent_strumline.show_arrows();
+            self.start_song();
             return;
         }
         self.pending_hooks.push((
@@ -764,6 +788,7 @@ impl PlayState {
         for rec in &mut self.opponent_strumline.receptors {
             rec.reset_modchart();
         }
+        self.modchart.reset_for_retry();
         self.script_prop_positions.clear();
         self.script_prop_scales.clear();
         self.script_prop_angles.clear();
@@ -782,6 +807,8 @@ impl PlayState {
         self.snap_camera_to_song_start();
         self.camera.angle_deg = DEFAULT_CAMERA_ANGLE_DEG;
         self.camera.hud_angle_deg = DEFAULT_CAMERA_ANGLE_DEG;
+        self.camera.hud_offset = [0.0, 0.0];
+        self.camera.default_hud_zoom = crate::utils::constants::DEFAULT_CAMERA_ZOOM;
         self.camera.bop_intensity = DEFAULT_BOP_INTENSITY;
         self.camera.hud_zoom_intensity = self
             .hud_bop_override

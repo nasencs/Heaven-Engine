@@ -138,11 +138,19 @@ pub fn sync_hud_camera(
 ) {
     let target_scale = 1.0 / (state.camera.hud_zoom.max(0.05) as f32);
     let hud_rot = Quat::from_rotation_z(state.camera.hud_angle_deg.to_radians());
+    // `set_hud_pos` moves the HUD in screen pixels like Flixel's `camHUD.x/y`: the camera
+    // moves the other way (screen y points down), unscaled by zoom and turned with the view.
+    let hud_shift = hud_rot
+        * Vec3::new(
+            -state.camera.hud_offset[0] * target_scale,
+            state.camera.hud_offset[1] * target_scale,
+            0.0,
+        );
     let hud_pos = Vec3::new(
         state.camera.hud_shake_offset[0],
         state.camera.hud_shake_offset[1],
         0.0,
-    );
+    ) + hud_shift;
     for (mut projection, mut tf) in &mut hud_cam {
         if let Projection::Orthographic(ref mut ortho) = *projection
             && (ortho.scale - target_scale).abs() > 1e-5

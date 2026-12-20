@@ -144,6 +144,13 @@ impl ReceptorState {
         }
     }
 
+    /// Shows the receptor at once, ending any fade.
+    pub fn show_now(&mut self) {
+        self.fade_tween = None;
+        self.y_offset = 0.0;
+        self.alpha = 1.0;
+    }
+
     pub fn start_fade_in(&mut self, index: usize) {
         self.y_offset = -10.0;
         self.alpha = 0.0;

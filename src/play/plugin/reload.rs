@@ -40,6 +40,7 @@ pub(super) type ReloadCleanupQuery<'w, 's> = Query<
         With<HoldCoverVisual>,
         With<PopupVisual>,
         With<CharacterTrailVisual>,
+        With<crate::play::notes::render::modchart_holds::ModHoldVisual>,
     )>,
 >;
 
@@ -203,6 +204,7 @@ pub(super) fn execute_song_reload(
         practice_mode: state.is_practice_mode,
         bot_play_mode: state.is_bot_play_mode,
         minimal_mode: state.is_minimal_mode,
+        skip_cutscenes: state.skip_cutscenes,
         downscroll: state.player_strumline.is_downscroll,
         // The preference, not the live flag a song script may have set.
         middlescroll: state.middlescroll_default,

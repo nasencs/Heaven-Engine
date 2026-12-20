@@ -55,3 +55,39 @@ fn blurred_symbols_are_baked_into_soft_sprites() {
         "baked glow is not soft: {partial} of {visible} pixels partly transparent"
     );
 }
+
+/// Better TA Extension exports symbol filters as an array (`"F": [{"N": "BLF", …}, …]`) instead
+/// of a keyed object. Atlases like 2hot's spraycan and Blazin's Pico/Darnell must parse cleanly
+/// and bake their static filtered symbols instead of failing to load.
+#[test]
+fn bta_array_filters_parse_and_bake_for_weekend1_atlases() {
+    for dir in [
+        "assets/gameplay/songs/2hot/spraycan",
+        "assets/gameplay/characters/pico-blazin/pico-blazin",
+        "assets/gameplay/characters/darnell-blazin/darnell-blazin",
+    ] {
+        let atlas = AnimateAtlas::from_dir(dir).unwrap_or_else(|e| panic!("load {dir}: {e}"));
+        assert!(!atlas.sprites.is_empty(), "{dir}: empty sprites");
+        assert!(!atlas.main_layers.is_empty(), "{dir}: empty main_layers");
+        assert!(
+            atlas
+                .sprites
+                .iter()
+                .any(|s| s.name.starts_with("__baked_filter_")),
+            "{dir}: expected baked filter sprites"
+        );
+    }
+
+    // Frame label lookup falls back to ASCII case-insensitive matching so `"can shot"` resolves
+    // to the `"Can Shot"` label (frames 26..43) instead of falling back to the full timeline.
+    let can = AnimateAtlas::from_dir("assets/gameplay/songs/2hot/spraycan")
+        .expect("load 2hot spraycan atlas");
+    assert_eq!(
+        can.find_frame_label_indices("Can Shot"),
+        (26..43).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        can.find_frame_label_indices("can shot"),
+        (26..43).collect::<Vec<_>>()
+    );
+}

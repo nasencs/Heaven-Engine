@@ -62,9 +62,9 @@
 -- [gameplay] combo() / sicks() / goods() / bads() / shits() / misses() / acc() / rank(): Rating counters and accuracy
 -- [gameplay] set_practice(b) / set_ghost_tap(b) / set_cutscene(b) / set_can_pause(b) / lock_keys(b): Gameplay and pause mode flags
 -- [gameplay] end_song() / restart_song() / pause_song() / resume_song() / seek(ms) / countdown(act) / load_song(id): Song transport, countdown and playlist transitions
--- [gameplay] story_mode() / set_story_mode(b) / playlist() / set_playlist(arr) / campaign_score(): Story playlist queue inspection and mutation
+-- [gameplay] story_mode() / set_story_mode(b) / playlist() / set_playlist(arr) / campaign_score() / cutscenes_enabled(): Story playlist queue inspection and mutation; cutscenes_enabled() is false with --skip-cutscenes
 -- [camera] cam_zoom() / set_zoom(z) / zoom(z, s, ease) / pan_cam(x, y, s, ease) / cam_follow() / set_cam_follow(x, y) / cam_target_offset() / set_cam_target_offset(x, y) / reset_cam(): Camera zoom, pan, follow target, target offset and reset
--- [hud] hud_zoom() / hud_angle() / set_hud_angle(deg) / fade(hex, s, in, hud) / flash(hex, s): HUD camera angle, flash and fades
+-- [hud] hud_zoom() / default_hud_zoom() / set_default_hud_zoom(z) / hud_angle() / set_hud_angle(deg) / hud_pos() / set_hud_pos(x, y) / fade(hex, s, in, hud) / flash(hex, s): HUD camera zoom it settles to, angle, screen offset (tween props hud_x / hud_y / default_hud_zoom), flash and fades
 -- [hud] bar_colors(opp, ply) / set_icon(side, id) / icon_scale(side, s) / icon_bop(side, on): Health bar colors and icon state
 -- [hud] hud_element_visible(name) / hud_element_visible(name, b): Show or hide one HUD element: healthBar, healthBarBG, scoreText, iconP1, iconP2, comboPopUps
 -- [notes] noteskin(side) / set_noteskin(side, id) / popup_skin() / set_popup_skin(id) / preload_noteskin(id | [ids]): Swap or preload a strumline's noteskin or the popup graphics at runtime
@@ -74,8 +74,9 @@
 -- [hud] popup(judge, combo) / popups_vis(b) / popups_off(x, y): Judgement and combo popup control
 -- [character] play_anim(t, name[, force]) / play_anim_frame(t, name, frame[, force]) / dance(t[, force]) / char_pos(t) / char_flip(t, x, y) / swap_char(role, id): Character animations, transform and runtime swap
 -- [character] preload_char(id) / preload_char([ids]): Load characters ahead of time so swap_char/char_spawn do not hitch mid-song
--- [notes] notes() / add_note(t, dir, len, kind) / kill_note(id) / set_note(id, map): Active note inspection and mutation
--- [notes] lane_pos(l, x, y) / strum_anim(l, state) / splash(l) / strum_style(side, sc, sp) / vwoosh(side, in): Strumline receptor animations, modchart and vwoosh
+-- [notes] notes() / add_note(t, dir, len, kind) / kill_note(id) / set_note(id, map): Active note inspection and mutation (set_note fields: time, dir, len, kind, scoreable, alpha)
+-- [notes] lane_pos(l, x, y) / lane_home(l) / strum_anim(l, state) / splash(l) / strum_style(side, sc, sp) / vwoosh(side, in): Strumline receptor animations, modchart and vwoosh
+-- [notes] set_mod(name, v[, target]) / ease_mod(name, v, beats, ease[, target]) / set_mod_at(beat, name, v[, target]) / ease_mod_at(beat, name, v, beats, ease[, target]) / get_mod(name[, target]) / clear_mods([target]): StepMania-style modifiers (drunk, tipsy, reverse, rotate_x, stealth, ...) on a beat timeline; target = "both", "player", "opponent" or lane 0-7 (lane targets add to the side value)
 -- [props] spawn_sprite / spawn_sparrow(id, path, x, y, z, anims[, hud, pixel]) / prop_pos / prop_scroll / prop_flip / prop_z / prop_vel: Dynamic world/HUD props and velocity; `pixel` forces nearest sampling for spawn_sparrow / spawn_atlas
 -- [props] prop_idle_suffix(id, suffix): Bopper idle suffix of a prop (V-Slice idleSuffix): beat dances play idle<suffix> / danceLeft<suffix> / danceRight<suffix>
 -- [text] spawn_text(id, s, x, y, sz, hex) / spawn_hud_text(...) / set_text(id, s) / text_style(id, sz, hex): World and HUD dynamic text
@@ -133,7 +134,7 @@ function add_hp(arg1) end
 ---@return any
 function add_intro_texts(arg1) end
 
---- Active note inspection and mutation (`notes() / add_note(t, dir, len, kind) / kill_note(id) / set_note(id, map)`)
+--- Active note inspection and mutation (set_note fields: time, dir, len, kind, scoreable, alpha) (`notes() / add_note(t, dir, len, kind) / kill_note(id) / set_note(id, map)`)
 ---@param arg1 any
 ---@param arg2 any
 ---@param arg3 any
@@ -286,7 +287,7 @@ function cam_turn(arg1, arg2, arg3) end
 ---@return any
 function cam_zoom() end
 
---- Story playlist queue inspection and mutation (`story_mode() / set_story_mode(b) / playlist() / set_playlist(arr) / campaign_score()`)
+--- Story playlist queue inspection and mutation; cutscenes_enabled() is false with --skip-cutscenes (`story_mode() / set_story_mode(b) / playlist() / set_playlist(arr) / campaign_score() / cutscenes_enabled()`)
 ---@return any
 function campaign_score() end
 
@@ -477,6 +478,11 @@ function clear_char_underlay(arg1) end
 ---@return any
 function clear_discord_presence() end
 
+--- StepMania-style modifiers (drunk, tipsy, reverse, rotate_x, stealth, ...) on a beat timeline; target = "both", "player", "opponent" or lane 0-7 (lane targets add to the side value) (`set_mod(name, v[, target]) / ease_mod(name, v, beats, ease[, target]) / set_mod_at(beat, name, v[, target]) / ease_mod_at(beat, name, v, beats, ease[, target]) / get_mod(name[, target]) / clear_mods([target])`)
+---@param arg1? any
+---@return any
+function clear_mods(arg1) end
+
 --- Crop a sprite prop to a pixel sub-rectangle without stretching (Bevy Sprite::rect); clear_prop_clip restores the full image (`set_prop_clip(id, x, y, w, h) / clear_prop_clip(id)`)
 ---@param arg1 any
 ---@return any
@@ -544,6 +550,10 @@ function ctrl_up(arg1) end
 ---@return any
 function cutscene_id() end
 
+--- Story playlist queue inspection and mutation; cutscenes_enabled() is false with --skip-cutscenes (`story_mode() / set_story_mode(b) / playlist() / set_playlist(arr) / campaign_score() / cutscenes_enabled()`)
+---@return any
+function cutscenes_enabled() end
+
 ---@param arg1 any
 ---@return any
 function dad_anim(arg1) end
@@ -556,6 +566,10 @@ function dance(arg1, arg2) end
 
 ---@return any
 function deaths() end
+
+--- HUD camera zoom it settles to, angle, screen offset (tween props hud_x / hud_y / default_hud_zoom), flash and fades (`hud_zoom() / default_hud_zoom() / set_default_hud_zoom(z) / hud_angle() / set_hud_angle(deg) / hud_pos() / set_hud_pos(x, y) / fade(hex, s, in, hud) / flash(hex, s)`)
+---@return any
+function default_hud_zoom() end
 
 ---@param arg1 any
 ---@return any
@@ -595,6 +609,25 @@ function downscroll() end
 ---@return any
 function dt() end
 
+--- StepMania-style modifiers (drunk, tipsy, reverse, rotate_x, stealth, ...) on a beat timeline; target = "both", "player", "opponent" or lane 0-7 (lane targets add to the side value) (`set_mod(name, v[, target]) / ease_mod(name, v, beats, ease[, target]) / set_mod_at(beat, name, v[, target]) / ease_mod_at(beat, name, v, beats, ease[, target]) / get_mod(name[, target]) / clear_mods([target])`)
+---@param arg1 any
+---@param arg2 any
+---@param arg3 any
+---@param arg4 any
+---@param arg5? any
+---@return any
+function ease_mod(arg1, arg2, arg3, arg4, arg5) end
+
+--- StepMania-style modifiers (drunk, tipsy, reverse, rotate_x, stealth, ...) on a beat timeline; target = "both", "player", "opponent" or lane 0-7 (lane targets add to the side value) (`set_mod(name, v[, target]) / ease_mod(name, v, beats, ease[, target]) / set_mod_at(beat, name, v[, target]) / ease_mod_at(beat, name, v, beats, ease[, target]) / get_mod(name[, target]) / clear_mods([target])`)
+---@param arg1 any
+---@param arg2 any
+---@param arg3 any
+---@param arg4 any
+---@param arg5 any
+---@param arg6? any
+---@return any
+function ease_mod_at(arg1, arg2, arg3, arg4, arg5, arg6) end
+
 --- Dispatch HookKind::Custom(name) across scripts (`emit(name) / emit(name, val)`)
 ---@param arg1 any
 ---@param arg2? any
@@ -618,7 +651,7 @@ function err(arg1) end
 ---@return any
 function every(arg1, arg2, arg3, arg4) end
 
---- HUD camera angle, flash and fades (`hud_zoom() / hud_angle() / set_hud_angle(deg) / fade(hex, s, in, hud) / flash(hex, s)`)
+--- HUD camera zoom it settles to, angle, screen offset (tween props hud_x / hud_y / default_hud_zoom), flash and fades (`hud_zoom() / default_hud_zoom() / set_default_hud_zoom(z) / hud_angle() / set_hud_angle(deg) / hud_pos() / set_hud_pos(x, y) / fade(hex, s, in, hud) / flash(hex, s)`)
 ---@param arg1 any
 ---@param arg2 any
 ---@param arg3 any
@@ -631,7 +664,7 @@ function fade(arg1, arg2, arg3, arg4) end
 ---@return any
 function file_exists(arg1) end
 
---- HUD camera angle, flash and fades (`hud_zoom() / hud_angle() / set_hud_angle(deg) / fade(hex, s, in, hud) / flash(hex, s)`)
+--- HUD camera zoom it settles to, angle, screen offset (tween props hud_x / hud_y / default_hud_zoom), flash and fades (`hud_zoom() / default_hud_zoom() / set_default_hud_zoom(z) / hud_angle() / set_hud_angle(deg) / hud_pos() / set_hud_pos(x, y) / fade(hex, s, in, hud) / flash(hex, s)`)
 ---@param arg1 any
 ---@param arg2 any
 ---@return any
@@ -725,6 +758,12 @@ function get_lane_pos(arg1) end
 ---@param arg1 any
 ---@return any
 function get_lane_scale(arg1) end
+
+--- StepMania-style modifiers (drunk, tipsy, reverse, rotate_x, stealth, ...) on a beat timeline; target = "both", "player", "opponent" or lane 0-7 (lane targets add to the side value) (`set_mod(name, v[, target]) / ease_mod(name, v, beats, ease[, target]) / set_mod_at(beat, name, v[, target]) / ease_mod_at(beat, name, v, beats, ease[, target]) / get_mod(name[, target]) / clear_mods([target])`)
+---@param arg1 any
+---@param arg2? any
+---@return any
+function get_mod(arg1, arg2) end
 
 ---@return any
 function get_o_vocal_vol() end
@@ -821,7 +860,7 @@ function holds_behind(arg1, arg2) end
 ---@return any
 function hp() end
 
---- HUD camera angle, flash and fades (`hud_zoom() / hud_angle() / set_hud_angle(deg) / fade(hex, s, in, hud) / flash(hex, s)`)
+--- HUD camera zoom it settles to, angle, screen offset (tween props hud_x / hud_y / default_hud_zoom), flash and fades (`hud_zoom() / default_hud_zoom() / set_default_hud_zoom(z) / hud_angle() / set_hud_angle(deg) / hud_pos() / set_hud_pos(x, y) / fade(hex, s, in, hud) / flash(hex, s)`)
 ---@return any
 function hud_angle() end
 
@@ -836,6 +875,10 @@ function hud_element_visible(arg1, arg2) end
 ---@param arg3? any
 ---@return any
 function hud_fade(arg1, arg2, arg3) end
+
+--- HUD camera zoom it settles to, angle, screen offset (tween props hud_x / hud_y / default_hud_zoom), flash and fades (`hud_zoom() / default_hud_zoom() / set_default_hud_zoom(z) / hud_angle() / set_hud_angle(deg) / hud_pos() / set_hud_pos(x, y) / fade(hex, s, in, hud) / flash(hex, s)`)
+---@return any
+function hud_pos() end
 
 ---@param arg1 any
 ---@param arg2 any
@@ -853,7 +896,7 @@ function hud_turn(arg1, arg2, arg3) end
 ---@return any
 function hud_visible(arg1, arg2) end
 
---- HUD camera angle, flash and fades (`hud_zoom() / hud_angle() / set_hud_angle(deg) / fade(hex, s, in, hud) / flash(hex, s)`)
+--- HUD camera zoom it settles to, angle, screen offset (tween props hud_x / hud_y / default_hud_zoom), flash and fades (`hud_zoom() / default_hud_zoom() / set_default_hud_zoom(z) / hud_angle() / set_hud_angle(deg) / hud_pos() / set_hud_pos(x, y) / fade(hex, s, in, hud) / flash(hex, s)`)
 ---@return any
 function hud_zoom() end
 
@@ -921,7 +964,7 @@ function key_hit(arg1) end
 ---@return any
 function key_up(arg1) end
 
---- Active note inspection and mutation (`notes() / add_note(t, dir, len, kind) / kill_note(id) / set_note(id, map)`)
+--- Active note inspection and mutation (set_note fields: time, dir, len, kind, scoreable, alpha) (`notes() / add_note(t, dir, len, kind) / kill_note(id) / set_note(id, map)`)
 ---@param arg1 any
 ---@return any
 function kill_note(arg1) end
@@ -936,7 +979,12 @@ function lane_alpha(arg1, arg2) end
 ---@return any
 function lane_angle(arg1, arg2) end
 
---- Strumline receptor animations, modchart and vwoosh (`lane_pos(l, x, y) / strum_anim(l, state) / splash(l) / strum_style(side, sc, sp) / vwoosh(side, in)`)
+--- Strumline receptor animations, modchart and vwoosh (`lane_pos(l, x, y) / lane_home(l) / strum_anim(l, state) / splash(l) / strum_style(side, sc, sp) / vwoosh(side, in)`)
+---@param arg1 any
+---@return any
+function lane_home(arg1) end
+
+--- Strumline receptor animations, modchart and vwoosh (`lane_pos(l, x, y) / lane_home(l) / strum_anim(l, state) / splash(l) / strum_style(side, sc, sp) / vwoosh(side, in)`)
 ---@param arg1 any
 ---@param arg2 any
 ---@param arg3 any
@@ -1105,7 +1153,7 @@ function mods() end
 ---@return any
 function note_count() end
 
---- Active note inspection and mutation (`notes() / add_note(t, dir, len, kind) / kill_note(id) / set_note(id, map)`)
+--- Active note inspection and mutation (set_note fields: time, dir, len, kind, scoreable, alpha) (`notes() / add_note(t, dir, len, kind) / kill_note(id) / set_note(id, map)`)
 ---@return any
 function notes() end
 
@@ -1192,7 +1240,7 @@ function play_snd(arg1, arg2, arg3, arg4, arg5) end
 ---@return any
 function play_video(arg1, arg2) end
 
---- Story playlist queue inspection and mutation (`story_mode() / set_story_mode(b) / playlist() / set_playlist(arr) / campaign_score()`)
+--- Story playlist queue inspection and mutation; cutscenes_enabled() is false with --skip-cutscenes (`story_mode() / set_story_mode(b) / playlist() / set_playlist(arr) / campaign_score() / cutscenes_enabled()`)
 ---@return any
 function playlist() end
 
@@ -1688,6 +1736,11 @@ function set_cutscene(arg1) end
 ---@return any
 function set_dance_every(arg1, arg2) end
 
+--- HUD camera zoom it settles to, angle, screen offset (tween props hud_x / hud_y / default_hud_zoom), flash and fades (`hud_zoom() / default_hud_zoom() / set_default_hud_zoom(z) / hud_angle() / set_hud_angle(deg) / hud_pos() / set_hud_pos(x, y) / fade(hex, s, in, hud) / flash(hex, s)`)
+---@param arg1 any
+---@return any
+function set_default_hud_zoom(arg1) end
+
 --- Override or restore Discord Rich Presence from menu or gameplay scripts (`set_discord_presence(details[, state, large_image, large_text, small_image, small_text]) / clear_discord_presence()`)
 ---@param arg1 any
 ---@param arg2? any
@@ -1809,7 +1862,7 @@ function set_hp(arg1) end
 ---@return any
 function set_hsv(arg1, arg2, arg3, arg4) end
 
---- HUD camera angle, flash and fades (`hud_zoom() / hud_angle() / set_hud_angle(deg) / fade(hex, s, in, hud) / flash(hex, s)`)
+--- HUD camera zoom it settles to, angle, screen offset (tween props hud_x / hud_y / default_hud_zoom), flash and fades (`hud_zoom() / default_hud_zoom() / set_default_hud_zoom(z) / hud_angle() / set_hud_angle(deg) / hud_pos() / set_hud_pos(x, y) / fade(hex, s, in, hud) / flash(hex, s)`)
 ---@param arg1 any
 ---@return any
 function set_hud_angle(arg1) end
@@ -1818,6 +1871,12 @@ function set_hud_angle(arg1) end
 ---@param arg1 any
 ---@return any
 function set_hud_bop(arg1) end
+
+--- HUD camera zoom it settles to, angle, screen offset (tween props hud_x / hud_y / default_hud_zoom), flash and fades (`hud_zoom() / default_hud_zoom() / set_default_hud_zoom(z) / hud_angle() / set_hud_angle(deg) / hud_pos() / set_hud_pos(x, y) / fade(hex, s, in, hud) / flash(hex, s)`)
+---@param arg1 any
+---@param arg2 any
+---@return any
+function set_hud_pos(arg1, arg2) end
 
 ---@param arg1 any
 ---@return any
@@ -1856,6 +1915,21 @@ function set_menu_flash_bg(arg1, arg2) end
 ---@return any
 function set_middlescroll(arg1) end
 
+--- StepMania-style modifiers (drunk, tipsy, reverse, rotate_x, stealth, ...) on a beat timeline; target = "both", "player", "opponent" or lane 0-7 (lane targets add to the side value) (`set_mod(name, v[, target]) / ease_mod(name, v, beats, ease[, target]) / set_mod_at(beat, name, v[, target]) / ease_mod_at(beat, name, v, beats, ease[, target]) / get_mod(name[, target]) / clear_mods([target])`)
+---@param arg1 any
+---@param arg2 any
+---@param arg3? any
+---@return any
+function set_mod(arg1, arg2, arg3) end
+
+--- StepMania-style modifiers (drunk, tipsy, reverse, rotate_x, stealth, ...) on a beat timeline; target = "both", "player", "opponent" or lane 0-7 (lane targets add to the side value) (`set_mod(name, v[, target]) / ease_mod(name, v, beats, ease[, target]) / set_mod_at(beat, name, v[, target]) / ease_mod_at(beat, name, v, beats, ease[, target]) / get_mod(name[, target]) / clear_mods([target])`)
+---@param arg1 any
+---@param arg2 any
+---@param arg3 any
+---@param arg4? any
+---@return any
+function set_mod_at(arg1, arg2, arg3, arg4) end
+
 --- Grayscale, HSV, mosaic, gaussian blur and inverse-dots sprite filters (`set_grayscale(t[, amount]) / set_hsv(t, hue, sat, val) / set_mosaic(t, w[, h]) / set_gaussian_blur(t[, amount]) / set_inverse_dots(t[, amount])`)
 ---@param arg1 any
 ---@param arg2 any
@@ -1863,7 +1937,7 @@ function set_middlescroll(arg1) end
 ---@return any
 function set_mosaic(arg1, arg2, arg3) end
 
---- Active note inspection and mutation (`notes() / add_note(t, dir, len, kind) / kill_note(id) / set_note(id, map)`)
+--- Active note inspection and mutation (set_note fields: time, dir, len, kind, scoreable, alpha) (`notes() / add_note(t, dir, len, kind) / kill_note(id) / set_note(id, map)`)
 ---@param arg1 any
 ---@param arg2 any
 ---@return any
@@ -1880,7 +1954,7 @@ function set_noteskin(arg1, arg2) end
 ---@return any
 function set_overlay_blend(arg1, arg2) end
 
---- Story playlist queue inspection and mutation (`story_mode() / set_story_mode(b) / playlist() / set_playlist(arr) / campaign_score()`)
+--- Story playlist queue inspection and mutation; cutscenes_enabled() is false with --skip-cutscenes (`story_mode() / set_story_mode(b) / playlist() / set_playlist(arr) / campaign_score() / cutscenes_enabled()`)
 ---@param arg1 any
 ---@return any
 function set_playlist(arg1) end
@@ -2027,7 +2101,7 @@ function set_story_level_title(arg1, arg2) end
 ---@return any
 function set_story_level_variations(arg1, arg2) end
 
---- Story playlist queue inspection and mutation (`story_mode() / set_story_mode(b) / playlist() / set_playlist(arr) / campaign_score()`)
+--- Story playlist queue inspection and mutation; cutscenes_enabled() is false with --skip-cutscenes (`story_mode() / set_story_mode(b) / playlist() / set_playlist(arr) / campaign_score() / cutscenes_enabled()`)
 ---@param arg1 any
 ---@return any
 function set_story_mode(arg1) end
@@ -2283,7 +2357,7 @@ function spawn_sprite_tl(arg1, arg2, arg3, arg4, arg5) end
 ---@return any
 function spawn_text(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8) end
 
---- Strumline receptor animations, modchart and vwoosh (`lane_pos(l, x, y) / strum_anim(l, state) / splash(l) / strum_style(side, sc, sp) / vwoosh(side, in)`)
+--- Strumline receptor animations, modchart and vwoosh (`lane_pos(l, x, y) / lane_home(l) / strum_anim(l, state) / splash(l) / strum_style(side, sc, sp) / vwoosh(side, in)`)
 ---@param arg1 any
 ---@return any
 function splash(arg1) end
@@ -2341,7 +2415,7 @@ function story_diff() end
 ---@return any
 function story_level() end
 
---- Story playlist queue inspection and mutation (`story_mode() / set_story_mode(b) / playlist() / set_playlist(arr) / campaign_score()`)
+--- Story playlist queue inspection and mutation; cutscenes_enabled() is false with --skip-cutscenes (`story_mode() / set_story_mode(b) / playlist() / set_playlist(arr) / campaign_score() / cutscenes_enabled()`)
 ---@return any
 function story_mode() end
 
@@ -2349,7 +2423,7 @@ function story_mode() end
 ---@return any
 function story_variation() end
 
---- Strumline receptor animations, modchart and vwoosh (`lane_pos(l, x, y) / strum_anim(l, state) / splash(l) / strum_style(side, sc, sp) / vwoosh(side, in)`)
+--- Strumline receptor animations, modchart and vwoosh (`lane_pos(l, x, y) / lane_home(l) / strum_anim(l, state) / splash(l) / strum_style(side, sc, sp) / vwoosh(side, in)`)
 ---@param arg1 any
 ---@param arg2 any
 ---@return any
@@ -2364,7 +2438,7 @@ function strum_anim(arg1, arg2) end
 ---@return any
 function strum_bop(arg1, arg2, arg3, arg4, arg5) end
 
---- Strumline receptor animations, modchart and vwoosh (`lane_pos(l, x, y) / strum_anim(l, state) / splash(l) / strum_style(side, sc, sp) / vwoosh(side, in)`)
+--- Strumline receptor animations, modchart and vwoosh (`lane_pos(l, x, y) / lane_home(l) / strum_anim(l, state) / splash(l) / strum_style(side, sc, sp) / vwoosh(side, in)`)
 ---@param arg1 any
 ---@param arg2 any
 ---@param arg3 any
@@ -2510,7 +2584,7 @@ function variation() end
 ---@return any
 function vocals_vol(arg1) end
 
---- Strumline receptor animations, modchart and vwoosh (`lane_pos(l, x, y) / strum_anim(l, state) / splash(l) / strum_style(side, sc, sp) / vwoosh(side, in)`)
+--- Strumline receptor animations, modchart and vwoosh (`lane_pos(l, x, y) / lane_home(l) / strum_anim(l, state) / splash(l) / strum_style(side, sc, sp) / vwoosh(side, in)`)
 ---@param arg1 any
 ---@param arg2 any
 ---@return any

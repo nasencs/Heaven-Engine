@@ -3,7 +3,7 @@ use crate::scripting::api::{ScriptCommand, TweenProp, TweenTarget, parse_hex_rgb
 use crate::scripting::value::ScriptValue;
 
 use super::bindings::{
-    ScriptApiEntry, arg_bool, arg_f32, arg_f64, arg_i64, arg_str, vec2_f64_list,
+    ScriptApiEntry, arg_bool, arg_f32, arg_f64, arg_i64, arg_str, vec2_f32_list, vec2_f64_list,
 };
 use super::context::ScriptContext;
 
@@ -44,6 +44,21 @@ fn api_hud_zoom(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValu
 fn api_set_hud_zoom(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
     ctx.mutable.hud_zoom = arg_f64(args, 0)?;
     ctx.mutable.dirty_hud_zoom = true;
+    Ok(ScriptValue::Null)
+}
+
+fn api_default_hud_zoom(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValue, String> {
+    Ok(ScriptValue::Float(ctx.mutable.default_hud_zoom))
+}
+
+/// `set_default_hud_zoom(z)`: the zoom the HUD settles back to after bops and `set_hud_zoom`
+/// (V-Slice's `defaultHUDCameraZoom`). Tween it with `tween("cam", "default_hud_zoom", …)`.
+fn api_set_default_hud_zoom(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.mutable.default_hud_zoom = arg_f64(args, 0)?;
+    ctx.mutable.dirty_default_hud_zoom = true;
     Ok(ScriptValue::Null)
 }
 
@@ -191,6 +206,18 @@ fn api_hud_angle(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptVal
 fn api_set_hud_angle(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
     ctx.mutable.hud_angle_deg = arg_f32(args, 0)?;
     ctx.mutable.dirty_hud_angle = true;
+    Ok(ScriptValue::Null)
+}
+
+fn api_hud_pos(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValue, String> {
+    Ok(vec2_f32_list(ctx.mutable.hud_pos))
+}
+
+/// `set_hud_pos(x, y)`: moves the whole HUD layer (strumlines, health bar, score…) by screen
+/// pixels, x right and y down. Tween it with `tween("cam", "hud_x" | "hud_y", …)`.
+fn api_set_hud_pos(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    ctx.mutable.hud_pos = [arg_f32(args, 0)?, arg_f32(args, 1)?];
+    ctx.mutable.dirty_hud_pos = true;
     Ok(ScriptValue::Null)
 }
 
@@ -499,6 +526,8 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["zoom"], &[2, 3], api_zoom),
         ScriptApiEntry::new(&["hud_zoom"], &[0], api_hud_zoom),
         ScriptApiEntry::new(&["set_hud_zoom"], &[1], api_set_hud_zoom),
+        ScriptApiEntry::new(&["default_hud_zoom"], &[0], api_default_hud_zoom),
+        ScriptApiEntry::new(&["set_default_hud_zoom"], &[1], api_set_default_hud_zoom),
         ScriptApiEntry::new(&["cam_pos"], &[0], api_cam_pos),
         ScriptApiEntry::new(&["set_cam"], &[2], api_set_cam),
         ScriptApiEntry::new(&["cam_follow"], &[0], api_cam_follow),
@@ -518,6 +547,8 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["hud_angle"], &[0], api_hud_angle),
         ScriptApiEntry::new(&["set_hud_angle"], &[1], api_set_hud_angle),
         ScriptApiEntry::new(&["hud_turn"], &[2, 3], api_hud_turn),
+        ScriptApiEntry::new(&["hud_pos"], &[0], api_hud_pos),
+        ScriptApiEntry::new(&["set_hud_pos"], &[2], api_set_hud_pos),
         ScriptApiEntry::new(&["shake"], &[2], api_shake),
         ScriptApiEntry::new(&["hud_shake"], &[2], api_hud_shake),
         ScriptApiEntry::new(&["flash"], &[2], api_flash),

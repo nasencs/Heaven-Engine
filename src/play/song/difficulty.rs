@@ -6,6 +6,8 @@
 
 use std::cmp::Ordering;
 
+use crate::utils::constants::DEFAULT_VARIATION;
+
 /// Every difficulty the engine plays, easiest first.
 pub const DIFFICULTIES: [&str; 5] = ["easy", "normal", "hard", "erect", "nightmare"];
 
@@ -28,6 +30,28 @@ pub fn canonical_difficulty(key: &str) -> Option<String> {
     } else {
         None
     }
+}
+
+/// Character variation implied by a canonical difficulty id when the caller gives none:
+/// `pico-hard` → `pico`, `bf-easy` → `bf`; `erect` and `nightmare` belong to the `erect`
+/// variation. Plain `easy` / `normal` / `hard` imply no variation (`None`).
+pub fn implied_variation(key: &str) -> Option<String> {
+    let lower = key.trim().to_ascii_lowercase();
+    let (variation, base) = split_variation(&lower);
+    if !variation.is_empty() {
+        return Some(variation.to_string());
+    }
+    matches!(base, "erect" | "nightmare").then(|| "erect".to_string())
+}
+
+/// Chart variation to use for `difficulty`: the explicit non-default `variation`, or the one
+/// implied by the difficulty (see [`implied_variation`]); `default` when neither says anything.
+pub fn resolve_variation(difficulty: &str, variation: &str) -> String {
+    let explicit = variation.trim();
+    if !explicit.is_empty() && !explicit.eq_ignore_ascii_case(DEFAULT_VARIATION) {
+        return explicit.to_string();
+    }
+    implied_variation(difficulty).unwrap_or_else(|| DEFAULT_VARIATION.to_string())
 }
 
 /// Error text for a difficulty outside [`DIFFICULTIES`].

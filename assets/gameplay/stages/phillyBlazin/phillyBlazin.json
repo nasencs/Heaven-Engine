@@ -27,8 +27,8 @@
           "visible": true,
           "opacity": 1,
           "position": [
-            -270,
-          100
+            -235,
+            140
           ],
           "camera_Offset": [
             500,
@@ -46,8 +46,8 @@
           "visible": true,
           "opacity": 1,
           "position": [
-            -90,
-            0
+            -330,
+            160
           ],
           "camera_Offset": [
             -350,
@@ -196,7 +196,7 @@
     }
   ],
   "name": "Philly (Blazin')",
-  "cameraZoom": 0.9,
+  "cameraZoom": 0.75,
   "coordMode": "topLeft",
   "scripts": true
 }

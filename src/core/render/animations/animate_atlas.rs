@@ -257,24 +257,30 @@ impl AnimateAtlas {
     /// whitespace on frame labels and returns all tick indices from the first matching layer.
     pub fn find_frame_label_indices(&self, label: &str) -> Vec<usize> {
         let target = label.trim_end();
-        let mut found = Vec::new();
-        for layer in &self.main_layers {
-            let mut matched = false;
-            for frame in &layer.frames {
-                if frame
-                    .name
-                    .as_deref()
-                    .is_some_and(|n| n.trim_end() == target)
-                {
-                    matched = true;
-                    found.extend(frame.index..frame.index + frame.duration);
+        for case_insensitive in [false, true] {
+            let mut found = Vec::new();
+            for layer in &self.main_layers {
+                let mut matched = false;
+                for frame in &layer.frames {
+                    let is_match = frame.name.as_deref().is_some_and(|n| {
+                        let trimmed = n.trim_end();
+                        if case_insensitive {
+                            trimmed.eq_ignore_ascii_case(target)
+                        } else {
+                            trimmed == target
+                        }
+                    });
+                    if is_match {
+                        matched = true;
+                        found.extend(frame.index..frame.index + frame.duration);
+                    }
+                }
+                if matched {
+                    return found;
                 }
             }
-            if matched {
-                break;
-            }
         }
-        found
+        Vec::new()
     }
 
     #[allow(dead_code)]
