@@ -100,6 +100,7 @@ fn lua_definitions_file_matches_generator() {
             path.display()
         )
     });
+    let on_disk = on_disk.replace("\r\n", "\n");
     let generated = generate_lua_definitions();
     assert!(
         on_disk == generated,

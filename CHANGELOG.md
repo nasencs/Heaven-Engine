@@ -376,6 +376,8 @@ History before this file exists only in `git log`.
   scenarios are `#[ignore]`d.
 
 ### Fixed
+- `scripting_bindings::lua_definitions_file_matches_generator` now normalizes CRLF line
+  endings before comparing `docs/heaven_api.lua`, fixing the Windows CI test failure.
 - `countdown("skip")` called from `on_create` (while the song loads) left the loading screen
   covering the game: it switched the phase to playing before the load pipeline could hide the
   screen. It is now remembered and applied when loading ends, and the receptors show at once.
