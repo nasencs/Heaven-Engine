@@ -25,19 +25,56 @@ pub struct PlayableCharacterData {
     pub show_unowned_chars: bool,
     /// Freeplay style id (`ui/freeplay/styles/<id>/<id>.json`).
     #[serde(default = "default_freeplay_style")]
-    // Read by the V-Slice Freeplay view, not written yet; `expect` fails once it is.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "read by the V-Slice Freeplay view, not written yet"
-        )
-    )]
     pub freeplay_style: String,
+    #[serde(default, rename = "freeplayDJ")]
+    pub freeplay_dj: Option<FreeplayDjData>,
     #[serde(default)]
     pub sticker_pack: Option<String>,
     #[serde(default)]
     pub results: Option<PlayerResultsData>,
+    #[serde(default = "default_true")]
+    pub unlocked: bool,
+    /// `charSelect`: a character without it is not in the character select.
+    #[serde(default)]
+    pub char_select: Option<CharSelectData>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// `charSelect` section of a playable character.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CharSelectData {
+    /// Slot in the grid; the next free one when it is taken.
+    pub position: Option<i64>,
+    pub asset_path: Option<String>,
+    pub character_data: Option<CharSelectSpriteData>,
+    pub gf: Option<CharSelectGfData>,
+    pub pixel_icon_offsets: Option<[f32; 2]>,
+}
+
+/// `charSelect.gf`: the partner on the left.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CharSelectGfData {
+    pub asset_path: Option<String>,
+    pub character_data: Option<CharSelectSpriteData>,
+}
+
+/// How a character select sprite is loaded and animated.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CharSelectSpriteData {
+    pub asset_path: Option<String>,
+    /// `animateatlas` (default), `sparrow`, `multisparrow` or `packer`.
+    pub render_type: Option<String>,
+    /// `None`: V-Slice's default frame labels.
+    pub animations: Option<Vec<crate::animations::BaseAnimationData>>,
+    /// Beats between idle bops (default 1).
+    pub dance_every: Option<f32>,
+    pub offsets: Option<[f32; 2]>,
 }
 
 impl Default for PlayableCharacterData {
@@ -46,14 +83,124 @@ impl Default for PlayableCharacterData {
             owned_chars: Vec::new(),
             show_unowned_chars: false,
             freeplay_style: default_freeplay_style(),
+            freeplay_dj: None,
             sticker_pack: None,
             results: None,
+            unlocked: true,
+            char_select: None,
         }
     }
 }
 
 fn default_freeplay_style() -> String {
     DEFAULT_PLAYABLE_CHARACTER.to_string()
+}
+
+/// `freeplayDJ` section of a playable character (`gameplay/playable-characters/<id>/<id>.json`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FreeplayDjData {
+    #[serde(default)]
+    pub asset_path: Option<String>,
+    #[serde(default)]
+    pub text1: Option<String>,
+    #[serde(default)]
+    pub text2: Option<String>,
+    #[serde(default)]
+    pub text3: Option<String>,
+    #[serde(default)]
+    pub animations: Vec<FreeplayDjAnimation>,
+    /// Frame ranges of the fist pump after a new rank.
+    #[serde(default)]
+    pub fist_pump: FistPumpFrames,
+    #[serde(default)]
+    pub char_select: Option<DjCharSelectData>,
+}
+
+/// `freeplayDJ.charSelect`.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DjCharSelectData {
+    /// Seconds the DJ's `charSelect` animation plays before Freeplay slides out.
+    pub transition_delay: Option<f32>,
+}
+
+/// `freeplayDJ.fistPump`: the intro loops `intro*Start..=intro*End` until the rank slams,
+/// then the clip plays on from `loop*Start`. An end of `-1` means no loop.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FistPumpFrames {
+    pub intro_start_frame: i32,
+    pub intro_end_frame: i32,
+    pub loop_start_frame: i32,
+    pub loop_end_frame: i32,
+    pub intro_bad_start_frame: i32,
+    pub intro_bad_end_frame: i32,
+    pub loop_bad_start_frame: i32,
+    pub loop_bad_end_frame: i32,
+}
+
+impl Default for FistPumpFrames {
+    /// `PlayableCharacterData`'s defaults.
+    fn default() -> Self {
+        Self {
+            intro_start_frame: 0,
+            intro_end_frame: 0,
+            loop_start_frame: 0,
+            loop_end_frame: 0,
+            intro_bad_start_frame: 0,
+            intro_bad_end_frame: 0,
+            loop_bad_start_frame: 0,
+            loop_bad_end_frame: 0,
+        }
+    }
+}
+
+impl FistPumpFrames {
+    /// `(start frame, loop segment)` of the intro (`loss` for a loss rank).
+    pub fn intro(&self, loss: bool) -> (usize, Option<(usize, usize)>) {
+        let (start, end) = if loss {
+            (self.intro_bad_start_frame, self.intro_bad_end_frame)
+        } else {
+            (self.intro_start_frame, self.intro_end_frame)
+        };
+        Self::span(start, end)
+    }
+
+    /// `(start frame, loop segment)` after the slam.
+    pub fn after_slam(&self, loss: bool) -> (usize, Option<(usize, usize)>) {
+        let (start, end) = if loss {
+            (self.loop_bad_start_frame, self.loop_bad_end_frame)
+        } else {
+            (self.loop_start_frame, self.loop_end_frame)
+        };
+        Self::span(start, end)
+    }
+
+    fn span(start: i32, end: i32) -> (usize, Option<(usize, usize)>) {
+        let start = start.max(0) as usize;
+        let segment = (end > -1).then(|| (start, (end.max(0) as usize).max(start)));
+        (start, segment)
+    }
+}
+
+impl FreeplayDjData {
+    /// Finds the frame label or prefix mapped to a logical DJ animation (`intro`, `idle`,
+    /// `confirm`, `fistPump`, `loss`, ...).
+    pub fn animation_prefix(&self, name: &str) -> Option<&str> {
+        self.animations
+            .iter()
+            .find(|a| a.name == name)
+            .map(|a| a.prefix.as_str())
+    }
+}
+
+/// One animation entry inside `freeplayDJ.animations`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FreeplayDjAnimation {
+    pub name: String,
+    pub prefix: String,
 }
 
 /// `results` of a playable character: music and animations per rank.

@@ -119,6 +119,8 @@ struct RawModManifest {
     )]
     discord_app_id: Option<String>,
     replayable: bool,
+    #[serde(alias = "freeplayView")]
+    freeplay_view: Option<String>,
     enabled: bool,
     priority: i32,
     dependencies: RawDependenciesField,
@@ -144,6 +146,7 @@ impl Default for RawModManifest {
             homepage: None,
             discord_app_id: None,
             replayable: true,
+            freeplay_view: None,
             enabled: true,
             priority: DEFAULT_MOD_PRIORITY,
             dependencies: RawDependenciesField::List(Vec::new()),
@@ -186,6 +189,9 @@ pub struct ModManifest {
     /// replays do not cover), so the engine records no replay for a song that runs its scripts
     /// and only keeps the best score.
     pub replayable: bool,
+    /// Optional Freeplay view style requested by the mod (`"vslice"` or `"genesis"`).
+    /// Highest-priority enabled mod that sets this wins; default is `"vslice"`.
+    pub freeplay_view: Option<String>,
     pub enabled: bool,
     pub priority: i32,
     pub dependencies: Vec<ModDependencyEntry>,
@@ -207,6 +213,7 @@ impl ModManifest {
             homepage: None,
             discord_app_id: None,
             replayable: true,
+            freeplay_view: None,
             enabled: true,
             priority: DEFAULT_MOD_PRIORITY,
             dependencies: Vec::new(),
@@ -332,6 +339,10 @@ fn finalize_raw_manifest(
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty()),
         replayable: raw.replayable,
+        freeplay_view: raw
+            .freeplay_view
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| matches!(s.as_str(), "vslice" | "genesis")),
         enabled: raw.enabled && !disabled_marker,
         priority: raw.priority,
         dependencies,

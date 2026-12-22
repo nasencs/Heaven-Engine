@@ -157,6 +157,13 @@ fn clips_hold_loop_by_label_or_frame() {
     held.advance(1.0, 24.0, &OnFinish::Hold, lens);
     assert_eq!(held.frame, 9);
 
+    // A DJ's confirm: its atlas loops to the idle, but the DJ must wait for the song.
+    let mut confirm = ClipPlayer::new("intro");
+    confirm.hold();
+    confirm.advance(1.0, 24.0, &label, lens);
+    confirm.advance(1.0, 24.0, &label, lens);
+    assert_eq!((confirm.clip.as_str(), confirm.frame), ("intro", 2));
+
     let mut from_frame = ClipPlayer::new("");
     from_frame.advance(10.5 / 24.0, 24.0, &OnFinish::LoopFrame(6), lens);
     assert_eq!(from_frame.frame, 6);

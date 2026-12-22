@@ -6,7 +6,7 @@
 
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
-use bevy::text::Justify;
+use bevy::text::{Justify, TextBounds};
 
 use crate::animations::{AnimationController, BaseAnimationData};
 use crate::core::save::{GameSave, score_key};
@@ -24,6 +24,7 @@ use super::menu_scripts::MenuScriptLook;
 use super::menu_shared::{
     ActiveScene, AppScene, MENU_BPM, load_sparrow_sprite_with_size, load_sparrow_texture,
 };
+use super::screen_fade::{ScreenFade, tick_screen_fade_system};
 
 const ARROWS_PATH: &str = "ui/story-mode/arrows";
 
@@ -43,6 +44,14 @@ const TITLE_FLASH_FPS: f32 = 24.0;
 const TITLE_FLASH_TINT: Color = Color::srgb(0.2, 1.0, 1.0);
 
 const TRACKS_Y: f32 = 480.0;
+/// Centre x of the track list.
+const TRACKS_X: f32 = SCREEN_WIDTH * 0.5 - SCREEN_WIDTH * 0.33;
+/// Space kept between the track list and the screen edge or the week titles.
+const TRACKS_MARGIN: f32 = 12.0;
+/// The track list never gets narrower than this, however wide the titles are.
+const TRACKS_MIN_W: f32 = 240.0;
+/// Updates the loaded images get to reach the GPU before the screen is uncovered.
+const READY_FRAMES: u32 = 2;
 const DIFF_Y: f32 = 525.0;
 const DIFF_LEFT_X: f32 = SCREEN_WIDTH - 390.0;
 const DIFF_RIGHT_X: f32 = SCREEN_WIDTH - 30.0;
@@ -61,11 +70,15 @@ const VAR_NAMETAG_DROP_PX: f32 = 20.0;
 #[derive(Resource, Default)]
 struct StoryView {
     open: bool,
+    /// Consecutive updates with every image loaded; the screen shows and starts dancing at
+    /// [`READY_FRAMES`].
+    ready_frames: u32,
     /// Week whose props, colour target and track list are shown.
     week_shown: usize,
     /// Current centre y (Flixel) and height of each week title.
     title_y: Vec<f32>,
     title_h: Vec<f32>,
+    title_w: Vec<f32>,
     /// Current image path shown for each week title.
     title_paths: Vec<String>,
     band_color: [f32; 3],
@@ -148,6 +161,9 @@ struct StoryProp {
     /// Uses `danceLeft`/`danceRight` instead of `idle`.
     dances_lr: bool,
     dance_left: bool,
+    /// Stands on its first dance frame until its next beat (V-Slice pauses a new `LevelProp`),
+    /// so a prop that appears mid-beat does not bop twice in a row.
+    resting: bool,
 }
 
 /// Replacement for a slot whose prop differs in the newly selected week. It is applied once its
@@ -290,6 +306,7 @@ struct StoryQueries<'w, 's> {
             &'static StoryText,
             &'static mut Text2d,
             &'static mut TextColor,
+            Option<&'static mut TextBounds>,
         ),
     >,
 }
@@ -307,6 +324,11 @@ fn selected_difficulty_image(menu: &MainMenuState, look: &MenuScriptLook) -> Str
 
 fn title_image_path(week: &StoryWeekEntry) -> String {
     format!("{}.png", week.title_asset)
+}
+
+/// Size of a week title image; a missing one takes a usual title's height.
+fn title_size(mods: &ModRegistry, path: &str) -> Vec2 {
+    png_size(mods, path).unwrap_or(Vec2::new(0.0, 80.0))
 }
 
 fn effective_title_path(week: &StoryWeekEntry, look: &MenuScriptLook) -> String {
@@ -421,6 +443,50 @@ pub(crate) fn title_targets(heights: &[f32], selected: usize) -> Vec<f32> {
     out
 }
 
+/// Width the track list wraps at: centred on [`TRACKS_X`], it stays inside the screen and clear
+/// of the titles shown beside it when week `selected` is chosen.
+pub(crate) fn tracks_width(widths: &[f32], heights: &[f32], selected: usize) -> f32 {
+    let widest = title_targets(heights, selected)
+        .iter()
+        .zip(heights)
+        .zip(widths)
+        .filter(|((y, h), _)| **y + **h * 0.5 > TRACKS_Y && **y - **h * 0.5 < SCREEN_HEIGHT)
+        .map(|(_, w)| *w)
+        .fold(0.0, f32::max);
+    let to_titles = SCREEN_WIDTH * 0.5 - widest * 0.5 - TRACKS_X;
+    ((to_titles.min(TRACKS_X) - TRACKS_MARGIN) * 2.0).max(TRACKS_MIN_W)
+}
+
+/// Keeps the screen covered until every image it shows, and the props of every week, have
+/// loaded (or failed). Songs and scripts can open it without the main menu's wipe, so it
+/// covers itself.
+fn wait_for_story_images_system(
+    asset_server: Res<AssetServer>,
+    mut view: ResMut<StoryView>,
+    mut fade: ResMut<ScreenFade>,
+    sprites: Query<&Sprite, With<StoryEntity>>,
+    mut waiting: Local<bool>,
+) {
+    if !view.open || view.ready_frames >= READY_FRAMES {
+        if std::mem::take(&mut *waiting) {
+            fade.release();
+        }
+        return;
+    }
+    *waiting = true;
+    fade.hold();
+    let done = |image: &Handle<Image>| {
+        !matches!(
+            asset_server.get_load_state(image.id()),
+            Some(bevy::asset::LoadState::NotLoaded | bevy::asset::LoadState::Loading)
+        )
+    };
+    let ready = !sprites.is_empty()
+        && sprites.iter().all(|sprite| done(&sprite.image))
+        && view.prop_textures.iter().all(done);
+    view.ready_frames = if ready { view.ready_frames + 1 } else { 0 };
+}
+
 #[allow(clippy::too_many_arguments)] // Bevy system: dependencies are parameters.
 fn draw_story_system(
     time: Res<Time>,
@@ -443,6 +509,12 @@ fn draw_story_system(
                 commands.entity(e).despawn();
             }
             *view = StoryView::default();
+        }
+        // The textures start loading while the wipe is still covering the main menu.
+        if menu.pending_sub_screen != Some(MainMenuSubScreen::StorySelect) {
+            view.prop_textures.clear();
+        } else if view.prop_textures.is_empty() {
+            view.prop_textures = preload_prop_textures(&menu.weeks, &assets);
         }
         return;
     }
@@ -480,7 +552,7 @@ fn draw_story_system(
             &assets,
             &mut q,
         );
-        for (kind, mut text, _) in &mut q.texts {
+        for (kind, mut text, _, _) in &mut q.texts {
             match kind {
                 StoryText::WeekName => {
                     if week_changed || look_changed {
@@ -510,8 +582,12 @@ fn draw_story_system(
                 };
                 let wanted_path = effective_title_path(w, &look);
                 if view.title_paths.get(i).map(String::as_str) != Some(wanted_path.as_str()) {
+                    let size = title_size(&assets.mods, &wanted_path);
                     if let Some(h) = view.title_h.get_mut(i) {
-                        *h = png_size(&assets.mods, &wanted_path).map_or(80.0, |s| s.y);
+                        *h = size.y;
+                    }
+                    if let Some(w) = view.title_w.get_mut(i) {
+                        *w = size.x;
                     }
                     sprite.image =
                         load_menu_image(&assets.mods, &assets.asset_server, &wanted_path);
@@ -519,6 +595,18 @@ fn draw_story_system(
                         *p = wanted_path;
                     }
                 }
+            }
+        }
+    }
+
+    if week_changed || look_changed {
+        let width = tracks_width(&view.title_w, &view.title_h, week_idx);
+        // Every `Text2d` has bounds; only the track list wraps.
+        for (kind, _, _, bounds) in &mut q.texts {
+            if *kind == StoryText::Tracks
+                && let Some(mut bounds) = bounds
+            {
+                bounds.width = Some(width);
             }
         }
     }
@@ -533,7 +621,7 @@ fn draw_story_system(
             .as_deref()
             .and_then(|save| save.level_score(level_id, &level_key))
             .map_or(0, |record| record.score);
-        for (kind, mut text, _) in &mut q.texts {
+        for (kind, mut text, _, _) in &mut q.texts {
             if *kind == StoryText::LevelScore {
                 **text = format!("LEVEL SCORE: {score}");
             }
@@ -543,7 +631,7 @@ fn draw_story_system(
 
     // Pulse the `[Q/E]` hint label alpha smoothly between 0.3 and 0.7.
     let hint_alpha = 0.5 + 0.2 * (view.var_hint_time_s * 2.0).sin();
-    for (kind, _, mut color) in &mut q.texts {
+    for (kind, _, mut color, _) in &mut q.texts {
         if *kind == StoryText::Variation {
             color.0 = Color::srgba(1.0, 1.0, 1.0, hint_alpha);
         }
@@ -677,7 +765,10 @@ fn draw_story_system(
 /// Beat-synced dancing (menu BPM), the confirm animation, and trimmed-frame placement.
 fn step_props(dt: f32, menu: &MainMenuState, view: &mut StoryView, q: &mut StoryQueries) {
     let crochet = (60.0 / MENU_BPM) as f32;
-    view.beat_timer_s += dt;
+    // Nobody sees the first beats while the screen loads.
+    if view.ready_frames >= READY_FRAMES {
+        view.beat_timer_s += dt;
+    }
     let mut beat_hit = false;
     while view.beat_timer_s >= crochet {
         view.beat_timer_s -= crochet;
@@ -692,8 +783,10 @@ fn step_props(dt: f32, menu: &MainMenuState, view: &mut StoryView, q: &mut Story
     for (_, mut prop, mut ctrl, mut tf, mut sprite, _) in &mut q.props {
         let confirming = ctrl.current_name() == Some("confirm");
         if start_confirm && ctrl.has_animation("confirm") {
+            wake_prop(&mut prop, &mut ctrl);
             ctrl.play("confirm", true, false, 0);
         } else if beat_hit && !confirming && view.beat.is_multiple_of(prop.dance_every) {
+            wake_prop(&mut prop, &mut ctrl);
             if prop.dances_lr {
                 prop.dance_left = !prop.dance_left;
                 let anim = if prop.dance_left {
@@ -727,6 +820,28 @@ fn step_props(dt: f32, menu: &MainMenuState, view: &mut StoryView, q: &mut Story
         } else {
             Quat::IDENTITY
         };
+    }
+}
+
+/// Puts a dancing prop on its first dance frame until [`wake_prop`]; one that only plays its
+/// own animation (e.g. a looping spin) keeps playing it.
+fn rest_prop(prop: &mut StoryProp, ctrl: &mut AnimationController) {
+    let anim = if prop.dances_lr {
+        "danceLeft"
+    } else if ctrl.has_animation("idle") {
+        "idle"
+    } else {
+        return;
+    };
+    ctrl.play(anim, true, false, 0);
+    ctrl.time_scale = 0.0;
+    prop.dance_left = false;
+    prop.resting = true;
+}
+
+fn wake_prop(prop: &mut StoryProp, ctrl: &mut AnimationController) {
+    if std::mem::take(&mut prop.resting) {
+        ctrl.time_scale = 1.0;
     }
 }
 
@@ -773,7 +888,7 @@ fn build_prop(
     if !prop_is_drawable(data) {
         return None;
     }
-    let (sprite, ctrl, size) = load_sparrow_sprite_with_size(
+    let (sprite, mut ctrl, size) = load_sparrow_sprite_with_size(
         &assets.mods,
         &assets.asset_server,
         &mut assets.layouts,
@@ -781,7 +896,7 @@ fn build_prop(
         &data.animations,
     )?;
     let dances_lr = ctrl.has_animation("danceLeft") && ctrl.has_animation("danceRight");
-    let prop = StoryProp {
+    let mut prop = StoryProp {
         slot,
         data: data.clone(),
         top_left: Vec2::new(
@@ -793,7 +908,9 @@ fn build_prop(
         dance_every: data.dance_every.unwrap_or(1.0).round().max(1.0) as u32,
         dances_lr,
         dance_left: false,
+        resting: false,
     };
+    rest_prop(&mut prop, &mut ctrl);
     Some((sprite, ctrl, prop))
 }
 
@@ -842,7 +959,7 @@ fn sync_props(
             .collect()
     });
     let mut has_entity = vec![false; wanted.len()];
-    for (entity, prop, _, _, _, mut visibility) in &mut q.props {
+    for (entity, mut prop, mut ctrl, _, _, mut visibility) in &mut q.props {
         let data = wanted.get(prop.slot);
         if let Some(flag) = has_entity.get_mut(prop.slot) {
             *flag = true;
@@ -856,7 +973,12 @@ fn sync_props(
         let mut entity_commands = commands.entity(entity);
         entity_commands.remove::<PendingStoryProp>();
         match (change, built) {
-            (PropSlotChange::Keep, _) => *visibility = Visibility::Visible,
+            (PropSlotChange::Keep, _) => {
+                if *visibility == Visibility::Hidden {
+                    rest_prop(&mut prop, &mut ctrl);
+                }
+                *visibility = Visibility::Visible;
+            }
             (PropSlotChange::Rebuild, Some(built)) => {
                 entity_commands.insert(PendingStoryProp(Some(built)));
             }
@@ -1088,11 +1210,11 @@ fn spawn_screen(
         .iter()
         .map(|w| effective_title_path(w, look))
         .collect();
-    view.title_h = view
+    (view.title_w, view.title_h) = view
         .title_paths
         .iter()
-        .map(|path| png_size(&assets.mods, path).map_or(80.0, |s| s.y))
-        .collect();
+        .map(|path| title_size(&assets.mods, path).into())
+        .unzip();
     view.title_y = title_targets(&view.title_h, week_idx);
     for (i, path) in view.title_paths.iter().enumerate() {
         let alpha = if i == week_idx {
@@ -1147,7 +1269,6 @@ fn spawn_screen(
     ));
 
     // "TRACKS" and the week's songs.
-    let tracks_x = SCREEN_WIDTH * 0.5 - SCREEN_WIDTH * 0.33;
     commands.spawn((
         vcr_text(
             &font,
@@ -1156,7 +1277,7 @@ fn spawn_screen(
             TRACKS_PINK,
             Anchor::TOP_CENTER,
             Justify::Center,
-            flx(tracks_x, TRACKS_Y, Z_UI),
+            flx(TRACKS_X, TRACKS_Y, Z_UI),
         ),
         StoryEntity,
     ));
@@ -1168,8 +1289,9 @@ fn spawn_screen(
             TRACKS_PINK,
             Anchor::TOP_CENTER,
             Justify::Center,
-            flx(tracks_x, TRACKS_Y + 40.0 + 15.0, Z_UI),
+            flx(TRACKS_X, TRACKS_Y + 40.0 + 15.0, Z_UI),
         ),
+        TextBounds::new_horizontal(tracks_width(&view.title_w, &view.title_h, week_idx)),
         StoryText::Tracks,
         StoryEntity,
     ));
@@ -1264,7 +1386,9 @@ fn spawn_screen(
         _ => None,
     };
 
-    view.prop_textures = preload_prop_textures(&menu.weeks, assets);
+    if view.prop_textures.is_empty() {
+        view.prop_textures = preload_prop_textures(&menu.weeks, assets);
+    }
     if let Some(w) = week {
         spawn_props(commands, w, look, assets);
     }
@@ -1275,13 +1399,20 @@ pub struct StoryMenuPlugin;
 
 impl Plugin for StoryMenuPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<StoryView>().add_systems(
-            Update,
-            (apply_pending_props_system, draw_story_system)
-                .chain()
-                .after(super::main_menu::tick_main_menu_system)
-                .after(crate::animations::sprite::step_animations)
-                .after(super::menu_scripts::tick_menu_scripts_system),
-        );
+        app.init_resource::<StoryView>()
+            .init_resource::<ScreenFade>()
+            .add_systems(
+                Update,
+                (
+                    apply_pending_props_system,
+                    draw_story_system,
+                    wait_for_story_images_system,
+                    tick_screen_fade_system,
+                )
+                    .chain()
+                    .after(super::main_menu::tick_main_menu_system)
+                    .after(crate::animations::sprite::step_animations)
+                    .after(super::menu_scripts::tick_menu_scripts_system),
+            );
     }
 }

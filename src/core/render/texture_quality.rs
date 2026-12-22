@@ -72,6 +72,9 @@ pub(crate) struct TextureLoad {
     /// Convert black-keyed screen/additive sheets to luminance alpha before upload
     /// (`blend_alpha::convert_screen_image_to_alpha`).
     pub screen_to_alpha: bool,
+    /// The image has a faint, bright halo right against an opaque, darker shape: run
+    /// [`soften_halo_edges`] before upload.
+    pub soften_halo: bool,
 }
 
 impl TextureLoad {
@@ -81,6 +84,7 @@ impl TextureLoad {
         keep_uncompressed: false,
         atlas_only: false,
         screen_to_alpha: false,
+        soften_halo: false,
     };
 
     /// A plain texture; pixel art gets the nearest sampler and stays uncompressed.
@@ -117,6 +121,7 @@ impl TextureLoad {
             | (u8::from(self.keep_uncompressed) << 1)
             | (u8::from(self.atlas_only) << 2)
             | (u8::from(self.screen_to_alpha) << 3)
+            | (u8::from(self.soften_halo) << 4)
     }
 }
 
@@ -491,6 +496,9 @@ pub(crate) fn prepare_texture(
     {
         let (width, height) = (image.width(), image.height());
         if let Some(data) = image.data.as_mut() {
+            if opts.soften_halo {
+                soften_halo_edges(data, width, height);
+            }
             bleed_transparent_rgb(data, width, height);
         }
     }
@@ -531,6 +539,63 @@ pub(crate) fn prepare_texture(
         image: bc3_image(bc3, pw, ph, opts.sampler()),
         from: PreparedFrom::Encoded,
     })
+}
+
+/// Texels this faint may take their neighbours' colour in [`soften_halo_edges`].
+const HALO_MAX_ALPHA: u8 = 32;
+
+/// Gives every faint texel that touches a much more opaque one the alpha-weighted average
+/// colour of its 3x3 block, keeping its alpha.
+///
+/// Straight-alpha filtering mixes colours without weighting them by alpha, so a barely visible
+/// bright glow next to an opaque dark edge draws a bright line halfway between the two texels.
+/// [`bleed_transparent_rgb`] only handles fully transparent texels. Changing the colour of a
+/// texel that is at most 12 % opaque cannot be seen. Returns `false` on a size mismatch.
+pub(crate) fn soften_halo_edges(rgba: &mut [u8], width: u32, height: u32) -> bool {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 || w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(rgba.len()) {
+        return false;
+    }
+    let mut updates = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let at = (y * w + x) * 4;
+            let Some(alpha) = rgba.get(at + 3).copied() else {
+                continue;
+            };
+            if alpha == 0 || alpha > HALO_MAX_ALPHA {
+                continue;
+            }
+            let mut sum = [0u32; 3];
+            let mut weight = 0u32;
+            let mut strongest = 0;
+            for ny in y.saturating_sub(1)..=(y + 1).min(h - 1) {
+                for nx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
+                    let n = (ny * w + nx) * 4;
+                    let Some(&[r, g, b, a]) = rgba.get(n..n + 4) else {
+                        continue;
+                    };
+                    strongest = strongest.max(a);
+                    let a = u32::from(a);
+                    for (total, c) in sum.iter_mut().zip([r, g, b]) {
+                        *total += u32::from(c) * a;
+                    }
+                    weight += a;
+                }
+            }
+            if u32::from(strongest) < u32::from(alpha) * 4 || weight == 0 {
+                continue;
+            }
+            // Each channel is at most 255 * weight / weight, so the casts cannot truncate.
+            updates.push((at, sum.map(|c| ((c + weight / 2) / weight) as u8)));
+        }
+    }
+    for (at, rgb) in updates {
+        if let Some(px) = rgba.get_mut(at..at + 3) {
+            px.copy_from_slice(&rgb);
+        }
+    }
+    true
 }
 
 /// Alpha bleeding: gives every fully transparent texel that touches a visible one the

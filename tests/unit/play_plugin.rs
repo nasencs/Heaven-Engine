@@ -1466,3 +1466,33 @@ fn a_finished_song_writes_a_replay_with_every_key_but_pause() {
         let _ = std::fs::remove_dir_all(&dir);
     });
 }
+
+#[test]
+fn leaving_a_song_waits_for_the_stickers_to_cover_it() {
+    run_on_audio_thread(|| {
+        let (mut app, _) = build_portable_test_app(ActiveScene::Play);
+        app.add_plugins(crate::ui::stickers::StickerTransitionPlugin);
+        app.update();
+        app.world_mut()
+            .resource_mut::<AppScene>()
+            .exit_to_menu_requested = true;
+        app.update();
+        let scene = |app: &App| app.world().resource::<AppScene>().current;
+        let covering = |app: &App| {
+            app.world()
+                .resource::<crate::ui::stickers::StickerTransition>()
+                .is_active()
+        };
+        assert_eq!(scene(&app), ActiveScene::Play);
+        assert!(covering(&app));
+        let mut frames = 0;
+        while scene(&app) == ActiveScene::Play && frames < 600 {
+            app.update();
+            frames += 1;
+        }
+        assert_eq!(scene(&app), ActiveScene::MainMenu);
+        assert!(frames > 10, "the song left before it was covered");
+        assert!(covering(&app), "the stickers come off over the menu");
+        assert!(!app.world().resource::<AppScene>().exit_to_menu_requested);
+    });
+}

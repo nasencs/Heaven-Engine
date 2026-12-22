@@ -32,9 +32,11 @@ fn record(result: PlayResult) -> (String, String, ScoreRecord) {
 pub(crate) fn apply_play_results(playlist: &mut PlayStatePlaylist, save: &mut GameSave) {
     if let Some(result) = playlist.pending_song_result.take() {
         let (id, key, record) = record(result);
+        let previous_rank = save.song_score(&id, &key).map(ScoreRecord::rank);
         let new_highscore = save.record_song(&id, &key, record);
         if !playlist.is_story_mode {
             playlist.new_highscore = new_highscore;
+            playlist.previous_rank = previous_rank;
         }
     }
     if let Some(result) = playlist.pending_level_result.take() {

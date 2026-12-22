@@ -22,7 +22,7 @@ use super::data::{ResultsAnimationData, SymbolScale};
 use super::sprites::SparrowSheet;
 
 /// Key of the whole main timeline among an atlas animation's clips.
-const MAIN_CLIP: &str = "";
+pub(crate) const MAIN_CLIP: &str = "";
 
 /// What an animation does when its clip ends.
 #[derive(Debug, Clone, PartialEq)]
@@ -61,6 +61,10 @@ pub(crate) struct ClipPlayer {
     elapsed_s: f32,
     looped: bool,
     held: bool,
+    /// Stays on its last frame, whatever the animation's `on_finish`.
+    hold_at_end: bool,
+    /// `(start, end)`: past `end` the clip jumps back to `start` (a DJ's fist pump intro).
+    segment: Option<(usize, usize)>,
 }
 
 impl ClipPlayer {
@@ -71,7 +75,14 @@ impl ClipPlayer {
             elapsed_s: 0.0,
             looped: false,
             held: false,
+            hold_at_end: false,
+            segment: None,
         }
+    }
+
+    /// Stays on the clip's last frame, whatever the animation's `on_finish`.
+    pub(crate) fn hold(&mut self) {
+        self.hold_at_end = true;
     }
 
     /// Advances by `dt`; `len_of` gives a clip's frame count.
@@ -92,11 +103,20 @@ impl ClipPlayer {
             let len = len_of(&self.clip);
             if self.frame + 1 < len {
                 self.frame += 1;
+                if let Some((start, end)) = self.segment
+                    && self.frame > end
+                {
+                    self.frame = start.min(len - 1);
+                }
                 continue;
             }
             if self.looped {
                 self.frame = 0;
                 continue;
+            }
+            if self.hold_at_end {
+                self.held = true;
+                return;
             }
             match on_finish {
                 OnFinish::Hold => {
@@ -238,8 +258,8 @@ enum Body {
     Failed,
 }
 
-/// One animation of the rank.
-pub(super) struct CharacterAnim {
+/// One animation of the rank (also reused by the V-Slice Freeplay DJ).
+pub(crate) struct CharacterAnim {
     data: ResultsAnimationData,
     start_label: String,
     on_finish: OnFinish,
@@ -247,18 +267,96 @@ pub(super) struct CharacterAnim {
     started: bool,
     z: f32,
     body: Body,
+    /// Extra Flixel offset applied when drawing (the Freeplay DJ's exit slide).
+    offset: [f32; 2],
 }
 
 impl CharacterAnim {
+    /// Moves the drawn animation by `offset` Flixel pixels.
+    pub(crate) fn set_offset(&mut self, offset: [f32; 2]) {
+        self.offset = offset;
+    }
+
+    /// Frame label playing now; `None` while loading or before it starts.
+    pub(crate) fn current_clip(&self) -> Option<&str> {
+        match &self.body {
+            Body::Atlas {
+                player: Some(player),
+                ..
+            } => Some(player.clip.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Plays frame label `clip` from `frame`; with `segment`, frames past its end jump back to
+    /// its start (`BaseFreeplayDJ.onAnimationFrame`). When the clip ends, the animation's
+    /// `on_finish` applies. Does nothing until the atlas has loaded or without that label.
+    pub(crate) fn play(&mut self, clip: &str, frame: usize, segment: Option<(usize, usize)>) {
+        if let Body::Atlas { clips, player, .. } = &mut self.body
+            && let Some(len) = clips.get(clip).map(|c| c.frames.len())
+            && len > 0
+        {
+            let mut next = ClipPlayer::new(clip);
+            next.frame = frame.min(len - 1);
+            next.segment = segment;
+            *player = Some(next);
+            self.started = true;
+        }
+    }
+
+    /// [`Self::play`] that stays on the clip's last frame.
+    pub(crate) fn play_and_hold(&mut self, clip: &str) {
+        self.play(clip, 0, None);
+        if let Body::Atlas {
+            player: Some(player),
+            ..
+        } = &mut self.body
+            && player.clip == clip
+        {
+            player.hold();
+        }
+    }
+
+    /// The animation failed to load and will never play.
+    pub(crate) fn failed(&self) -> bool {
+        matches!(self.body, Body::Failed)
+    }
+
     /// Starts loading `data`. `start_label` is the label it will start with; `cue_s` is when
     /// the character's animations begin.
-    pub(super) fn new(
+    pub(crate) fn new(
         commands: &mut Commands,
         mods: &ModRegistry,
         asset_server: &AssetServer,
         layouts: &mut Assets<TextureAtlasLayout>,
         data: ResultsAnimationData,
         start_label: String,
+        cue_s: f32,
+        z: f32,
+    ) -> Self {
+        Self::with_labels(
+            commands,
+            mods,
+            asset_server,
+            layouts,
+            data,
+            start_label,
+            Vec::new(),
+            cue_s,
+            z,
+        )
+    }
+
+    /// [`Self::new`] that also parses `extra_labels`, so [`Self::play`] can switch to them.
+    #[allow(clippy::too_many_arguments)] // `new`'s arguments plus the extra labels.
+    pub(crate) fn with_labels(
+        commands: &mut Commands,
+        mods: &ModRegistry,
+        asset_server: &AssetServer,
+        layouts: &mut Assets<TextureAtlasLayout>,
+        data: ResultsAnimationData,
+        start_label: String,
+        extra_labels: Vec<String>,
         cue_s: f32,
         z: f32,
     ) -> Self {
@@ -274,6 +372,11 @@ impl CharacterAnim {
                     let mut labels = vec![start_label.clone()];
                     if let OnFinish::LoopLabel(label) = &on_finish {
                         labels.push(label.clone());
+                    }
+                    for label in extra_labels {
+                        if !labels.contains(&label) {
+                            labels.push(label);
+                        }
                     }
                     let scales = data.symbol_scales.clone();
                     Body::Loading(
@@ -296,13 +399,14 @@ impl CharacterAnim {
             started: false,
             z,
             body,
+            offset: [0.0, 0.0],
         }
     }
 
     /// Advances the animation at screen time `now_s`. Returns the sound to play when it
     /// starts this frame.
     #[allow(clippy::too_many_arguments)] // Bevy resources the atlas upload needs.
-    pub(super) fn update(
+    pub(crate) fn update(
         &mut self,
         commands: &mut Commands,
         mods: &ModRegistry,
@@ -441,7 +545,7 @@ impl CharacterAnim {
     }
 
     /// Places the atlas pieces of the current frame.
-    pub(super) fn draw(&self, pieces_q: &mut super::PieceQuery) {
+    pub(crate) fn draw(&self, pieces_q: &mut super::PieceQuery) {
         let Body::Atlas {
             clips,
             bounds,
@@ -459,6 +563,7 @@ impl CharacterAnim {
             .and_then(|p| clips.get(&p.clip).and_then(|c| c.frames.get(p.frame)));
         let scale = self.data.scale.unwrap_or(1.0);
         let [ox, oy] = self.data.offsets.unwrap_or([0.0, 0.0]);
+        let [ox, oy] = [ox + self.offset[0], oy + self.offset[1]];
         let apply_stage_matrix = self.data.apply_stage_matrix.unwrap_or(false);
         let params = FlxAnimateTransformParams {
             bounds_min: bounds.0,
@@ -524,6 +629,25 @@ impl CharacterAnim {
             affine.cols = cols;
             affine.translation = Vec3::new(bx, by, z);
             *vis = Visibility::Visible;
+        }
+    }
+
+    /// Despawns the entities created by this animation.
+    pub(crate) fn despawn(self, commands: &mut Commands) {
+        match self.body {
+            Body::Atlas { pieces, .. } => {
+                for p in pieces {
+                    if let Ok(mut e) = commands.get_entity(p) {
+                        e.despawn();
+                    }
+                }
+            }
+            Body::Sparrow { entity, .. } => {
+                if let Ok(mut e) = commands.get_entity(entity) {
+                    e.despawn();
+                }
+            }
+            Body::Loading(_) | Body::Failed => {}
         }
     }
 }

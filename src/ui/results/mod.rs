@@ -35,12 +35,12 @@ pub(crate) struct ResultsEntity;
 
 /// Results sprites placed directly by the screen (song title glyphs, rank text, backgrounds).
 #[derive(Component)]
-struct ResultsFree;
+pub(crate) struct ResultsFree;
 
 #[derive(Component)]
 struct ResultsMusic;
 
-type SparrowQuery<'w, 's> = Query<
+pub(crate) type SparrowQuery<'w, 's> = Query<
     'w,
     's,
     (
@@ -61,7 +61,7 @@ type FreeQuery<'w, 's> = Query<
     ),
     (With<ResultsFree>, Without<FlxSparrow>, Without<FlxImage>),
 >;
-type PieceQuery<'w, 's> = Query<
+pub(crate) type PieceQuery<'w, 's> = Query<
     'w,
     's,
     (
@@ -96,6 +96,8 @@ pub struct ResultsParams {
     pub script_sticker_pack: Option<String>,
     /// Shows `NEW HIGHSCORE`: the score beat the saved one.
     pub new_highscore: bool,
+    /// Rank of the score saved before this play, if any.
+    pub previous_rank: Option<ClearRank>,
     /// Replay of the song just played; `R` plays it.
     pub replay: Option<std::path::PathBuf>,
 }
@@ -294,6 +296,9 @@ enum Music {
 
 struct Exit {
     since_s: f32,
+    /// A personal best returning to Freeplay fades to black instead of the stickers
+    /// (`ResultState`: no transition, `camera.fade` over 0.5 s); the black sprite.
+    fade: Option<Entity>,
     /// Leaving to play this replay instead of returning to the menu.
     replay: Option<std::sync::Arc<crate::play::replay::LoadedReplay>>,
 }
@@ -384,6 +389,7 @@ fn tick_results_system(
     mut request: ResMut<ResultsRequest>,
     mut screen: ResMut<ResultsScreen>,
     mut stickers: ResMut<StickerTransition>,
+    mut freeplay_model: Option<ResMut<crate::ui::freeplay::FreeplayModel>>,
     mut assets: ResultsAssets,
     mut q: ResultsQueries,
 ) {
@@ -414,9 +420,36 @@ fn tick_results_system(
     if let Some(exit) = &state.exit {
         let since = state.now_s - exit.since_s;
         let exit_replay = exit.replay.clone();
+        let fade = exit.fade;
         state.now_s += dt;
         fade_music_out(state, since, &mut commands, &assets, &mut q);
-        if stickers.take_covered() || !stickers.is_active() {
+        if let Some(black) = fade {
+            let alpha = (since / RANK_FADE_S).clamp(0.0, 1.0);
+            commands.entity(black).insert(Sprite::from_color(
+                Color::BLACK.with_alpha(alpha),
+                Vec2::splat(8000.0),
+            ));
+        }
+        let done = match fade {
+            Some(_) => since >= RANK_FADE_S,
+            None => stickers.take_covered() || !stickers.is_active(),
+        };
+        if done {
+            if exit_replay.is_none()
+                && state.return_screen == MenuReturnScreen::FreeplaySelect
+                && let Some(model) = freeplay_model.as_deref_mut()
+            {
+                let rank = state.summary.rank;
+                model.pending_return = Some(crate::ui::freeplay::FreeplayReturnParams {
+                    song_id: state.summary.params.song_id.clone(),
+                    difficulty: state.summary.params.difficulty.clone(),
+                    rank,
+                    // V-Slice slams the rank only for a personal best; otherwise Freeplay
+                    // opens with its normal intro.
+                    play_rank_anim: state.summary.params.new_highscore,
+                    old_rank: state.summary.params.previous_rank,
+                });
+            }
             app_scene.return_screen = state.return_screen;
             app_scene.started_from_cli = false;
             app_scene.current = match exit_replay {
@@ -427,7 +460,9 @@ fn tick_results_system(
                 None => ActiveScene::MainMenu,
             };
             close_screen(&mut commands, &mut screen, &q.owned);
-            stickers.uncover();
+            if fade.is_none() {
+                stickers.uncover();
+            }
             if let Some(shared) = shared.as_deref_mut() {
                 shared.request_heap_trim();
             }
@@ -452,8 +487,21 @@ fn tick_results_system(
         || keys.just_pressed(KeyCode::Enter)
         || replay.is_some();
     if accept {
+        let rank_fade = replay.is_none()
+            && state.return_screen == MenuReturnScreen::FreeplaySelect
+            && state.summary.params.new_highscore;
+        let fade = rank_fade.then(|| {
+            commands
+                .spawn((
+                    Sprite::from_color(Color::BLACK.with_alpha(0.0), Vec2::splat(8000.0)),
+                    Transform::from_xyz(0.0, 0.0, 950.0),
+                    ResultsEntity,
+                ))
+                .id()
+        });
         state.exit = Some(Exit {
             since_s: state.now_s,
+            fade,
             replay,
         });
         if matches!(state.music, Music::Intro { .. }) {
@@ -465,9 +513,14 @@ fn tick_results_system(
             .as_deref()
             .and_then(|l| l.sticker_pack())
             .map_or_else(|| state.sticker_pack.clone(), str::to_string);
-        stickers.start(&mut commands, &assets.mods, &assets.asset_server, &pack);
+        if fade.is_none() {
+            stickers.start(&mut commands, &assets.mods, &assets.asset_server, &pack);
+        }
     }
 }
+
+/// `ResultState`'s fade to black before a new rank slams in Freeplay.
+const RANK_FADE_S: f32 = 0.5;
 
 /// Launch that plays `replay`'s song with the recorded input.
 fn replay_launch(

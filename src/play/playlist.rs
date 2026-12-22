@@ -38,6 +38,8 @@ pub struct PlayStatePlaylist {
     /// The results screen shows `NEW HIGHSCORE`: the song's (Freeplay) or level's (story) score
     /// beat the saved one.
     pub new_highscore: bool,
+    /// Rank of the song's score saved before this play (Freeplay's rank slam sparks show it).
+    pub previous_rank: Option<crate::play::hud::judgement::ClearRank>,
     /// Replay written for the song that just ended (the results screen offers to watch it).
     pub last_replay: Option<std::path::PathBuf>,
     /// `set_sticker_pack` of a gameplay script: the pack leaving the results screen.
@@ -63,6 +65,7 @@ impl Default for PlayStatePlaylist {
             pending_song_result: None,
             pending_level_result: None,
             new_highscore: false,
+            previous_rank: None,
             last_replay: None,
             sticker_pack: None,
             results_character: None,

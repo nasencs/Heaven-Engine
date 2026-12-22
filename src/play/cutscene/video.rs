@@ -29,7 +29,7 @@ const VIDEO_FRAME_Z: f32 = 86.0;
 const VIDEO_SKIP_TEXT_Z: f32 = 87.0;
 const VIDEO_WIDTH: u32 = 1280;
 const VIDEO_HEIGHT: u32 = 720;
-const VIDEO_FPS: f64 = 30.0;
+pub(crate) const VIDEO_FPS: f64 = 30.0;
 
 #[derive(Debug, Clone)]
 pub enum VideoCutsceneCmd {
@@ -169,7 +169,7 @@ pub(crate) fn extract_embedded_subtitles_srt(
     }
 }
 
-fn decode_video_audio_ogg(ffmpeg_bin: &str, video_path: &Path) -> Option<Vec<u8>> {
+pub(crate) fn decode_video_audio_ogg(ffmpeg_bin: &str, video_path: &Path) -> Option<Vec<u8>> {
     let mut cmd = Command::new(ffmpeg_bin);
     cmd.args([
         "-v",
@@ -201,7 +201,7 @@ fn decode_video_audio_ogg(ffmpeg_bin: &str, video_path: &Path) -> Option<Vec<u8>
     }
 }
 
-fn spawn_video_frame_stream(
+pub(crate) fn spawn_video_frame_stream(
     ffmpeg_bin: &str,
     video_path: &Path,
 ) -> Option<(Child, Receiver<Vec<u8>>)> {
@@ -249,6 +249,21 @@ fn spawn_video_frame_stream(
         }
     });
     Some((child, rx))
+}
+
+/// A transparent image the size of the decoded frames, rewritten with each one.
+pub(crate) fn blank_video_frame() -> Image {
+    Image::new(
+        Extent3d {
+            width: VIDEO_WIDTH,
+            height: VIDEO_HEIGHT,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        vec![0_u8; (VIDEO_WIDTH * VIDEO_HEIGHT * 4) as usize],
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
 }
 
 fn cleanup_video(commands: &mut Commands, vid: &mut VideoCutsceneState) {
@@ -397,19 +412,7 @@ pub fn tick_video_cutscene_system(
                 vid.backdrop_entity = Some(bd_ent);
 
                 // Video frame texture
-                let blank = vec![0_u8; (VIDEO_WIDTH * VIDEO_HEIGHT * 4) as usize];
-                let image = Image::new(
-                    Extent3d {
-                        width: VIDEO_WIDTH,
-                        height: VIDEO_HEIGHT,
-                        depth_or_array_layers: 1,
-                    },
-                    TextureDimension::D2,
-                    blank,
-                    TextureFormat::Rgba8UnormSrgb,
-                    RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-                );
-                let tex_handle = images.add(image);
+                let tex_handle = images.add(blank_video_frame());
                 let frame_ent = commands
                     .spawn((
                         Sprite::from_image(tex_handle.clone()),

@@ -19,6 +19,15 @@ list); audio needs no development package, as miniaudio loads PulseAudio/PipeWir
 run time. Cutscene video playback needs a working
 `ffmpeg` next to the executable or in `PATH`.
 
+The game assets live in their own repository,
+[Heaven-Engine-Assets](https://github.com/nasencs/Heaven-Engine-Assets), linked here as the
+`assets/` git submodule. Clone both together:
+
+```sh
+git clone --recurse-submodules https://github.com/nasencs/Heaven-Engine.git
+git submodule update --init             # in a clone made without --recurse-submodules
+```
+
 ```sh
 cargo run                               # title screen
 cargo run -- --song:bopeebo --diff:hard # straight into a song (see docs/CLI-FLAGS.md)
@@ -62,8 +71,19 @@ git config core.hooksPath scripts/hooks
 
 Run the three checks above before committing.
 
+### Changing assets
+
+`assets/` is a separate repository, and this one only records which of its commits to use.
+Commit and push inside `assets/` first, then commit the new `assets` pointer here:
+
+```sh
+git -C assets switch main               # a fresh clone starts on a detached HEAD
+git -C assets add -A && git -C assets commit && git -C assets push
+git add assets                          # then commit here, with its CHANGELOG.md entry
+```
+
 ## Licence and assets
 
 Engine code: GNU General Public License v3.0 or later (GPL-3.0-or-later); see `LICENSE`.
-Game assets under `assets/` belong to their original authors and keep their own licences;
-this repository does not relicense them.
+Game assets under `assets/` (the Heaven-Engine-Assets submodule) belong to their original
+authors and keep their own licences; neither repository relicenses them.

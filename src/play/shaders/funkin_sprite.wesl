@@ -51,6 +51,10 @@ struct FunkinSpriteUniform {
     filter_3: vec4<f32>,
     // .x = blue fade amount, .y = vertical fade threshold, .z = vertical fade spread
     filter_4: vec4<f32>,
+    // .x = screen fade top, .y = bottom (world y, up), .z = spread
+    filter_5: vec4<f32>,
+    // .xyz = sRGB colour under an AddSrgb sprite
+    filter_6: vec4<f32>,
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(20) var<uniform> fx: FunkinSpriteUniform;
@@ -72,6 +76,7 @@ const MODE_INVERSE_DOTS: u32 = 65536u;
 const MODE_ANGLE_MASK: u32 = 131072u;
 const MODE_PURE_COLOR: u32 = 262144u;
 const MODE_BLUE_FADE: u32 = 524288u;
+const MODE_SCREEN_FADE: u32 = 4194304u;
 const MODE_FADE_TOP: u32 = 1048576u;
 const MODE_FADE_BOTTOM: u32 = 2097152u;
 
@@ -450,6 +455,14 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         srgb_col = vec4<f32>(srgb_col.rgb, srgb_col.a * fade);
     }
 
+    if (mode_flags & MODE_SCREEN_FADE) != 0u {
+        let y = mesh.world_position.y;
+        let spread = fx.filter_5.z;
+        let fade = clamp((fx.filter_5.x - y) / spread, 0.0, 1.0)
+            * clamp((y - fx.filter_5.y) / spread, 0.0, 1.0);
+        srgb_col = vec4<f32>(srgb_col.rgb, srgb_col.a * fade);
+    }
+
     var lin_col = vec4<f32>(srgb_to_linear(max(srgb_col.rgb, vec3<f32>(0.0))), srgb_col.a);
     let pre_building_a = lin_col.a;
     lin_col = sprite_functions::get_final_color(lin_col, instance_index);
@@ -464,6 +477,15 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // so transparent pixels (alpha == 0) leave the destination unchanged.
     if fx.flags.z == 2u || fx.flags.z == 3u {
         lin_col = vec4<f32>(lin_col.rgb * lin_col.a, lin_col.a);
+    }
+
+    // AddSrgb (4u): the alpha scales the sRGB colour, as Flixel's additive blend does.
+    if fx.flags.z == 4u {
+        let scaled = linear_to_srgb(max(lin_col.rgb, vec3<f32>(0.0))) * lin_col.a;
+        // Light to add so that the sum of the sRGB values comes out.
+        let under = fx.filter_6.xyz;
+        let lit = min(under + scaled, vec3<f32>(1.0));
+        lin_col = vec4<f32>(srgb_to_linear(lit) - srgb_to_linear(under), lin_col.a);
     }
 
 @if(TONEMAP_IN_SHADER)

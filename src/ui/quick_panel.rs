@@ -23,10 +23,20 @@ const CONFIRM_SFX_PATH: &str = "ui/quick-panel/sounds/menu-press.ogg";
 
 /// Mirrors V-Slice `QuickPanelState` timing & layout constants (`preview/public-playtest`).
 pub const MOVE_DURATION_S: f32 = 0.4;
+/// How long `TAB` is held to open the panel; a tap is left to the screen under it.
+pub const OPEN_HOLD_S: f32 = 0.8;
+
+/// Height the description bar slides by before its text has been laid out.
+const DESC_BAR_MIN_HEIGHT_PX: f32 = 96.0;
 pub const BG_ALPHA: f32 = 0.6;
-pub const TAB_FADE_DELAY_S: f32 = 3.0;
-pub const TAB_FADE_DURATION_S: f32 = 1.5;
-pub const TAB_MIN_ALPHA: f32 = 0.25;
+/// How long the pull tab stays opaque after the panel closes or the menu opens.
+pub const TAB_FADE_DELAY_S: f32 = 0.75;
+/// How long an opaque pull tab takes to fade out.
+pub const TAB_FADE_DURATION_S: f32 = 0.4;
+/// Opacity of the idle pull tab.
+pub const TAB_MIN_ALPHA: f32 = 0.04;
+/// Steepness of the pull tab's exponential opacity curve (`2^TAB_CURVE_EXP` end-to-end growth).
+const TAB_CURVE_EXP: f32 = 5.0;
 pub const SCROLL_REPEAT_DELAY_S: f32 = 0.4;
 pub const SCROLL_REPEAT_INTERVAL_S: f32 = 0.12;
 const PANEL_WIDTH_PX: f32 = 467.0;
@@ -185,12 +195,19 @@ pub struct QuickPanelState {
     pub selected_idx: usize,
     pub tab_idle_s: f32,
     pub tab_alpha: f32,
+    /// Progress along the pull tab's opacity curve: `0.0` = idle, `1.0` = opaque.
+    tab_charge: f32,
     pub bg_anim_timer_s: f32,
     pub bg_frame_count: usize,
     pub repeat_dir: i32,
     pub repeat_hold_s: f32,
     pub repeat_tick_s: f32,
     pub status_hint: String,
+    /// Seconds the open key has been held, `None` while it is up (or spent on closing).
+    pub open_hold_s: Option<f32>,
+    /// The panel key was released before opening the panel, this frame (Freeplay opens the
+    /// character select on it).
+    pub tapped: bool,
 }
 
 impl Default for QuickPanelState {
@@ -201,12 +218,15 @@ impl Default for QuickPanelState {
             selected_idx: 0,
             tab_idle_s: 0.0,
             tab_alpha: 1.0,
+            tab_charge: 1.0,
             bg_anim_timer_s: 0.0,
             bg_frame_count: 1,
             repeat_dir: 0,
             repeat_hold_s: 0.0,
             repeat_tick_s: 0.0,
             status_hint: String::new(),
+            open_hold_s: None,
+            tapped: false,
         }
     }
 }
@@ -219,11 +239,48 @@ impl QuickPanelState {
     pub fn toggle(&mut self) {
         self.open = !self.open;
         self.tab_idle_s = 0.0;
-        self.tab_alpha = 1.0;
+        self.set_tab_charge(1.0);
         if !self.open {
             self.repeat_dir = 0;
             self.status_hint.clear();
         }
+    }
+
+    /// Feeds the panel key: held for [`OPEN_HOLD_S`] it opens the panel, tapped it closes it.
+    /// With `allowed` false (the menu is busy) a hold does not count. Returns whether the panel
+    /// opened or closed.
+    pub fn update_open_key(
+        &mut self,
+        just_pressed: bool,
+        held: bool,
+        allowed: bool,
+        dt_s: f32,
+    ) -> bool {
+        // On a slow frame the press and the release arrive together.
+        let was_down = just_pressed || self.open_hold_s.is_some();
+        self.tapped = !self.open && !held && allowed && was_down;
+        if self.open {
+            self.open_hold_s = None;
+            if just_pressed {
+                self.toggle();
+            }
+            return just_pressed;
+        }
+        if !held || !allowed {
+            self.open_hold_s = None;
+            return false;
+        }
+        if just_pressed {
+            self.open_hold_s = Some(0.0);
+        } else if let Some(hold_s) = self.open_hold_s.as_mut() {
+            *hold_s += dt_s;
+            if *hold_s >= OPEN_HOLD_S {
+                self.open_hold_s = None;
+                self.toggle();
+                return true;
+            }
+        }
+        false
     }
 
     pub fn step_selection(&mut self, delta: i32) {
@@ -245,19 +302,27 @@ impl QuickPanelState {
         if self.open {
             self.slide_progress = (self.slide_progress + step).min(1.0);
             self.tab_idle_s = 0.0;
-            self.tab_alpha = 1.0;
+            self.set_tab_charge(1.0);
             self.bg_anim_timer_s += dt;
         } else {
             self.slide_progress = (self.slide_progress - step).max(0.0);
-            self.tab_idle_s += dt;
-            if self.tab_idle_s <= TAB_FADE_DELAY_S {
-                self.tab_alpha = 1.0;
+            if self.open_hold_s.is_some() {
+                // Released early, the tab fades back at once.
+                self.tab_idle_s = TAB_FADE_DELAY_S;
+                self.set_tab_charge(self.tab_charge + dt / OPEN_HOLD_S);
             } else {
-                let t =
-                    ((self.tab_idle_s - TAB_FADE_DELAY_S) / TAB_FADE_DURATION_S).clamp(0.0, 1.0);
-                self.tab_alpha = 1.0 - (1.0 - TAB_MIN_ALPHA) * t;
+                self.tab_idle_s += dt;
+                let fading_s = (self.tab_idle_s - TAB_FADE_DELAY_S).clamp(0.0, dt.max(0.0));
+                self.set_tab_charge(self.tab_charge - fading_s / TAB_FADE_DURATION_S);
             }
         }
+    }
+
+    /// Moves the pull tab along its opacity curve, exponential in and the same curve back out.
+    fn set_tab_charge(&mut self, charge: f32) {
+        self.tab_charge = charge.clamp(0.0, 1.0);
+        let curve = ((self.tab_charge * TAB_CURVE_EXP).exp2() - 1.0) / (TAB_CURVE_EXP.exp2() - 1.0);
+        self.tab_alpha = TAB_MIN_ALPHA + (1.0 - TAB_MIN_ALPHA) * curve;
     }
 
     pub fn eased_slide(&self) -> f32 {
@@ -433,7 +498,7 @@ fn setup_quick_panel_ui(
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(0.0),
-                bottom: Val::Px(-96.0),
+                bottom: Val::Px(-DESC_BAR_MIN_HEIGHT_PX),
                 width: Val::Percent(100.0),
                 padding: UiRect {
                     left: Val::Px(104.0),
@@ -445,6 +510,7 @@ fn setup_quick_panel_ui(
             },
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.85)),
             GlobalZIndex(946),
+            Visibility::Hidden,
         ))
         .with_children(|parent| {
             parent.spawn((
@@ -731,6 +797,7 @@ fn tick_quick_panel_system(
     mut shared: ResMut<MenuSharedState>,
     mut main_menu: Option<ResMut<MainMenuState>>,
     mut qp: ResMut<QuickPanelState>,
+    freeplay: Option<Res<crate::ui::freeplay::FreeplayModel>>,
 ) {
     let dt = time.delta_secs().min(0.1);
     let in_menu = app_scene.current == ActiveScene::MainMenu;
@@ -739,11 +806,28 @@ fn tick_quick_panel_system(
             qp.open = false;
             qp.slide_progress = 0.0;
         }
+        qp.open_hold_s = None;
+        qp.tapped = false;
         return;
     }
 
-    if keys.just_pressed(KeyCode::Tab) {
-        qp.toggle();
+    // Not over a confirm, a transition, the replay list or a key being rebound.
+    let allowed = shared.pending_scene.is_none()
+        && main_menu.as_deref().is_none_or(|m| {
+            !(m.interacting
+                || m.confirming()
+                || m.freeplay_busy
+                || m.freeplay_back_requested
+                || m.sub_screen == MainMenuSubScreen::CharacterSelect
+                || m.rebinding_key.is_some())
+        })
+        && !freeplay.is_some_and(|f| f.replays_open);
+    if qp.update_open_key(
+        keys.just_pressed(KeyCode::Tab),
+        keys.pressed(KeyCode::Tab),
+        allowed,
+        dt,
+    ) {
         let sfx = if qp.open {
             OPEN_SFX_PATH
         } else {
@@ -842,9 +926,21 @@ fn tick_quick_panel_system(
     qp.advance_timers(dt);
 }
 
+/// `bottom` of the description bar, in px, and whether it shows, for the panel's eased slide
+/// (`0.0` closed) and the bar's height. A long description wraps to a taller bar, so it slides
+/// by its own height and hides once closed: a fixed slide left its top over every scene.
+pub(crate) fn desc_bar_pose(eased: f32, height_px: f32) -> (f32, bool) {
+    (
+        -height_px.max(DESC_BAR_MIN_HEIGHT_PX) * (1.0 - eased),
+        eased > 0.005,
+    )
+}
+
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn sync_quick_panel_visuals(
     app_scene: Res<AppScene>,
+    main_menu: Option<Res<MainMenuState>>,
+    char_select_veil: Option<Res<crate::ui::char_select::veil::CharSelectVeil>>,
     qp: Res<QuickPanelState>,
     mut backdrop_q: Query<
         (&mut BackgroundColor, &mut Visibility),
@@ -904,7 +1000,7 @@ fn sync_quick_panel_visuals(
     >,
     mut row_texts_q: Query<(&QuickPanelRowText, &mut TextColor)>,
     mut desc_bar_q: Query<
-        &mut Node,
+        (&mut Node, &mut Visibility, &ComputedNode),
         (
             With<QuickPanelDescBar>,
             Without<QuickPanelDrawer>,
@@ -943,7 +1039,12 @@ fn sync_quick_panel_visuals(
     }
 
     for mut vis in &mut tab_node_q {
-        *vis = if in_menu {
+        // The panel does not open over the character select or on the way there and back.
+        let usable = main_menu
+            .as_deref()
+            .is_none_or(|m| m.sub_screen != MainMenuSubScreen::CharacterSelect)
+            && char_select_veil.as_deref().is_none_or(|v| !v.is_active());
+        *vis = if in_menu && usable {
             Visibility::Visible
         } else {
             Visibility::Hidden
@@ -997,8 +1098,15 @@ fn sync_quick_panel_visuals(
         };
     }
 
-    for mut node in &mut desc_bar_q {
-        node.bottom = Val::Px(-96.0 * (1.0 - eased));
+    for (mut node, mut vis, computed) in &mut desc_bar_q {
+        let height = computed.size().y * computed.inverse_scale_factor();
+        let (bottom, shown) = desc_bar_pose(eased, height);
+        node.bottom = Val::Px(bottom);
+        *vis = if shown {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
     }
     if let Some(item) = QUICK_PANEL_ITEMS.get(qp.selected_idx) {
         let msg = if qp.status_hint.is_empty() {
@@ -1022,7 +1130,10 @@ impl Plugin for QuickPanelPlugin {
             .add_systems(Startup, setup_quick_panel_ui)
             .add_systems(
                 Update,
-                (tick_quick_panel_system, sync_quick_panel_visuals).chain(),
+                (tick_quick_panel_system, sync_quick_panel_visuals)
+                    .chain()
+                    // The key that closes the panel must not reach the menu under it.
+                    .after(super::main_menu::tick_main_menu_system),
             );
     }
 }

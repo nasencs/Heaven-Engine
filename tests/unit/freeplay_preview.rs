@@ -1,14 +1,20 @@
 use std::path::Path;
 use std::time::Duration;
 
+use bevy::prelude::*;
+use bevy::time::TimeUpdateStrategy;
+
 use crate::core::audio::LoopingAudio;
 use crate::core::audio::backend::{AudioSource, Decodable, Source};
 use crate::mods::ModRegistry;
 use crate::play::song::resolve_preview_range;
+use crate::ui::freeplay::{FreeplayModel, FreeplayViewMode};
 use crate::ui::freeplay_preview::{
-    FREEPLAY_RANDOM_BPM, FREEPLAY_RANDOM_MUSIC_PATH, PREVIEW_VOLUME, step_preview_loop_fade,
+    FREEPLAY_RANDOM_BPM, FREEPLAY_RANDOM_MUSIC_PATH, FreeplayPreviewState, PREVIEW_VOLUME,
+    PreviewRequest, step_preview_loop_fade, tick_freeplay_preview_system,
 };
-use crate::ui::menu_shared::{MENU_BPM, MenuSharedState};
+use crate::ui::main_menu::{FreeplaySongEntry, MainMenuState, MainMenuSubScreen};
+use crate::ui::menu_shared::{ActiveScene, AppScene, MENU_BPM, MenuSharedState};
 use crate::utils::conductor::SongTimeChange;
 
 fn approx(a: f64, b: f64) -> bool {
@@ -147,4 +153,78 @@ fn menu_conductor_follows_preview_bpm_and_time_changes() {
         SongTimeChange::new(10_000.0, 180.0),
     ]);
     assert!(approx(shared.conductor.bpm(), 180.0));
+}
+
+/// Freeplay open on `view_mode`, with a song selected, and no music playing.
+fn preview_app(view_mode: FreeplayViewMode) -> App {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mods = ModRegistry::discover(manifest_dir.join("assets"), manifest_dir.join("no-mods"));
+    let mut model = FreeplayModel::default();
+    model.view_mode = view_mode;
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<LoopingAudio>()
+        .init_asset::<AudioSource>()
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            16,
+        )))
+        .insert_resource(mods)
+        .insert_resource(AppScene {
+            current: ActiveScene::MainMenu,
+            ..Default::default()
+        })
+        .insert_resource(MainMenuState {
+            sub_screen: MainMenuSubScreen::FreeplaySelect,
+            songs: vec![FreeplaySongEntry {
+                id: "bopeebo".to_string(),
+                name: "Bopeebo".to_string(),
+                difficulties: vec!["normal".to_string()],
+                variation: "default".to_string(),
+                color: String::new(),
+                week_label: Default::default(),
+                charts: Vec::new(),
+            }],
+            ..Default::default()
+        })
+        .insert_resource(model)
+        .init_resource::<MenuSharedState>()
+        .init_resource::<FreeplayPreviewState>()
+        .add_systems(Update, tick_freeplay_preview_system);
+    app
+}
+
+#[test]
+fn the_vslice_view_previews_only_what_it_asks_for() {
+    let song = |app: &App| {
+        app.world()
+            .resource::<FreeplayPreviewState>()
+            .desired
+            .clone()
+    };
+    // While a new rank plays, the view asks for nothing: no song may start under it.
+    let mut app = preview_app(FreeplayViewMode::VSlice);
+    app.update();
+    assert_eq!(song(&app), PreviewRequest::None);
+    // The Genesis view leaves the choice to the selected song.
+    let mut app = preview_app(FreeplayViewMode::Genesis);
+    app.update();
+    assert!(matches!(song(&app), PreviewRequest::Song { .. }));
+}
+
+#[test]
+fn leaving_freeplay_always_brings_the_menu_music_back() {
+    // Freeplay opened after a song: silent, and closed before any preview started.
+    let mut app = preview_app(FreeplayViewMode::VSlice);
+    app.update();
+    assert!(
+        app.world()
+            .resource::<MenuSharedState>()
+            .music_entity
+            .is_none()
+    );
+    app.world_mut().resource_mut::<MainMenuState>().sub_screen = MainMenuSubScreen::Root;
+    app.update();
+    let shared = app.world().resource::<MenuSharedState>();
+    assert!(shared.music_entity.is_some());
+    assert!(shared.current_track.contains("freaky-menu"));
 }

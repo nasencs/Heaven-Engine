@@ -32,6 +32,8 @@ fn chart(difficulty: &str, variation: &str, player: &str) -> FreeplayChart {
         variation: variation.to_string(),
         player: player.to_string(),
         album: None,
+        opponent: "dad".to_string(),
+        bpm: 100.0,
         rating_bonus: 0.0,
     }
 }
@@ -297,4 +299,69 @@ fn every_album_and_freeplay_style_the_base_game_uses_loads() {
         1.45
     );
     assert_eq!(PlayableCharacterData::default().freeplay_style, "bf");
+}
+
+#[test]
+fn freeplay_model_offers_base_difficulties_and_the_characters_chart() {
+    use crate::ui::freeplay::FreeplayModel;
+    use crate::ui::main_menu::FreeplaySongEntry;
+
+    let entry = |id: &str, charts: Vec<FreeplayChart>| FreeplaySongEntry {
+        id: id.to_string(),
+        name: id.to_string(),
+        difficulties: charts.iter().map(|c| c.difficulty.clone()).collect(),
+        variation: "default".to_string(),
+        color: String::new(),
+        week_label: Default::default(),
+        charts,
+    };
+    // Darnell: Pico's by default, Boyfriend's through the `bf` variation.
+    let darnell = entry(
+        "darnell",
+        vec![
+            chart("easy", "default", "pico"),
+            chart("hard", "default", "pico"),
+            chart("erect", "erect", "pico"),
+            chart("bf-easy", "bf", "bf"),
+            chart("bf-hard", "bf", "bf"),
+        ],
+    );
+    let bopeebo = entry(
+        "bopeebo",
+        vec![
+            chart("easy", "default", "bf"),
+            chart("normal", "default", "bf"),
+            chart("nightmare", "erect", "bf"),
+        ],
+    );
+    let mut model = FreeplayModel::default();
+    model.character_id = "bf".to_string();
+    model.characters = PlayableCharacters::from_list(vec![
+        playable("bf", &["bf"], false),
+        playable("pico", &["pico"], false),
+    ]);
+    let songs = [darnell.clone(), bopeebo];
+    // No `bf-easy`: the selector shows base ids, defaults first.
+    assert_eq!(
+        model.difficulty_list(&songs),
+        ["easy", "normal", "hard", "nightmare"]
+    );
+    let picked = model
+        .chart_for(&darnell.charts, "easy")
+        .map(|c| c.difficulty.as_str());
+    assert_eq!(picked, Some("bf-easy"));
+    assert!(model.chart_for(&darnell.charts, "erect").is_none());
+
+    model
+        .ratings
+        .insert(("darnell".to_string(), "bf-easy".to_string()), 3.5);
+    model
+        .ratings
+        .insert(("darnell".to_string(), "easy".to_string()), 9.49);
+    assert_eq!(model.song_rating(&darnell, "easy"), Some(4));
+    assert_eq!(model.exact_song_rating(&darnell, "easy"), Some(3.5));
+
+    model.character_id = "pico".to_string();
+    assert_eq!(model.difficulty_list(&songs), ["easy", "hard", "erect"]);
+    assert_eq!(model.song_rating(&darnell, "easy"), Some(9));
 }

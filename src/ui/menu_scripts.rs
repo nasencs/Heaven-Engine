@@ -23,11 +23,25 @@ use super::menu_shared::{ActiveScene, AppScene};
 pub(crate) const DEFAULT_WATERMARK: &str = "Heaven Engine (Friday Night Funkin')";
 
 /// Menu hooks; a script needs one of them to run on menu screens.
-const MENU_HOOKS: [HookKind; 3] = [
+const MENU_HOOKS: [HookKind; 7] = [
     HookKind::StateChangeEnd,
     HookKind::MenuUpdate,
     HookKind::StorySelectionChange,
+    HookKind::FreeplayOpen,
+    HookKind::FreeplaySelect,
+    HookKind::FreeplayConfirm,
+    HookKind::FreeplayClose,
 ];
+
+/// Script-spawned custom sprite in the Freeplay scene.
+#[derive(Debug, Clone)]
+pub struct FreeplayScriptSprite {
+    pub path: String,
+    pub x: f32,
+    pub y: f32,
+    pub scale: f32,
+    pub z: f32,
+}
 
 /// Script-driven variation nametag image for a Story Mode level.
 #[derive(Debug, Clone)]
@@ -65,6 +79,20 @@ pub struct MenuScriptLook {
     pub freeplay_locked: HashMap<String, bool>,
     /// Freeplay sort priority keyed by lowercase song id (lower sorts first; default `0`).
     pub freeplay_order: HashMap<String, i32>,
+    /// Script-chosen Freeplay view (`"vslice"` or `"genesis"`).
+    pub freeplay_view: Option<String>,
+    /// Script-chosen Freeplay style id.
+    pub freeplay_style: Option<String>,
+    /// Script-chosen Freeplay stage background image path.
+    pub freeplay_bg: Option<String>,
+    /// Script-chosen Freeplay backing card hex color (`#RRGGBB`).
+    pub freeplay_backing_color: Option<String>,
+    /// Songs hidden from Freeplay by a menu script (lowercase song id -> hidden).
+    pub freeplay_hidden: HashMap<String, bool>,
+    /// Script text overrides for Freeplay (`"title"`, `"ost"`, `"hint"`, or `"capsule:<id>"`).
+    pub freeplay_texts: HashMap<String, String>,
+    /// Script-spawned custom Freeplay sprites keyed by tag.
+    pub freeplay_sprites: HashMap<String, FreeplayScriptSprite>,
     /// Custom title screen background image path and uniform scale.
     pub title_bg: Option<(String, f32)>,
     /// Extra title intro text pairs appended before random selection.
@@ -111,6 +139,22 @@ impl MenuScriptLook {
             .get(&song_id.to_ascii_lowercase())
             .copied()
             .unwrap_or(0)
+    }
+
+    /// Returns whether a song is hidden in Freeplay by a menu script.
+    pub fn is_freeplay_hidden(&self, song_id: &str) -> bool {
+        self.freeplay_hidden
+            .get(&song_id.to_ascii_lowercase())
+            .copied()
+            .unwrap_or(false)
+    }
+
+    /// Returns a script-supplied Freeplay text override (`"title"`, `"ost"`, `"hint"`,
+    /// or `"capsule:<song_id>"`).
+    pub fn freeplay_text(&self, slot: &str) -> Option<&str> {
+        self.freeplay_texts
+            .get(&slot.to_ascii_lowercase())
+            .map(String::as_str)
     }
 
     /// Sets (or clears when `path` is empty) the title screen background image and scale.
@@ -306,6 +350,67 @@ impl MenuScriptLook {
             }
             ScriptCommand::SetFreeplayOrder { song_id, priority } => {
                 self.set_freeplay_order(song_id, *priority);
+                return true;
+            }
+            ScriptCommand::SetFreeplayView(view) => {
+                self.freeplay_view = (!view.is_empty()).then(|| view.clone());
+                self.generation = self.generation.wrapping_add(1);
+                return true;
+            }
+            ScriptCommand::SetFreeplayStyle(style) => {
+                self.freeplay_style = (!style.is_empty()).then(|| style.clone());
+                self.generation = self.generation.wrapping_add(1);
+                return true;
+            }
+            ScriptCommand::SetFreeplayBg(path) => {
+                self.freeplay_bg = (!path.is_empty()).then(|| path.clone());
+                self.generation = self.generation.wrapping_add(1);
+                return true;
+            }
+            ScriptCommand::SetFreeplayBackingColor(hex) => {
+                self.freeplay_backing_color = (!hex.is_empty()).then(|| hex.clone());
+                self.generation = self.generation.wrapping_add(1);
+                return true;
+            }
+            ScriptCommand::SetFreeplayHidden { song_id, hidden } => {
+                self.freeplay_hidden
+                    .insert(song_id.to_ascii_lowercase(), *hidden);
+                self.generation = self.generation.wrapping_add(1);
+                return true;
+            }
+            ScriptCommand::SetFreeplayText { slot, text } => {
+                let key = slot.to_ascii_lowercase();
+                if text.is_empty() {
+                    self.freeplay_texts.remove(&key);
+                } else {
+                    self.freeplay_texts.insert(key, text.clone());
+                }
+                self.generation = self.generation.wrapping_add(1);
+                return true;
+            }
+            ScriptCommand::SpawnFreeplaySprite {
+                tag,
+                path,
+                x,
+                y,
+                scale,
+                z,
+            } => {
+                if path.is_empty() {
+                    self.freeplay_sprites.remove(tag);
+                } else {
+                    self.freeplay_sprites.insert(
+                        tag.clone(),
+                        FreeplayScriptSprite {
+                            path: path.clone(),
+                            x: *x,
+                            y: *y,
+                            scale: *scale,
+                            z: *z,
+                        },
+                    );
+                }
+                self.generation = self.generation.wrapping_add(1);
                 return true;
             }
             ScriptCommand::SetTitleBg { path, scale } => {
@@ -507,6 +612,7 @@ pub(crate) fn menu_state_name(app_scene: &AppScene, menu: &MainMenuState) -> Opt
             MainMenuSubScreen::FreeplaySelect => "freeplay",
             MainMenuSubScreen::Options | MainMenuSubScreen::ControllerSetup => "options",
             MainMenuSubScreen::Credits => "credits",
+            MainMenuSubScreen::CharacterSelect => "character_select",
         }),
     }
 }
@@ -518,6 +624,54 @@ pub struct MenuScriptRuntime {
     has_menu_hooks: bool,
     last_state: Option<&'static str>,
     last_story: Option<(String, String, String)>,
+    last_freeplay: Option<(String, String, String, String)>,
+}
+
+impl MenuScriptRuntime {
+    /// Dispatches the cancelable `on_freeplay_confirm` hook before launching a Freeplay song.
+    /// Returns `true` if a script canceled the launch.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn dispatch_freeplay_confirm(
+        &mut self,
+        mods: &ModRegistry,
+        store: &mut ModStore,
+        look: &mut MenuScriptLook,
+        song_id: &str,
+        difficulty: &str,
+        variation: &str,
+        character: &str,
+        random: bool,
+    ) -> bool {
+        let Some(host) = self.host.as_mut() else {
+            return false;
+        };
+        if !host.has_hook_listeners(&HookKind::FreeplayConfirm) {
+            return false;
+        }
+        let snapshot = ScriptStateSnapshot {
+            menu_state: "freeplay".to_string(),
+            watermark_text: [
+                look.watermark_text(false).to_string(),
+                look.watermark_text(true).to_string(),
+            ],
+            ..ScriptStateSnapshot::default()
+        };
+        let mut ctx = host.make_context(snapshot, mods, store);
+        let mut ev = ScriptEvent::new(HookKind::FreeplayConfirm)
+            .with_field("state", "freeplay".to_string())
+            .with_field("song", song_id.to_string())
+            .with_field("difficulty", difficulty.to_string())
+            .with_field("variation", variation.to_string())
+            .with_field("character", character.to_string())
+            .with_field("random", random);
+        host.dispatch(&HookKind::FreeplayConfirm, &mut ev, &mut ctx);
+        let canceled = ev.canceled;
+        let ctx = host.finalize_context(ctx, store);
+        for cmd in ctx.commands {
+            let _ = look.apply(&cmd);
+        }
+        canceled
+    }
 }
 
 fn load_menu_host(mods: &ModRegistry, preferences: Option<&UserPreferences>) -> ScriptHost {
@@ -547,12 +701,14 @@ pub(crate) fn tick_menu_scripts_system(
     store: Option<ResMut<ModStore>>,
     mut runtime: ResMut<MenuScriptRuntime>,
     mut look: ResMut<MenuScriptLook>,
+    freeplay_model: Option<Res<crate::ui::freeplay::FreeplayModel>>,
     mut discord_rpc: Option<ResMut<crate::core::discord_rpc::DiscordRpcState>>,
     results: Option<Res<crate::ui::results::ResultsScreen>>,
 ) {
     let Some(state) = menu_state_name(&app_scene, &menu) else {
         runtime.last_state = None;
         runtime.last_story = None;
+        runtime.last_freeplay = None;
         return;
     };
     if runtime.host.is_none() {
@@ -564,8 +720,30 @@ pub(crate) fn tick_menu_scripts_system(
         return;
     }
 
-    let entered = runtime.last_state != Some(state);
+    let prev_state = runtime.last_state;
+    let entered = prev_state != Some(state);
     runtime.last_state = Some(state);
+    let freeplay_char = freeplay_model
+        .as_deref()
+        .map_or("bf", |m| m.character_id.as_str());
+    let random_selected = freeplay_model.as_deref().is_some_and(|m| {
+        m.random_selected && m.view_mode == crate::ui::freeplay::FreeplayViewMode::VSlice
+    });
+    let freeplay_key = (state == "freeplay").then(|| {
+        // The Random capsule has no song.
+        let song = menu.songs.get(menu.song_idx).filter(|_| !random_selected);
+        (
+            song.map_or_else(String::new, |s| s.id.clone()),
+            menu.freeplay_diff().to_string(),
+            song.map_or_else(|| "default".to_string(), |s| s.variation.clone()),
+            freeplay_char.to_string(),
+        )
+    });
+    let freeplay_entered = state == "freeplay" && entered;
+    let freeplay_closed = prev_state == Some("freeplay") && state != "freeplay";
+    let prev_freeplay = runtime.last_freeplay.clone();
+    let freeplay_changed = freeplay_key.is_some() && prev_freeplay != freeplay_key;
+    runtime.last_freeplay = freeplay_key.clone();
     let story = (state == "story_menu").then(|| menu.story_selection());
     let story_variation = if state == "story_menu" {
         menu.story_variation()
@@ -599,7 +777,51 @@ pub(crate) fn tick_menu_scripts_system(
         dt_s: f64::from(time.delta_secs().min(0.1)),
         results: results.as_deref().and_then(|r| r.summary()),
     };
-    for cmd in run_menu_hooks(host, &mods, store_ref, &look, frame) {
+    let mut commands = run_menu_hooks(host, &mods, store_ref, &look, frame);
+    if freeplay_entered || freeplay_changed || freeplay_closed {
+        let snapshot = ScriptStateSnapshot {
+            menu_state: state.to_string(),
+            watermark_text: [
+                look.watermark_text(false).to_string(),
+                look.watermark_text(true).to_string(),
+            ],
+            dt_s: f64::from(time.delta_secs().min(0.1)),
+            ..ScriptStateSnapshot::default()
+        };
+        let mut ctx = host.make_context(snapshot, &mods, store_ref);
+        if freeplay_closed && host.has_hook_listeners(&HookKind::FreeplayClose) {
+            let (song, diff, variation, ch) = prev_freeplay.unwrap_or_default();
+            let mut ev = ScriptEvent::new(HookKind::FreeplayClose)
+                .with_field("state", "freeplay".to_string())
+                .with_field("song", song)
+                .with_field("difficulty", diff)
+                .with_field("variation", variation)
+                .with_field("character", ch);
+            host.dispatch(&HookKind::FreeplayClose, &mut ev, &mut ctx);
+        }
+        if freeplay_entered && host.has_hook_listeners(&HookKind::FreeplayOpen) {
+            let mut ev = ScriptEvent::new(HookKind::FreeplayOpen)
+                .with_field("state", "freeplay".to_string())
+                .with_field("character", freeplay_char.to_string());
+            host.dispatch(&HookKind::FreeplayOpen, &mut ev, &mut ctx);
+        }
+        if freeplay_changed
+            && host.has_hook_listeners(&HookKind::FreeplaySelect)
+            && let Some((song, diff, variation, ch)) = freeplay_key
+        {
+            let mut ev = ScriptEvent::new(HookKind::FreeplaySelect)
+                .with_field("state", "freeplay".to_string())
+                .with_field("song", song)
+                .with_field("difficulty", diff)
+                .with_field("variation", variation)
+                .with_field("character", ch)
+                .with_field("random", random_selected);
+            host.dispatch(&HookKind::FreeplaySelect, &mut ev, &mut ctx);
+        }
+        let mut ctx = host.finalize_context(ctx, store_ref);
+        commands.append(&mut ctx.commands);
+    }
+    for cmd in commands {
         if look.apply(&cmd) {
             continue;
         }

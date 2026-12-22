@@ -12,7 +12,7 @@ pub struct AnimationsPlugin;
 impl Plugin for AnimationsPlugin {
     fn build(&self, app: &mut App) {
         // Texture quality sync lives here so it is registered with the render helpers without a
-        // separate plugin entry in `main.rs`.
+        // separate plugin entry in `lib.rs`.
         app.add_plugins(crate::core::render::texture_quality::TextureQualityPlugin)
             .add_systems(Update, step_animations);
     }

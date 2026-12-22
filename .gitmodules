@@ -1,0 +1,4 @@
+[submodule "assets"]
+	path = assets
+	url = https://github.com/nasencs/Heaven-Engine-Assets.git
+	branch = main

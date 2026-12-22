@@ -130,6 +130,13 @@ mod menu_automation {
                 if song_id == "bopeebo"
         ));
         assert!(matches!(
+            parse(
+                r#"{"id":5,"method":"preview_freeplay_rank","params":{"song_id":"bopeebo","rank":"great","old_rank":"good"}}"#
+            ),
+            EditorRequest::PreviewFreeplayRank { song_id, difficulty: None, rank, old_rank: Some(old) }
+                if song_id == "bopeebo" && rank == "great" && old == "good"
+        ));
+        assert!(matches!(
             parse(r#"{"id":4,"method":"mem_report"}"#),
             EditorRequest::MemReport
         ));
@@ -148,6 +155,37 @@ mod menu_automation {
                 cutscene: Some(_)
             }
         ));
+        assert!(matches!(
+            parse(r#"{"id":8,"method":"press_keys","params":{"keys":["ArrowDown","Enter"]}}"#),
+            EditorRequest::PressKeys { keys } if keys == ["ArrowDown", "Enter"]
+        ));
+    }
+
+    #[test]
+    fn press_keys_taps_each_key_for_one_frame_in_order() {
+        use bevy::input::keyboard::KeyCode;
+        use std::sync::Mutex;
+
+        use crate::play::editor_bridge::{BridgeKeyQueue, press_keys_response};
+
+        let queue = Mutex::new(BridgeKeyQueue::default());
+        let bad = press_keys_response(Some(1), &queue, &["ArrowDown".into(), "NotAKey".into()]);
+        assert!(!bad.ok, "an unknown key name rejects the whole request");
+        let ok = press_keys_response(Some(2), &queue, &["ArrowDown".into(), "R".into()]);
+        assert!(ok.ok);
+        assert_eq!(ok.result, Some(json!({ "queued": 2 })));
+
+        let mut queue = queue.into_inner().expect("queue lock");
+        let taps: Vec<_> = std::iter::from_fn(|| queue.next_tap()).collect();
+        assert_eq!(
+            taps,
+            [
+                (KeyCode::ArrowDown, true),
+                (KeyCode::ArrowDown, false),
+                (KeyCode::KeyR, true),
+                (KeyCode::KeyR, false),
+            ]
+        );
     }
 
     #[test]
@@ -168,6 +206,10 @@ mod menu_automation {
         assert_eq!(
             parse_menu_screen("credits"),
             Some(MainMenuSubScreen::Credits)
+        );
+        assert_eq!(
+            parse_menu_screen("character_select"),
+            Some(MainMenuSubScreen::CharacterSelect)
         );
         assert_eq!(parse_menu_screen("merch"), None);
     }

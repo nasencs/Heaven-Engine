@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const EDITOR_BRIDGE_PROTOCOL_VERSION: &str = "1.3.0";
+pub const EDITOR_BRIDGE_PROTOCOL_VERSION: &str = "1.5.0";
 
 /// Incoming JSON-Lines request envelope from an external standalone editor (e.g. Heaven Composer).
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -103,7 +103,7 @@ pub enum EditorRequest {
         screen: Option<String>,
     },
     /// Title or main menu only: opens a menu screen (`title`, `root`, `story`, `freeplay`,
-    /// `options`, `credits`). From the title screen `root`/`story`/`freeplay` transitions to the
+    /// `options`, `credits`, `character_select`). From the title screen `root`/`story`/`freeplay` transitions to the
     /// main menu; from the main menu `title` transitions back to the title screen.
     OpenMenu {
         screen: String,
@@ -117,6 +117,18 @@ pub enum EditorRequest {
         #[serde(default)]
         variation: Option<String>,
     },
+    /// Main menu only, with no sub-screen open: opens Freeplay as if the results screen returned
+    /// a personal best, so it plays the new-rank animation. `rank` and `old_rank` are clear
+    /// rank ids (`marvelous`, `perfect`, `excellent`, `great`, `good`, `loss`); without
+    /// `old_rank` no sparks show.
+    PreviewFreeplayRank {
+        song_id: String,
+        #[serde(default)]
+        difficulty: Option<String>,
+        rank: String,
+        #[serde(default)]
+        old_rank: Option<String>,
+    },
     /// Process memory and asset counters (see `utils::mem_report::MemSnapshot`).
     MemReport,
     /// Returns freed heap memory to the OS (glibc `malloc_trim`; no-op on other platforms).
@@ -126,6 +138,12 @@ pub enum EditorRequest {
     /// are created). Works in every scene; the file is written a few frames later.
     Screenshot {
         path: String,
+    },
+    /// Taps keys as real keyboard input, in order, in any scene: each key is pressed for one
+    /// frame and released the next. Names as in `controls.json` (`ArrowDown`, `Enter`, `R`).
+    /// Automation aid for driving menus.
+    PressKeys {
+        keys: Vec<String>,
     },
 }
 

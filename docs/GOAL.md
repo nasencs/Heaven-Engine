@@ -21,14 +21,16 @@ story than HScript or Psych Engine Lua.
   - **Rhai** is the primary language: pure Rust, fast, and simple enough to write reliably.
   - **Lua** (LuaJIT) is offered for people who prefer writing scripts by hand.
   - One language per mod. The script API is language-agnostic; both backends expose it.
-- **Platforms**: Windows and Linux, 1280x720 base resolution with scaling.
+- **Platforms**: Windows and Linux, 1280x720 base resolution with scaling. **Android** is
+  planned for later (maintainer decision, 2026-12-22): for now only the code structure is kept
+  ready for it; there is no build, touch input or packaging yet.
 - **Tooling around the game**: an optional bridge to an external chart editor
   (`--editor-bridge`). The chart editor itself lives outside this repository.
 
 ## Out of scope
 
 Built-in chart or stage editor, HScript compatibility, compatibility with V-Slice or Psych
-Engine mods, Newgrounds/medals, web and mobile builds. Changing scope is the maintainer's
+Engine mods, Newgrounds/medals, web and iOS builds. Changing scope is the maintainer's
 decision.
 
 ## Open decisions

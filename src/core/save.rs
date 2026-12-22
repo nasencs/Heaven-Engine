@@ -205,6 +205,15 @@ pub struct SavedScores {
 pub struct SaveData {
     pub version: u32,
     pub scores: SavedScores,
+    #[serde(default)]
+    pub favorites: Vec<String>,
+    /// Playable characters whose lock was already opened in the character select.
+    pub characters_seen: Vec<String>,
+    /// The character select's intro video already played (V-Slice's `oldChar`).
+    pub old_char: bool,
+    /// Playable character Freeplay opens with; `None` until one is picked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub freeplay_character: Option<String>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -214,6 +223,10 @@ impl Default for SaveData {
         Self {
             version: SAVE_VERSION,
             scores: SavedScores::default(),
+            favorites: Vec::new(),
+            characters_seen: vec!["bf".to_string()],
+            old_char: false,
+            freeplay_character: None,
             extra: Extra::new(),
         }
     }
@@ -334,6 +347,50 @@ impl GameSave {
 
     pub fn level_score(&self, level_id: &str, key: &str) -> Option<&ScoreRecord> {
         self.data.scores.levels.get(level_id)?.get(key)
+    }
+
+    pub fn is_favorite(&self, song_id: &str) -> bool {
+        self.data.favorites.iter().any(|id| id == song_id)
+    }
+
+    pub fn is_character_seen(&self, id: &str) -> bool {
+        self.data.characters_seen.iter().any(|c| c == id)
+    }
+
+    /// Whether the character select's intro video already played.
+    pub fn char_select_intro_seen(&self) -> bool {
+        self.data.old_char
+    }
+
+    pub fn freeplay_character(&self) -> Option<&str> {
+        self.data.freeplay_character.as_deref()
+    }
+
+    /// Applies `change` to the character select's part of the save and writes it when it
+    /// changed something.
+    pub fn update_characters(&mut self, change: impl FnOnce(&mut SaveData)) {
+        if self.read_only {
+            return;
+        }
+        let before = self.data.clone();
+        change(&mut self.data);
+        if self.data != before {
+            self.flush_or_report();
+        }
+    }
+
+    /// Toggles `song_id` in the favorites list and returns its new favorite state.
+    pub fn toggle_favorite(&mut self, song_id: &str) -> bool {
+        if self.read_only {
+            return self.is_favorite(song_id);
+        }
+        if let Some(pos) = self.data.favorites.iter().position(|id| id == song_id) {
+            self.data.favorites.remove(pos);
+            false
+        } else {
+            self.data.favorites.push(song_id.to_string());
+            true
+        }
     }
 
     /// Saves a song's result; `true` when its score beats the saved one (a new highscore).

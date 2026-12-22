@@ -265,3 +265,11 @@ fn the_freeplay_box_shows_the_saved_score_and_accuracy() {
         ("SCORE: 12345".to_string(), "ACCURACY: 90%".to_string())
     );
 }
+
+#[test]
+fn an_older_save_has_seen_only_bf_and_keeps_new_characters() {
+    let data: crate::core::save::SaveData = serde_json::from_str(r#"{"version": 1}"#).unwrap();
+    assert_eq!(data.characters_seen, ["bf"]);
+    assert!(!data.old_char);
+    assert_eq!(data.freeplay_character, None);
+}

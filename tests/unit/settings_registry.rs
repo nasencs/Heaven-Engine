@@ -72,6 +72,7 @@ fn registry_covers_the_full_preferences_schema() {
         "noShaders",
         "textureQuality",
         "scoreHudMode",
+        "freeplayMenu",
         "noteKeybinds",
     ];
     let have: BTreeSet<&str> = CORE_PREFERENCE_KEYS.iter().copied().collect();
@@ -198,6 +199,7 @@ fn aliases_still_resolve() {
         ("texture_compression", "textureQuality"),
         ("texture_quality", "textureQuality"),
         ("score_info", "scoreHudMode"),
+        ("freeplay_view", "freeplayMenu"),
         ("score_display", "scoreHudMode"),
         ("keybinds", "noteKeybinds"),
         ("controls", "noteKeybinds"),

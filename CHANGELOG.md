@@ -8,6 +8,67 @@ History before this file exists only in `git log`.
 ## [Unreleased]
 
 ### Added
+- Freeplay shows the song's exact rating with two decimals, small and translucent, between the
+  stars and the album.
+- Fire tiers for the rating (the engine's own scale; V-Slice stops at 15): plain stars up to 10,
+  a burning star per point from 11 to 20 in orange (new sheet `ui/freeplay/difficulty/freeplay-fire`), and V-Slice's
+  original blue fire replacing it star by star from 21 to 30. Above 30 a `+` follows the last star.
+- Pico's Freeplay card (`ui::freeplay::pico_card`, V-Slice `backcard-pico`): scrolling gun
+  blueprints, the glow on the beat, its blue colour, its exits and the shooting animation when a
+  song is confirmed. It used to show Boyfriend's scrolling texts. The difficulty arrows now also
+  use the style's own `difficultySelector` sheet.
+- Character select (`ui::char_select`, V-Slice `preview/public-playtest`), opened from the
+  V-Slice Freeplay by tapping `TAB` (holding it still opens the side panel). Every playable
+  character with a `charSelect` section gets a slot and the grid grows by pages of nine, so mods
+  can add any number of them. Includes the first-time video, unlock animations, locked slots,
+  confirm and undo, and the transition in both directions. The chosen character is saved and
+  restored. Not ported: Nene's audio visualizer and Pico's scripted unlock condition (the file's
+  `unlocked` is used); `overlay` layers are drawn as `multiply`.
+- Save fields `charactersSeen`, `oldChar` and `freeplayCharacter`, `SpriteFilter::ScreenFade`
+  (soft vertical clip), `MenuSharedState::music_pitch`, and the menu state name
+  `character_select` for scripts and the editor bridge.
+- Black wipe between the main menu and Story Mode, both ways (`ui::screen_fade`, V-Slice's
+  `BlackScreen(Fade(North), Fade(South))`); it hides the loading of the next screen.
+- `freeplayMenu` preference (Options > General > Freeplay Menu): V-Slice or the previous Genesis
+  Freeplay screen. A mod's `freeplay_view` or a script's `set_freeplay_view` still wins.
+- V-Slice Freeplay confirm sequence (`BackingCard.confirm`): the DJ plays `confirm`, the card and
+  the background darken, the card's phrases and glows light up, and the song starts after the
+  style's `startDelay` and a 0.2 s fade.
+- Editor bridge request `preview_freeplay_rank` (protocol 1.5.0): from the main menu, opens
+  Freeplay as if Results returned a personal best for a song, to iterate on the new-rank
+  animation.
+- Editor bridge `press_keys` request (protocol `1.4.0`): `{"keys": ["ArrowDown", "Enter"]}`
+  taps each key as real keyboard input, one frame pressed and the next released, in any scene,
+  so automation can drive menus (key names as in `controls.json`; an unknown name rejects the
+  request).
+- Freeplay replay list and scripting API (Rhai and Lua): pressing `R` on a song capsule opens
+  a replay list overlay (`Up`/`Down` to pick, `Enter` to watch via `PendingSongLaunch::replay`,
+  `R`/`Esc` to close) backed by `list_song_replays`. Added canonical hooks `on_freeplay_open`,
+  `on_freeplay_select`, cancelable `on_freeplay_confirm`, and `on_freeplay_close`, plus
+  `set_freeplay_view`, `set_freeplay_style`, `set_freeplay_bg`, `set_freeplay_backing_color`,
+  `set_freeplay_hidden`, `set_freeplay_text`, and `spawn_freeplay_sprite` (alongside existing
+  `set_freeplay_locked` and `set_freeplay_order`). Updated `SCRIPT_API_CATALOG`,
+  `docs/SCRIPTING-API.md`, `docs/SCRIPTING-API-ES.md`, and regenerated `docs/heaven_api.lua`.
+- V-Slice Freeplay visual polish from screenshot review: fixed a duplicate-`Visibility` bundle
+  panic on capsule glow text, set the DJ Animate atlas to `apply_stage_matrix: true` at
+  `[0, 0]`, selected settled digital-number frames scaled to `0.35` beside `clear-box`, aligned
+  `5by7` capsule titles with matching-size glow text, added `difficulty-selector` arrows,
+  repositioned rating stars above the album roll, shadowed the bottom controls hint, rendered
+  the full pink/orange V-Slice backing card (`back.png`, scrolling `text1`/`text2`/`text3`
+  banners, beat-synced `beat-glow.png`), added pixel opponent icons, small BPM and big rating
+  digits on capsules, `freeplay-stars` + animated `freeplay-flame` stars/flames, 5-slot
+  `LetterSort` bar with `mini-arrow` and `separator`, and offscreen `RenderTarget` text
+  texture for real GPU `GaussianBlur` + `ADD` glow on the selected capsule.
+- V-Slice Freeplay view (`ui::freeplay::{model, vslice, genesis}`), now the default Freeplay
+  screen: angled masked background (`AngleMask`), backing card, `freeplayDJ` Animate atlas
+  (`PlayableCharacterData::freeplay_dj`), album roll, difficulty selector and dots, digital
+  number score display, `freeplay-clear` bitmap completion percentage (`utils::alphabet`),
+  rating stars and flames (`0–15`, flames from `10`), scrolling capsules with Random at slot 0,
+  favorites (`F`, persisted in `save.json`), letter sort (`Q`/`E`), glowing selected capsule
+  text (`GaussianBlur` + `ADD` via `MenuSpriteFx`), background thread rating calculation, and
+  return-from-results song reselection, DJ `fistPump`/`loss` and rank slam (`rank-vignette`,
+  `sparks`, `sparks-add`, slam SFX). Mods can opt into the Genesis view via `freeplay_view =
+  "genesis"` in `mod.toml`.
 - Freeplay audio previews (`ui::freeplay_preview`): hovering a song in Freeplay loops the
   selected variation's instrumental over its `[previewStart, previewEnd]` window (fractions of
   the duration, defaulting to `0.0` and `0.2`; legacy values `> 1` are converted from
@@ -444,6 +505,133 @@ History before this file exists only in `git log`.
   scenarios are `#[ignore]`d.
 
 ### Fixed
+- Going from Freeplay to the character select no longer uncovers a strip of the main menu above
+  the top bar: the bar is 164 px tall as in V-Slice, and the main menu is blacked out while
+  Freeplay covers it.
+- Story Mode's level name (and the other corner texts) no longer wraps: the track list's width
+  was applied to every text of the screen.
+- Leaving the V-Slice Freeplay uncovers every main menu button; only the chosen one showed until
+  the exit animation ended.
+- Freeplay's DJ stays on the last frame of its confirm and character-select animations; it went
+  back to its idle for a moment before the song loaded.
+- The character select's glows (the `CHOOSE` title above all) were brighter than V-Slice's. The
+  engine blends in linear light and Flixel on sRGB values; the new `FunkinBlendMode::AddSrgb`
+  (menus only) adds the amount of light Flixel does.
+- Side panel: a black bar stayed on every screen after closing the panel with a long description
+  selected ("Options"). The description bar slid by a fixed height, less than its wrapped text.
+- Story Mode waits, covered in black, until every image it shows has loaded, instead of its
+  characters popping in one by one.
+- Story Mode characters no longer bop twice in a row when they appear: a new or reappearing one
+  stands on its first dance frame until its next beat, as in V-Slice.
+- Long track names in Story Mode wrap to another line before they reach the week titles.
+- V-Slice Freeplay's clear percentage has V-Slice's size and stays next to the `%` whatever its
+  digit count (it was smaller and grew to the right); it is rounded down as in V-Slice.
+- V-Slice Freeplay shows the capsule icon of characters whose icon has no `.xml` (a still image).
+- V-Slice Freeplay draws album titles that their atlas stores rotated (Spaghetti) upright.
+- V-Slice Freeplay scales album art to the album's place, so mod covers of any size fit.
+- V-Slice Freeplay's DJ and confirm phrases are drawn with the rotation and skew of their atlas
+  pieces. The system that applies them only ran in songs and results, so the DJ's body came
+  apart in rotated poses, most visibly when a song is confirmed.
+- Replays recorded after another song in the same session play in sync again. Leaving a song
+  resets the attempt count, so the recorder took the next song for the same attempt and kept the
+  previous songs' keys in front of its own. Leaving or loading a song now starts a new recording;
+  new files say `singleAttempt: true`, and older ones are cut to their last play when read (the
+  file is not rewritten). A replay with the same judgements and a score within 1 % is no longer
+  reported as different: hold bonuses depend on the frame times.
+- Freeplay music: the V-Slice view no longer starts the song preview under the new-rank
+  animation (it then stayed silent until another capsule was selected); it starts when the
+  animation ends. Coming back to Freeplay from a song or the results no longer plays the main
+  menu song for a moment, and watching a replay from the list stops the preview.
+- Leaving a song from the pause menu or the Game Over screen, or finishing one without results,
+  uses the sticker transition (a script's pack, else the song's, else the character's).
+- V-Slice Freeplay drawing order: capsules and letters leave under the top bar, and the
+  difficulty images slide out from behind the backing image, next to the selector's arrow. The
+  arrow just used flashes white and small, and both play their animation.
+- The Freeplay replay list's title no longer shows a missing-glyph box.
+- V-Slice Freeplay score digits flash when they change (`ScoreNum`).
+- V-Slice Freeplay capsules: every title has the blue glow, dimmer on unselected ones, and the
+  capsules' edge no longer shows a sharp cyan line. Straight-alpha filtering mixed their faint
+  halo into the dark edge; `TextureLoad::soften_halo` recolours those texels when loading.
+- V-Slice Freeplay navigation: moving through a long or filtered list no longer jumps to the start
+  and back. The view moves through its own filtered list (Random included, wrapping both ways,
+  with V-Slice's hold-to-scroll) instead of the menu's full song list; accepting Random starts a
+  random unlocked song of the list.
+- V-Slice Freeplay capsules: long titles stay inside the capsule and slide to show the rest while
+  selected; the favourite heart, the pixel opponent icons (also those from mods, such as
+  Spaghetti's) and the week label (`WEEK 1`, `WEEKEND 1`, missing before) sit where V-Slice puts
+  them; the heart plays its animation, icons play their confirm one. Unselected capsules keep
+  their blue tint: V-Slice builds a grayscale shader but never applies it.
+- V-Slice Freeplay difficulty stars: ratings above 10 show the lit star version, and flames burn
+  on the right stars and light up one after another.
+- V-Slice Freeplay intro: capsules are opaque from the first frame (their render pipelines are
+  compiled in the main menu), the selected title glows only once the intro ends, and the album
+  title and stars follow the album after 4 frames of 24 fps instead of arriving late.
+- V-Slice Freeplay difficulty changes: the capsules replay their entrance on every change, as in
+  V-Slice; it happened only when the new difficulty changed the list or the album, which
+  looked like a random reload. The difficulty images slide past each other and, like the albums,
+  are loaded when the screen opens so they no longer appear late.
+- New-rank animation: the impact no longer shows the main menu around Freeplay, and its colour
+  flash fades as fast as V-Slice's; the capsule's glowing trail has `FlxTrail`'s 15 opaque copies
+  (it was too faint to see).
+- The V-Slice Freeplay header shows the album's own OST name (`albumOSTName`) when it has one, and
+  the Random capsule is titled `Random`, without an exclamation mark.
+- V-Slice Freeplay opens and closes like V-Slice (`FreeplayState.create`/`goBack`) instead of
+  appearing at once: over the main menu, the card slides in pink, the black overhang drops, a
+  black copy of the backing image slides in, the capsules jump in half-transparent and the DJ
+  plays its `Intro`; when it ends the card turns yellow with its glow flash, the backing image
+  fades in from black and the letter sort, difficulty, score, album and stars appear on V-Slice's
+  delays. Back slides every group out with its `exitMovers` (`expoIn`), the capsules jump out,
+  and the main menu returns once the 0.5 s exit ends. Input waits for both. A filter change no
+  longer replays the DJ from scratch: the capsules jump in again (`force`) and the DJ keeps going.
+- Returning from Results plays the Freeplay rank slam only for a new personal best, as in
+  V-Slice; otherwise Freeplay opens with its normal intro.
+- The Freeplay new-rank animation is V-Slice's full sequence instead of a vignette flash: Results
+  fades to black (no stickers) for a personal best, Freeplay plays its intro under the black and,
+  once the DJ intro ends, zooms both cameras in, raises the ranked capsule above a dark backdrop,
+  shows the old rank (with `sparks` in its colour), lands the new rank from scale 20 with the
+  `ranks/in` sound, then slams the capsule back into the list with the `ranks/slam` sound, a
+  camera shake, the rank-coloured vignette and trail, and the nearby capsules wobble. The DJ loops
+  its `fistPump` intro frames until the slam (`freeplayDJ.fistPump`), input waits for the end,
+  and the song preview starts afterwards. The old rank comes from the save before the play is
+  recorded (`PlayStatePlaylist::previous_rank`).
+- Freeplay capsule rank badges draw V-Slice's blurred copy (`blurredRanking`) as a glow, and the
+  song of a new rank shows its badge before the save is reread.
+- The song preview no longer stays silent after a Freeplay rank animation: the preview request
+  waits for the animation instead of being dropped.
+- Freeplay's difficulty image sits at V-Slice's (90, 80) unscaled, with the arrows at (20, 70)
+  and (325, 70), instead of overlapping the difficulty dots; Sparrow difficulty images such as
+  `nightmare` play their `idle` animation.
+- Freeplay letter icons that the `sorted-letters` spritemap stores turned 90 degrees (`#`,
+  `fav`, `ALL`, `C-D`, `M-N`, …) are drawn upright, and each one uses its `<X> move` symbol; the
+  selected one plays its bounce.
+- The V-Slice Freeplay no longer draws the `[F] Favorite [Q/E] Sort [R] Replays` hint under the
+  DJ, which V-Slice does not have; the `"hint"` text slot stays empty unless a script fills it.
+- Freeplay difficulty selector lists the base difficulties of the charts the current character
+  plays (V-Slice `listAllDifficulties`), so Weekend 1's `bf-easy`/`bf-normal`/`bf-hard` no longer
+  show up as extra entries; ratings, scores, ranks, the preview and the launched chart resolve
+  the character's own chart (`bf-easy` on the `bf` variation). Difficulty dots use the
+  `separator` image, the `refreshDots` layout and the `DifficultyDot` colours (purple for
+  erect/nightmare, dimmed when the song lacks that difficulty).
+- Freeplay letter filter matches V-Slice: categories `#`, `fav`, `ALL`, `A-B`, `C-D`, `E-H`,
+  `I-L`, `M-N`, `O-R`, `S`, `T`, `U-Z` in that order, `#` only for titles starting with a digit,
+  letter groups sorted alphabetically, and each category drawn with its `sorted-letters` atlas
+  icon instead of text.
+- V-Slice Freeplay capsules wobbled while animating: their Sparrow frames are trimmed
+  differently (`frameX` 0 to -18) and were anchored without the trim offset. Every frame now
+  sits on its untrimmed canvas, scaled 0.8 around its centre like Flixel.
+- V-Slice Freeplay layout checked against the original game: capsules use `SongMenuItem`'s
+  curve (`intendedX`/`intendedY`), each easing to its target with `smoothLerpPrecision`
+  (0.256 s in x, 0.192 s in y), and its child offsets (title, pixel icon by longest existing
+  id prefix, BPM and difficulty labels and digits with their `1`/`3` nudges, favourite, rank
+  badge on its resting frame). Unselected capsules are opaque with grayscale 0.8, 5 px to the
+  right, title alpha 0.6 and a dimmed rank, instead of translucent. The backing card is
+  `back.png` unscaled in BF's `#FFD863` with the orange band masked by its shape, the
+  scrolling texts use `backcard-bf`'s rows, sizes, fonts, colours and speeds, the background
+  image sits at the card's 0.74 width scaled to the screen height with AngleMask's default
+  90 px, the letter sort sits at (400, 75) under the header, the score at y 120 under a
+  `highscore` label, the album art and title at their idle-frame positions, and the stars
+  follow each difficulty block of `freeplay-stars/Animation.json` (the made-up `RATING` text
+  is gone).
 - The base game songs' `chart/meta.json` had lost their V-Slice `album` when converted; it is
   back, per difficulty where a variation uses another album (Erect and Pico mixes).
 - `--capture-*` runs of a song that cannot be loaded exited with a segmentation fault (NVIDIA
@@ -693,6 +881,23 @@ History before this file exists only in `git log`.
   chart and could re-emit already spawned notes because `next_note_index` was not adjusted.
 
 ### Changed
+- The game's code is now a library (`heaven_engine`, `src/lib.rs`) and the `heaven` executable only
+  starts it. Android, planned for later, loads a shared library instead of an executable. Nothing
+  changes for desktop builds.
+- The Freeplay header no longer says `OFFICIAL OST` for songs without an album or with a mod album
+  that sets no `albumOSTName`: it stays empty, as in V-Slice. An album may leave out
+  `albumTitleAsset`, which shows its art without a title.
+- The QuickPanel opens by holding `TAB` for 0.8 s instead of tapping it, so it does not clash with
+  V-Slice's character selector key; it stays closed while a menu is changing screen, confirming,
+  rebinding a key or showing the replay list. A tap still closes it.
+- The QuickPanel's pull tab turns opaque along an exponential curve while `TAB` is held and
+  plays it back when released. It is fainter when idle (0.04 instead of 0.25) and fades sooner
+  and faster (0.4 s, after 0.75 s instead of 3 s when the panel closes).
+- `on_freeplay_select` reports the Random capsule with `e.random` set and an empty `e.song`.
+- The base game assets moved to their own repository, `Heaven-Engine-Assets`, linked as the
+  `assets/` git submodule, so this repository holds only the engine (2067 asset files and
+  about 2.0M lines fewer in git). Paths are unchanged. Clone with `--recurse-submodules`, or
+  run `git submodule update --init`; the Verify workflow checks the submodule out.
 - The script random number generator (`random*` APIs) restarts from its fixed seed at every song
   load and restart, instead of continuing across songs and retries, so a replay rolls the same
   numbers as the recorded play.

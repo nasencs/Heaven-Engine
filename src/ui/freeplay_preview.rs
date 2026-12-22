@@ -33,10 +33,6 @@ pub(crate) enum PreviewRequest {
     #[default]
     None,
     /// The Random capsule (`freeplay-random.ogg`).
-    #[expect(
-        dead_code,
-        reason = "used by the V-Slice Freeplay view Random capsule (phase 7)"
-    )]
     Random,
     /// Instrumental of a specific song difficulty/variation.
     Song {
@@ -62,6 +58,8 @@ pub(crate) struct FreeplayPreviewState {
     pub(crate) desired: PreviewRequest,
     /// Target that has already been kicked off or is currently playing.
     active: PreviewRequest,
+    /// Freeplay was open on the last frame: leaving it brings the menu music back.
+    was_open: bool,
     /// Whether the view explicitly called `request_*` (prevents `MainMenuState` fallback from
     /// overriding e.g. the Random capsule in the V-Slice view).
     explicit_request: bool,
@@ -75,6 +73,8 @@ pub(crate) struct FreeplayPreviewState {
     clip_len_s: Option<f64>,
     clip_elapsed_s: f64,
     fading_out: bool,
+    /// Freeplay is leaving for the character select: nothing new starts.
+    pub(crate) suspended: bool,
     /// Current target volume multiplier (e.g. DJ ducking in Phase 10).
     volume_mult: f32,
 }
@@ -103,17 +103,12 @@ impl FreeplayPreviewState {
 }
 
 /// Requests previewing the Random capsule music (`freeplay-random.ogg`).
-#[expect(
-    dead_code,
-    reason = "used by the V-Slice Freeplay view Random capsule (phase 7)"
-)]
 pub(crate) fn request_random_preview(state: &mut FreeplayPreviewState) {
     state.explicit_request = true;
     state.desired = PreviewRequest::Random;
 }
 
 /// Requests previewing a specific song difficulty/variation's instrumental.
-#[expect(dead_code, reason = "used by the V-Slice Freeplay view (phase 7)")]
 pub(crate) fn request_song_preview(
     state: &mut FreeplayPreviewState,
     song_id: impl Into<String>,
@@ -252,6 +247,7 @@ pub(crate) fn tick_freeplay_preview_system(
     mut commands: Commands,
     app_scene: Res<AppScene>,
     menu: Option<Res<MainMenuState>>,
+    model: Option<Res<super::freeplay::FreeplayModel>>,
     mods: Option<Res<ModRegistry>>,
     asset_server: Option<Res<AssetServer>>,
     audio_sources: Option<Res<Assets<AudioSource>>>,
@@ -268,10 +264,26 @@ pub(crate) fn tick_freeplay_preview_system(
             .as_deref()
             .is_some_and(|m| m.sub_screen == MainMenuSubScreen::FreeplaySelect);
 
+    let to_char_select = menu
+        .as_deref()
+        .is_some_and(|m| m.sub_screen == MainMenuSubScreen::CharacterSelect);
+    let was_open = std::mem::replace(&mut state.was_open, in_freeplay);
+    if in_freeplay && state.suspended {
+        return;
+    }
+    state.suspended = false;
     if !in_freeplay {
-        if state.playing_preview || state.active != PreviewRequest::None {
-            if app_scene.current == ActiveScene::Play {
-                // Play scene stops menu music itself; just clear preview state.
+        // Freeplay opened after a song has no menu music to go back to: start it even when no
+        // preview played.
+        let back_to_menu = was_open && app_scene.current == ActiveScene::MainMenu;
+        if state.playing_preview
+            || state.active != PreviewRequest::None
+            || state.explicit_request
+            || back_to_menu
+        {
+            if app_scene.current == ActiveScene::Play || to_char_select {
+                // The play scene and the character select stop the music themselves; just clear
+                // preview state.
                 state.desired = PreviewRequest::None;
                 state.active = PreviewRequest::None;
                 state.explicit_request = false;
@@ -279,13 +291,17 @@ pub(crate) fn tick_freeplay_preview_system(
                 state.reset_pending();
                 state.reset_playback();
             } else {
+                state.playing_preview |= back_to_menu;
                 stop_preview(&mut state, &mut commands, mods, asset_server, &mut shared);
             }
         }
         return;
     }
 
+    // The V-Slice view asks for every preview itself, once its new-rank animation is over.
+    let view_asks = model.is_some_and(|m| m.view_mode == super::freeplay::FreeplayViewMode::VSlice);
     if !state.explicit_request
+        && !view_asks
         && let Some(menu) = menu.as_deref()
     {
         state.desired = desired_from_main_menu(menu);

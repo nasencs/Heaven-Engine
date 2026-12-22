@@ -8,16 +8,6 @@
 //! player's note times, lanes and holds, so BPM, scroll speed and where the song starts do not
 //! change it.
 
-// Only Freeplay's V-Slice view, not written yet, shows ratings. `expect` fails the build once
-// it does.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "shown by the V-Slice Freeplay view, not written yet"
-    )
-)]
-
 use crate::play::notes::SongNoteData;
 
 /// Length of the stretches whose peak strain is kept.

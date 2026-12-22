@@ -10,9 +10,19 @@ version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
+# The whole game; the executable only starts it. A separate library is what Android needs (it
+# loads a shared library: `cargo rustc --lib --crate-type cdylib`, not built by default because
+# it would link the game twice). Its name differs from the executable's to avoid file clashes.
+[lib]
+name = "heaven_engine"
+path = "src/lib.rs"
+doctest = false
+
 [[bin]]
 name = "heaven"
 path = "src/main.rs"
+# Every test is in the library.
+test = false
 
 [dependencies]
 # Bevy's own audio (rodio + cpal output) is off: `core::audio::backend` plays through

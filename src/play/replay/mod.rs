@@ -5,7 +5,7 @@
 //! the song time, except the pause, restart, volume, fullscreen, screenshot, debug and mod
 //! reload keys and Tab (the quick panel). `handle_play_input` also stores the exact presses and
 //! releases the note judgement received ([`NoteInput`]). One attempt is kept at a time: a load
-//! or a restart starts a new one. When the song ends with a score that is saved (no botplay,
+//! or a restart starts a new one, and so does leaving the song. When the song ends with a score that is saved (no botplay,
 //! practice or chosen playback rate), `play::plugin::save_results` writes the replay next to
 //! the score, unless a mod whose scripts ran says `replayable = false`, or mods were reloaded.
 //!
@@ -372,9 +372,13 @@ pub(crate) fn drive_replay_input(
         if state.replay_label.is_some() {
             state.replay_label = None;
         }
+        // Leaving a song resets the attempt count, so the next song starts with the number this
+        // one had: without forgetting it, that song would keep recording after this one's keys.
+        recorder.attempt = None;
         return;
     }
     if state.phase == PlayPhase::Loading {
+        recorder.attempt = None;
         return;
     }
 
@@ -464,7 +468,10 @@ pub fn result_mismatch(state: &PlayState, recorded: &ScoreRecord) -> Option<Stri
         && tallies.bad == recorded.tallies.bad
         && tallies.shit == recorded.tallies.shit
         && tallies.missed == recorded.tallies.missed;
-    if score == recorded.score && same_judgements {
+    // Held notes score by the real time of every frame, as in the original game, so the same play
+    // ends a few points apart at another frame rate or playback speed.
+    let tolerance = recorded.score.unsigned_abs() / 100;
+    if same_judgements && score.abs_diff(recorded.score) <= tolerance {
         return None;
     }
     Some(format!(
@@ -534,6 +541,7 @@ pub fn build_replay(
             rng_seed: DEFAULT_RNG_SEED,
             settings: settings_of(state),
             result,
+            single_attempt: true,
             keys: Vec::new(),
             extra: Default::default(),
         },

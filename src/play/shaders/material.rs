@@ -40,6 +40,10 @@ pub struct FunkinSpriteUniform {
     pub filter_3: Vec4,
     /// .x = blue fade amount, .y = vertical fade threshold, .z = vertical fade spread
     pub filter_4: Vec4,
+    /// Screen fade: .x = top, .y = bottom (world y, up), .z = spread
+    pub filter_5: Vec4,
+    /// .xyz = sRGB colour under an `AddSrgb` sprite
+    pub filter_6: Vec4,
 }
 
 impl Default for FunkinSpriteUniform {
@@ -65,6 +69,8 @@ impl Default for FunkinSpriteUniform {
             filter_2: Vec4::new(0.0, 1.0, 1.0, 1.0),
             filter_3: Vec4::ONE,
             filter_4: Vec4::new(1.0, 0.5, 0.25, 0.0),
+            filter_5: Vec4::new(360.0, -360.0, 1.0, 0.0),
+            filter_6: Vec4::ZERO,
         }
     }
 }
@@ -146,6 +152,13 @@ impl FunkinSpriteUniform {
                 cfg.filter.blue_fade_amount,
                 cfg.filter.vertical_fade[0],
                 cfg.filter.vertical_fade[1],
+                0.0,
+            ),
+            filter_6: Vec3::from_array(cfg.filter.add_backdrop).extend(0.0),
+            filter_5: Vec4::new(
+                cfg.filter.screen_fade[0],
+                cfg.filter.screen_fade[1],
+                cfg.filter.screen_fade[2],
                 0.0,
             ),
         }
@@ -258,6 +271,14 @@ impl MaterialExtension2d for FunkinSpriteMaterial {
                     FunkinBlendMode::Add => BlendState {
                         color: BlendComponent {
                             src_factor: BlendFactor::SrcAlpha,
+                            dst_factor: BlendFactor::One,
+                            operation: BlendOperation::Add,
+                        },
+                        alpha: BlendComponent::OVER,
+                    },
+                    FunkinBlendMode::AddSrgb => BlendState {
+                        color: BlendComponent {
+                            src_factor: BlendFactor::One,
                             dst_factor: BlendFactor::One,
                             operation: BlendOperation::Add,
                         },

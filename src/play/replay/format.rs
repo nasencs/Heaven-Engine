@@ -68,6 +68,9 @@ pub struct ReplayHeader {
     pub settings: ReplaySettings,
     /// What the play ended with, to check the replay against.
     pub result: ScoreRecord,
+    /// The events are of this play only. Engines before this field also kept the events of the
+    /// songs played earlier in the session; [`decode_replay`] drops those.
+    pub single_attempt: bool,
     /// Key names the events point into.
     pub keys: Vec<String>,
     #[serde(flatten)]
@@ -217,6 +220,19 @@ pub fn encode_replay(replay: &Replay) -> Result<Vec<u8>, ReplayError> {
     Ok(out)
 }
 
+/// A song time this much earlier than the event before it belongs to another play.
+const NEW_ATTEMPT_JUMP_MS: f64 = 500.0;
+
+/// Drops the events before the last time the song started over.
+fn keep_last_attempt<T>(events: &mut Vec<T>, song_ms: impl Fn(&T) -> f64) {
+    let start = events
+        .windows(2)
+        .rposition(|w| matches!(w, [a, b] if song_ms(b) < song_ms(a) - NEW_ATTEMPT_JUMP_MS));
+    if let Some(at) = start {
+        events.drain(..=at);
+    }
+}
+
 /// Reads a replay. Events whose key this engine does not know are dropped (`dropped` counts
 /// them) rather than failing the whole file.
 pub fn decode_replay(bytes: &[u8]) -> Result<(Replay, usize), ReplayError> {
@@ -286,6 +302,10 @@ pub fn decode_replay(bytes: &[u8]) -> Result<(Replay, usize), ReplayError> {
             lane,
             pressed: flags & 1 == 1,
         });
+    }
+    if !header.single_attempt {
+        keep_last_attempt(&mut keys, |ev| ev.song_ms);
+        keep_last_attempt(&mut notes, |ev| ev.song_ms);
     }
     Ok((
         Replay {

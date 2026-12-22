@@ -840,6 +840,26 @@ pub enum ScriptCommand {
         song_id: String,
         priority: i32,
     },
+    SetFreeplayView(String),
+    SetFreeplayStyle(String),
+    SetFreeplayBg(String),
+    SetFreeplayBackingColor(String),
+    SetFreeplayHidden {
+        song_id: String,
+        hidden: bool,
+    },
+    SetFreeplayText {
+        slot: String,
+        text: String,
+    },
+    SpawnFreeplaySprite {
+        tag: String,
+        path: String,
+        x: f32,
+        y: f32,
+        scale: f32,
+        z: f32,
+    },
     SetTitleBg {
         path: String,
         scale: f32,

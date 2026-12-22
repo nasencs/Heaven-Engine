@@ -719,6 +719,21 @@ impl ModRegistry {
         self.mods.iter().map(|m| m.manifest.id.as_str()).collect()
     }
 
+    /// Freeplay view (`"vslice"` or `"genesis"`) requested by the highest-priority enabled mod.
+    pub(crate) fn freeplay_view_override(&self) -> Option<&str> {
+        self.mods
+            .iter()
+            .filter(|m| m.manifest.enabled)
+            .filter_map(|m| {
+                m.manifest
+                    .freeplay_view
+                    .as_deref()
+                    .map(|v| (m.manifest.priority, v))
+            })
+            .max_by_key(|(prio, _)| *prio)
+            .map(|(_, v)| v)
+    }
+
     /// Identifies the owning mod id (or `"assets"` for base assets) and normalized relative path
     /// for a resolved on-disk file path.
     pub fn mod_id_and_rel_for_path(&self, candidate: &Path) -> (String, String) {

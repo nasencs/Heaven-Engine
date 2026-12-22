@@ -95,7 +95,7 @@ now shows both `RAM` (resident) and `PRIV` (private/anonymous: Linux `RssAnon`, 
 | 1.3 | **Move baked mask sheets** (`AnimateAtlas::take_baked_bevy_images`) | Done. All callers (characters, stages, script props, `AttachCharAtlas`) move pixels via `std::mem::take`; cloning helpers removed. |
 | 1.4 | **Release profile** (`Cargo.toml`) | Done (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `strip = true`). Binary 168 MB → 71 MB (−58 %). |
 | 1.5 | **Hot-reload watcher gated** (`--hot-reload` / `--no-hot-reload`) | Done. Off by default in release builds (`heaven-hmr-watch` 2.8 % → absent). |
-| 1.6 | **Linux Vulkan driver filter** (`src/main.rs`) | Done. Disabling `lvp_icd*` alone left 24.7 MB of `libLLVM` mapped via RADV; filtering `lvp_icd*,radeon_icd*` (keeping `radeon_icd*` on AMD GPUs and respecting any user `VK_*` env var) brought LLVM mappings from 27.8 MB → 0.0 MiB. |
+| 1.6 | **Linux Vulkan driver filter** (`src/lib.rs`) | Done. Disabling `lvp_icd*` alone left 24.7 MB of `libLLVM` mapped via RADV; filtering `lvp_icd*,radeon_icd*` (keeping `radeon_icd*` on AMD GPUs and respecting any user `VK_*` env var) brought LLVM mappings from 27.8 MB → 0.0 MiB. |
 
 ### Phase 2: stream song audio — **Done**
 

@@ -17,6 +17,7 @@ pub const SHADER_MODE_PURE_COLOR: u32 = 1 << 18;
 pub const SHADER_MODE_BLUE_FADE: u32 = 1 << 19;
 pub const SHADER_MODE_FADE_TOP: u32 = 1 << 20;
 pub const SHADER_MODE_FADE_BOTTOM: u32 = 1 << 21;
+pub const SHADER_MODE_SCREEN_FADE: u32 = 1 << 22;
 
 pub const SHADER_FLAG_USE_ALT_MASK: u32 = 1 << 8;
 pub const SHADER_FLAG_HAS_AUX_TEX: u32 = 1 << 10;
@@ -43,6 +44,11 @@ pub enum FunkinBlendMode {
     Add = 1,
     Multiply = 2,
     Screen = 3,
+    /// `Add` with the strength Flixel gives it. The engine blends in linear light, where a faint
+    /// additive glow comes out much brighter than on sRGB values; this scales the colour by its
+    /// alpha on sRGB values, which matches over black or [`SpriteFilter::AddBackdrop`]. Menus
+    /// only, not parsed.
+    AddSrgb = 4,
 }
 
 impl FunkinBlendMode {
@@ -269,6 +275,9 @@ pub enum SpriteFilter {
     /// V-Slice `BlueFade`: `amount` 1 = unchanged; towards 0 the image keeps only its blue
     /// channel while it fades out.
     BlueFade { amount: f32 },
+    /// The colour [`FunkinBlendMode::AddSrgb`] lands on (sRGB, 0..1; black by default), so that
+    /// it adds the right amount of light there too.
+    AddBackdrop { color: [f32; 3] },
     /// V-Slice `VerticalFadeShader`: fades the frame out from the top and/or bottom around
     /// `threshold` (0..1 of the frame height) over `spread`.
     VerticalFade {
@@ -276,6 +285,13 @@ pub enum SpriteFilter {
         bottom: bool,
         threshold: f32,
         spread: f32,
+    },
+    /// Shows the sprite only between two screen heights (Flixel pixels, y down), fading over
+    /// `spread_px` inside each edge: a `clipRect` with soft edges shared by a whole group.
+    ScreenFade {
+        top_px: f32,
+        bottom_px: f32,
+        spread_px: f32,
     },
 }
 
@@ -293,6 +309,10 @@ pub struct SpriteFilterParams {
     pub blue_fade_amount: f32,
     /// [`SpriteFilter::VerticalFade`]: threshold and spread.
     pub vertical_fade: [f32; 2],
+    /// [`SpriteFilter::ScreenFade`]: top and bottom as world y (up), then the spread.
+    pub screen_fade: [f32; 3],
+    /// [`SpriteFilter::AddBackdrop`].
+    pub add_backdrop: [f32; 3],
 }
 
 impl Default for SpriteFilterParams {
@@ -307,6 +327,8 @@ impl Default for SpriteFilterParams {
             pure_color: [1.0, 1.0, 1.0, 1.0],
             blue_fade_amount: 1.0,
             vertical_fade: [0.5, 0.25],
+            screen_fade: [360.0, -360.0, 1.0],
+            add_backdrop: [0.0; 3],
         }
     }
 }
@@ -426,6 +448,11 @@ impl SpriteShaderConfig {
                 params.pure_color = color;
                 SHADER_MODE_PURE_COLOR
             }
+            // Read by the blend mode; no shader mode of its own.
+            SpriteFilter::AddBackdrop { color } => {
+                params.add_backdrop = color;
+                0
+            }
             SpriteFilter::BlueFade { amount } => {
                 params.blue_fade_amount = amount;
                 SHADER_MODE_BLUE_FADE
@@ -440,6 +467,14 @@ impl SpriteShaderConfig {
                 self.mode_flags &= !(SHADER_MODE_FADE_TOP | SHADER_MODE_FADE_BOTTOM);
                 (if top { SHADER_MODE_FADE_TOP } else { 0 })
                     | (if bottom { SHADER_MODE_FADE_BOTTOM } else { 0 })
+            }
+            SpriteFilter::ScreenFade {
+                top_px,
+                bottom_px,
+                spread_px,
+            } => {
+                params.screen_fade = [360.0 - top_px, 360.0 - bottom_px, spread_px.max(1e-3)];
+                SHADER_MODE_SCREEN_FADE
             }
         };
         self.mode_flags |= mode_flags;

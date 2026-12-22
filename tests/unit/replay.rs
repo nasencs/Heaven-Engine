@@ -1,6 +1,6 @@
 use std::fs;
 
-use bevy::prelude::{ButtonInput, KeyCode};
+use bevy::prelude::{App, ButtonInput, KeyCode, Update};
 
 use crate::core::input::controls::Controls;
 use crate::core::save::ScoreRecord;
@@ -10,11 +10,12 @@ use crate::play::notes::NoteDirection;
 use crate::play::replay::format::{REPLAY_FORMAT_VERSION, REPLAY_MAGIC};
 use crate::play::replay::{
     KeyEvent, LoadedReplay, NoteInput, Replay, ReplayError, ReplayHeader, ReplayPlayer,
-    ReplayRecorder, decode_replay, encode_replay, is_recorded_key, not_replayable_reason,
-    write_replay,
+    ReplayRecorder, decode_replay, drive_replay_input, encode_replay, is_recorded_key,
+    not_replayable_reason, write_replay,
 };
 use crate::play::scene::PlayState;
-use crate::play::types::PlayStateParams;
+use crate::play::types::{PlayPhase, PlayStateParams};
+use crate::ui::menu_shared::{ActiveScene, AppScene};
 
 fn sample_replay() -> Replay {
     Replay {
@@ -343,10 +344,90 @@ fn a_replay_that_ends_differently_is_reported() {
         crate::play::replay::result_mismatch(&state, &recorded),
         None
     );
+    // Hold bonuses depend on the frame times: a few points apart is the same play.
+    state.song_score = 1495.0;
+    assert_eq!(
+        crate::play::replay::result_mismatch(&state, &recorded),
+        None
+    );
     state.tallies.missed = 2;
     let message = crate::play::replay::result_mismatch(&state, &recorded).unwrap();
     assert!(message.contains("1500"), "{message}");
     state.tallies.missed = 1;
     state.song_score = 1400.0;
     assert!(crate::play::replay::result_mismatch(&state, &recorded).is_some());
+}
+
+#[test]
+fn old_replays_keep_only_the_last_song_of_the_session() {
+    // Engines without `singleAttempt` recorded the songs played before this one too.
+    let key = |song_ms, pressed| KeyEvent {
+        song_ms,
+        key: KeyCode::ArrowLeft,
+        pressed,
+    };
+    let note = |song_ms, pressed| NoteInput {
+        song_ms,
+        latency_ms: 0.0,
+        key: Some(KeyCode::ArrowLeft),
+        lane: NoteDirection::Left,
+        pressed,
+    };
+    let mut replay = sample_replay();
+    replay.keys = vec![
+        key(900.0, true),
+        key(90_000.0, false),
+        key(600.0, true),
+        key(80_000.0, false),
+        key(-125.0, true),
+        // Out of order by less than a restart: the same play.
+        key(-130.0, false),
+        key(700.0, true),
+    ];
+    replay.notes = vec![note(90_000.0, true), note(517.0, true), note(600.0, false)];
+    let (old, _) = decode_replay(&encode_replay(&replay).unwrap()).unwrap();
+    assert_eq!(old.keys, replay.keys[4..]);
+    assert_eq!(old.notes, replay.notes[1..]);
+
+    // New replays hold one play by construction and are read as they are.
+    replay.header.single_attempt = true;
+    let (new, _) = decode_replay(&encode_replay(&replay).unwrap()).unwrap();
+    assert_eq!(new.keys, replay.keys);
+    assert_eq!(new.notes, replay.notes);
+}
+
+#[test]
+fn leaving_a_song_forgets_its_recorded_keys() {
+    let mut app = App::new();
+    app.init_resource::<ButtonInput<KeyCode>>()
+        .insert_resource(Controls::default())
+        .insert_resource(AppScene {
+            current: ActiveScene::Play,
+            ..Default::default()
+        })
+        .insert_resource(PlayState::new(PlayStateParams::default()))
+        .init_resource::<ReplayRecorder>()
+        .init_resource::<ReplayPlayer>()
+        .add_systems(Update, drive_replay_input);
+    let play = |app: &mut App, key: KeyCode| {
+        app.world_mut().resource_mut::<AppScene>().current = ActiveScene::Play;
+        {
+            // Every song a menu launches is attempt 1 of a new state.
+            let mut state = app.world_mut().resource_mut::<PlayState>();
+            state.attempt = 1;
+            state.phase = PlayPhase::Playing;
+        }
+        app.update();
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(key);
+        app.update();
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.reset_all();
+        let recorded = app.world().resource::<ReplayRecorder>().key_events();
+        recorded.iter().map(|ev| ev.key).collect::<Vec<_>>()
+    };
+    assert_eq!(play(&mut app, KeyCode::ArrowLeft), [KeyCode::ArrowLeft]);
+    app.world_mut().resource_mut::<AppScene>().current = ActiveScene::MainMenu;
+    app.update();
+    assert_eq!(play(&mut app, KeyCode::ArrowUp), [KeyCode::ArrowUp]);
 }

@@ -120,6 +120,14 @@ impl VSyncMode {
     }
 }
 
+/// Stored form of a `freeplayMenu` value; anything unknown is the V-Slice screen.
+pub(crate) fn canonical_freeplay_menu(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "genesis" | "classic" => "genesis",
+        _ => "vslice",
+    }
+}
+
 /// What the line under the health bar shows during a song.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ScoreHudMode {
@@ -343,6 +351,8 @@ pub struct PreferencesData {
     pub no_shaders: bool,
     pub texture_quality: TextureQuality,
     pub score_hud_mode: String,
+    /// Freeplay screen: `"vslice"` or `"genesis"` (a mod or script asking for one wins).
+    pub freeplay_menu: String,
     pub note_keybinds: [Vec<String>; 4],
     /// Controller bindings: action name (`"NOTE_LEFT"`) -> inputs (`"South"`, `"LeftStickUp"`).
     /// Actions missing here use the default Xbox layout (`core::input::gamepad`).
@@ -390,6 +400,7 @@ impl Default for PreferencesData {
             no_shaders: false,
             texture_quality: TextureQuality::High,
             score_hud_mode: ScoreHudMode::VSlice.as_str().to_string(),
+            freeplay_menu: "vslice".to_string(),
             note_keybinds: default_note_keybind_strings(),
             gamepad_bindings: BTreeMap::new(),
             gamepad_device: "auto".to_string(),
@@ -422,6 +433,7 @@ impl PreferencesData {
             self.audio_buffer_ms = 0;
         }
         self.score_hud_mode = self.parsed_score_hud_mode().as_str().to_string();
+        self.freeplay_menu = canonical_freeplay_menu(&self.freeplay_menu).to_string();
     }
 
     pub fn parsed_score_hud_mode(&self) -> ScoreHudMode {

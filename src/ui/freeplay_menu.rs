@@ -119,6 +119,7 @@ fn draw_freeplay_system(
     mut commands: Commands,
     app_scene: Res<AppScene>,
     menu: Res<MainMenuState>,
+    model: Option<Res<super::freeplay::FreeplayModel>>,
     look: Option<Res<MenuScriptLook>>,
     mut view: ResMut<FreeplayView>,
     mut assets: FreeplayAssets,
@@ -126,7 +127,10 @@ fn draw_freeplay_system(
 ) {
     let open = app_scene.current == ActiveScene::MainMenu
         && menu.active
-        && menu.sub_screen == MainMenuSubScreen::FreeplaySelect;
+        && menu.sub_screen == MainMenuSubScreen::FreeplaySelect
+        && model
+            .as_deref()
+            .is_some_and(|m| m.view_mode == super::freeplay::FreeplayViewMode::Genesis);
     if !open {
         if view.open {
             for e in &q.entities {

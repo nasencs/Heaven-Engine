@@ -1,4 +1,6 @@
+pub(crate) mod char_select;
 pub mod controller_setup;
+pub mod freeplay;
 pub mod freeplay_data;
 pub mod freeplay_menu;
 pub mod freeplay_preview;
@@ -10,6 +12,7 @@ pub mod menu_shared;
 pub mod options_menu;
 pub mod quick_panel;
 pub mod results;
+pub(crate) mod screen_fade;
 pub mod screenshot;
 pub mod script_errors;
 pub mod soundtray;

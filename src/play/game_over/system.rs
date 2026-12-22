@@ -77,6 +77,8 @@ pub struct GameOverScreen {
     /// A retry was sent: fade in from black once the song has been reset, since the reset
     /// clears the camera fades.
     retry_fade_in: bool,
+    /// The player chose to leave: the screen stays as it is until the song is torn down.
+    leaving: bool,
 }
 
 /// The player actor (not a reflection), preferring `wanted_id` when given.
@@ -186,6 +188,20 @@ fn finished(
     }
 }
 
+/// Removes what the screen spawned.
+fn despawn_parts(commands: &mut Commands, active: &mut Active) {
+    for entity in [
+        active.backdrop.take(),
+        active.quote.take(),
+        active.music.take(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        commands.entity(entity).despawn();
+    }
+}
+
 /// Puts the stage back the way the screen found it.
 fn restore(
     commands: &mut Commands,
@@ -194,15 +210,7 @@ fn restore(
     actors: &mut Query<(Entity, &mut CharacterActor)>,
     pending: &mut PendingEcsScriptCommands,
 ) {
-    if let Some(backdrop) = active.backdrop.take() {
-        commands.entity(backdrop).despawn();
-    }
-    for entity in [active.quote.take(), active.music.take()]
-        .into_iter()
-        .flatten()
-    {
-        commands.entity(entity).despawn();
-    }
+    despawn_parts(commands, active);
     if let Some((entity, z)) = active.raised.take()
         && let Ok((_, mut actor)) = actors.get_mut(entity)
     {
@@ -246,14 +254,24 @@ pub fn drive_game_over(
             state.camera.overlay_fade_timer_s = RETRY_FADE_IN_S;
         }
         if let Some(mut active) = screen.active.take() {
-            restore(
-                &mut commands,
-                &mut active,
-                &mut state,
-                &mut actors,
-                &mut pending,
-            );
+            if screen.leaving {
+                // The song is gone: `state` and the actors already belong to the next one.
+                despawn_parts(&mut commands, &mut active);
+            } else {
+                restore(
+                    &mut commands,
+                    &mut active,
+                    &mut state,
+                    &mut actors,
+                    &mut pending,
+                );
+            }
         }
+        screen.leaving = false;
+        return;
+    }
+    if screen.leaving {
+        // The stickers are covering the screen.
         return;
     }
     let dt_s = f64::from(time.delta_secs()).min(0.1);
@@ -472,6 +490,13 @@ pub fn drive_game_over(
         }
     }
 
+    if finish == Some(false) && !app_scene.started_from_cli {
+        // Stays on screen until the exit transition covers it and the song is torn down.
+        state.death_counter = 0;
+        app_scene.exit_to_menu_requested = true;
+        screen.leaving = true;
+        return;
+    }
     if let Some(retry) = finish {
         if let Some(mut active) = screen.active.take() {
             restore(
@@ -492,11 +517,7 @@ pub fn drive_game_over(
             state.phase = PlayPhase::Playing;
         } else {
             state.death_counter = 0;
-            if app_scene.started_from_cli {
-                app_exit.write(AppExit::Success);
-            } else {
-                app_scene.exit_to_menu_requested = true;
-            }
+            app_exit.write(AppExit::Success);
         }
         return;
     }

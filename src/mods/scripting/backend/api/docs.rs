@@ -344,9 +344,9 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "freeplay_modding",
-        signature: "set_freeplay_locked(song_id, locked) / set_freeplay_order(song_id, priority)",
+        signature: "set_freeplay_locked(song_id, locked) / set_freeplay_order(song_id, priority) / set_freeplay_view(view) / set_freeplay_style(style_id) / set_freeplay_bg(path) / set_freeplay_backing_color(hex) / set_freeplay_hidden(song_id, hidden) / set_freeplay_text(slot, text) / spawn_freeplay_sprite(tag, path[, x, y[, scale[, z]]])",
         category: "menu",
-        summary: "Lock/unlock songs in Freeplay and override their sort priority",
+        summary: "Lock/unlock, hide, or reorder songs in Freeplay; choose view ('vslice'/'genesis'), style, background image, backing color, header/capsule texts ('title', 'ost', 'hint', 'capsule:<song_id>'), and custom sprites (empty path removes)",
     },
     ScriptApiDoc {
         name: "title_modding",
@@ -396,9 +396,13 @@ pub fn generate_lua_definitions() -> String {
          ---@field direction? integer Alias of `lane`.\n\
          ---@field kind? string Note kind (`on_hit`, `on_opp_hit`, `on_miss`).\n\
          ---@field rating? string Judgement name (`on_hit`).\n\
-         ---@field state? string Active menu screen (`on_state_change_end`, `on_menu_update`).\n\
+         ---@field state? string Active menu screen (`on_state_change_end`, `on_menu_update`, `on_freeplay_*`).\n\
          ---@field level? string Story level id (`on_story_change`).\n\
-         ---@field difficulty? string Selected difficulty (`on_story_change`, `on_state_change_end`).\n\n\
+         ---@field difficulty? string Selected difficulty (`on_story_change`, `on_state_change_end`, `on_freeplay_*`).\n\
+         ---@field song? string Selected song id (`on_freeplay_select`, `on_freeplay_confirm`, `on_freeplay_close`).\n\
+         ---@field variation? string Selected chart variation (`on_freeplay_select`, `on_freeplay_confirm`, `on_freeplay_close`).\n\
+         ---@field character? string Active playable character id (`on_freeplay_*`).\n\
+         ---@field random? boolean Whether the Random capsule is selected (`on_freeplay_select`, `on_freeplay_confirm`).\n\n\
          -- ============================================================================\n\
          -- Canonical Hooks (implement any of these in your script)\n\
          -- ============================================================================\n\
@@ -423,7 +427,11 @@ pub fn generate_lua_definitions() -> String {
          -- function on_retry() end\n\
          -- function on_state_change_end(e) end -- global menu scripts\n\
          -- function on_menu_update(e) end      -- global menu scripts\n\
-         -- function on_story_change(e) end     -- global menu scripts\n\n\
+         -- function on_story_change(e) end     -- global menu scripts\n\
+         -- function on_freeplay_open(e) end    -- global menu scripts (e.character)\n\
+         -- function on_freeplay_select(e) end  -- global menu scripts (e.song, e.difficulty, e.variation, e.character, e.random)\n\
+         -- function on_freeplay_confirm(e) end -- cancelable (return false or e.cancel())\n\
+         -- function on_freeplay_close(e) end   -- global menu scripts\n\n\
          -- ============================================================================\n\
          -- API Reference Overview (from SCRIPT_API_CATALOG)\n\
          -- ============================================================================\n",

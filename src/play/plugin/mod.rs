@@ -394,15 +394,21 @@ impl Plugin for PlayPlugin {
             match super::editor_bridge::EditorBridgeResource::start(port, self.flags.editor_paused)
             {
                 Ok(bridge) => {
-                    app.insert_resource(bridge).add_systems(
-                        Update,
-                        (
-                            super::editor_bridge::tick_editor_bridge_system
-                                .run_if(crate::ui::in_play_scene),
-                            super::editor_bridge::tick_editor_bridge_menu_system
-                                .run_if(not(crate::ui::in_play_scene)),
-                        ),
-                    );
+                    app.insert_resource(bridge)
+                        .add_systems(
+                            Update,
+                            (
+                                super::editor_bridge::tick_editor_bridge_system
+                                    .run_if(crate::ui::in_play_scene),
+                                super::editor_bridge::tick_editor_bridge_menu_system
+                                    .run_if(not(crate::ui::in_play_scene)),
+                            ),
+                        )
+                        .add_systems(
+                            PreUpdate,
+                            super::editor_bridge::tap_bridge_keys_system
+                                .before(bevy::input::InputSystems),
+                        );
                 }
                 Err(err) => {
                     error!("[EditorBridge] {err}");
@@ -478,6 +484,7 @@ fn manage_play_scene_transitions(
         playlist.pending_song_result = None;
         playlist.pending_level_result = None;
         playlist.new_highscore = false;
+        playlist.previous_rank = None;
         playlist.last_replay = None;
         playlist.sticker_pack = None;
         playlist.results_character = None;
@@ -585,6 +592,17 @@ fn manage_play_scene_transitions(
 
     let to_results = results.request.pending.is_some();
     if app_scene.exit_to_menu_requested && (!app_scene.started_from_cli || to_results) {
+        if !to_results
+            && !results.covered(
+                &mut commands,
+                &scripts.mods,
+                &scripts.asset_server,
+                &state,
+                &playlist,
+            )
+        {
+            return;
+        }
         app_scene.exit_to_menu_requested = false;
         results.reset(&mut commands);
         let _ = state.run_script_hooks(
@@ -714,16 +732,56 @@ struct ResultsFade {
 }
 
 #[derive(SystemParam)]
-struct ResultsHandoff<'w> {
+struct ResultsHandoff<'w, 's> {
     time: Res<'w, Time>,
     request: ResMut<'w, crate::ui::results::ResultsRequest>,
     fade: ResMut<'w, ResultsFade>,
     bridge: Option<Res<'w, super::editor_bridge::EditorBridgeResource>>,
     capture: Option<Res<'w, ParityCaptureState>>,
     replay_player: ResMut<'w, super::replay::ReplayPlayer>,
+    stickers: Option<ResMut<'w, crate::ui::stickers::StickerTransition>>,
+    menu_look: Option<Res<'w, crate::ui::menu_scripts::MenuScriptLook>>,
+    /// The stickers are covering a song that goes back to the menus.
+    leaving: Local<'s, bool>,
 }
 
-impl ResultsHandoff<'_> {
+impl ResultsHandoff<'_, '_> {
+    /// Covers a song that goes straight back to the menus with stickers, like the results
+    /// screen does; `true` once the menu can take its place.
+    fn covered(
+        &mut self,
+        commands: &mut Commands,
+        mods: &ModRegistry,
+        asset_server: &AssetServer,
+        state: &PlayState,
+        playlist: &PlayStatePlaylist,
+    ) -> bool {
+        use crate::ui::results::data;
+        let Some(stickers) = self.stickers.as_deref_mut() else {
+            return true;
+        };
+        if !*self.leaving {
+            let look_pack = self.menu_look.as_deref().and_then(|l| l.sticker_pack());
+            let player = state.chart.characters.players.first();
+            let character = player.and_then(|id| {
+                data::load_playable_character(mods, &data::results_character_id(mods, id))
+            });
+            let pack = data::resolve_sticker_pack(
+                look_pack.or(playlist.sticker_pack.as_deref()),
+                state.chart.sticker_pack.as_deref(),
+                character.as_ref().and_then(|c| c.sticker_pack.as_deref()),
+            );
+            *self.leaving = stickers.start(commands, mods, asset_server, &pack);
+            return !*self.leaving;
+        }
+        let covered = stickers.take_covered() || !stickers.is_active();
+        if covered {
+            *self.leaving = false;
+            stickers.uncover();
+        }
+        covered
+    }
+
     /// The results screen follows a song unless a tool drives the session (editor bridge,
     /// frame capture), the song loops, or a script skipped it.
     fn wanted(&self, playlist: &PlayStatePlaylist, state: &PlayState) -> bool {
@@ -831,6 +889,7 @@ fn results_params(
         song_sticker_pack: chart.sticker_pack.clone(),
         script_sticker_pack: playlist.sticker_pack.clone(),
         new_highscore: playlist.new_highscore,
+        previous_rank: playlist.previous_rank,
         // Story results are the whole level; a replay is one song.
         replay: playlist
             .last_replay

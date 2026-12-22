@@ -249,6 +249,113 @@ fn api_set_freeplay_order(
     Ok(ScriptValue::Null)
 }
 
+fn api_set_freeplay_view(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let raw = arg_str(args, 0)?.trim().to_ascii_lowercase();
+    let view = match raw.as_str() {
+        "" => String::new(),
+        "vslice" | "v-slice" => "vslice".to_string(),
+        "genesis" => "genesis".to_string(),
+        other => {
+            return Err(format!(
+                "unknown freeplay view '{other}' (expected 'vslice', 'genesis', or '')"
+            ));
+        }
+    };
+    ctx.commands.push(ScriptCommand::SetFreeplayView(view));
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_freeplay_style(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetFreeplayStyle(
+        arg_str(args, 0)?.trim().to_string(),
+    ));
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_freeplay_bg(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands
+        .push(ScriptCommand::SetFreeplayBg(image_path(arg_str(args, 0)?)?));
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_freeplay_backing_color(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetFreeplayBackingColor(
+        arg_str(args, 0)?.trim().to_string(),
+    ));
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_freeplay_hidden(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetFreeplayHidden {
+        song_id: arg_str(args, 0)?.trim().to_string(),
+        hidden: arg_bool(args, 1)?,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_freeplay_text(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetFreeplayText {
+        slot: arg_str(args, 0)?.trim().to_string(),
+        text: arg_str(args, 1)?.to_string(),
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_spawn_freeplay_sprite(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let tag = arg_str(args, 0)?.trim().to_string();
+    let path = image_path(arg_str(args, 1)?)?;
+    let x = if args.len() > 2 {
+        arg_f32(args, 2)?
+    } else {
+        0.0
+    };
+    let y = if args.len() > 3 {
+        arg_f32(args, 3)?
+    } else {
+        0.0
+    };
+    let scale = if args.len() > 4 {
+        arg_f32(args, 4)?
+    } else {
+        1.0
+    };
+    let z = if args.len() > 5 {
+        arg_f32(args, 5)?
+    } else {
+        36.0
+    };
+    ctx.commands.push(ScriptCommand::SpawnFreeplaySprite {
+        tag,
+        path,
+        x,
+        y,
+        scale,
+        z,
+    });
+    Ok(ScriptValue::Null)
+}
+
 fn api_set_title_bg(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
     let path = image_path(arg_str(args, 0)?)?;
     let scale = if args.len() >= 2 {
@@ -435,6 +542,21 @@ pub fn api_entries() -> Vec<ScriptApiEntry> {
         ),
         ScriptApiEntry::new(&["set_freeplay_locked"], &[2], api_set_freeplay_locked),
         ScriptApiEntry::new(&["set_freeplay_order"], &[2], api_set_freeplay_order),
+        ScriptApiEntry::new(&["set_freeplay_view"], &[1], api_set_freeplay_view),
+        ScriptApiEntry::new(&["set_freeplay_style"], &[1], api_set_freeplay_style),
+        ScriptApiEntry::new(&["set_freeplay_bg"], &[1], api_set_freeplay_bg),
+        ScriptApiEntry::new(
+            &["set_freeplay_backing_color"],
+            &[1],
+            api_set_freeplay_backing_color,
+        ),
+        ScriptApiEntry::new(&["set_freeplay_hidden"], &[2], api_set_freeplay_hidden),
+        ScriptApiEntry::new(&["set_freeplay_text"], &[2], api_set_freeplay_text),
+        ScriptApiEntry::new(
+            &["spawn_freeplay_sprite"],
+            &[2, 4, 5, 6],
+            api_spawn_freeplay_sprite,
+        ),
         ScriptApiEntry::new(&["set_title_bg"], &[1, 2], api_set_title_bg),
         ScriptApiEntry::new(&["add_intro_texts"], &[1], api_add_intro_texts),
         ScriptApiEntry::new(&["set_story_level_songs"], &[2], api_set_story_level_songs),

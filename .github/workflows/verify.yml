@@ -72,8 +72,10 @@ jobs:
           - platform: windows
             os: windows-latest
     steps:
-      # Full checkout: several tests read versioned files under assets/.
+      # Full checkout with the assets submodule: several tests read files under assets/.
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - name: Install Linux system dependencies
         if: matrix.platform == 'linux'

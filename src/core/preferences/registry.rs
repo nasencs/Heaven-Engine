@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 
 use super::{
     DebugDisplayPref, HapticsMode, PreferencesData, ScoreHudMode, TextureQuality, VSyncMode,
-    coerce_bool, coerce_f64, coerce_i64, coerce_str, default_note_keybind_strings,
+    canonical_freeplay_menu, coerce_bool, coerce_f64, coerce_i64, coerce_str,
+    default_note_keybind_strings,
 };
 
 /// Groups shown by the options menu, in display order.
@@ -503,6 +504,24 @@ const SETTINGS: &[SettingDef] = &[
         visibility: SettingVisibility::DesktopOnly,
         get: |p| json!(p.enabled_discord_rpc),
         set: |p, v| set_bool(v, "enabledDiscordRPC", &mut p.enabled_discord_rpc),
+    },
+    SettingDef {
+        key: "freeplayMenu",
+        aliases: &["freeplayview"],
+        category: SettingCategory::General,
+        label: "Freeplay Menu",
+        description: "Freeplay screen to use (V-Slice / Genesis). A mod can require its own.",
+        kind: SettingKind::Choice {
+            options: &[choice("vslice", "V-SLICE"), choice("genesis", "GENESIS")],
+        },
+        apply: SettingApply::Live,
+        visibility: SettingVisibility::Always,
+        get: |p| json!(canonical_freeplay_menu(&p.freeplay_menu)),
+        set: |p, v| {
+            let raw = coerce_str(v, "freeplayMenu")?;
+            p.freeplay_menu = canonical_freeplay_menu(&raw).to_string();
+            Ok(json!(p.freeplay_menu))
+        },
     },
     // Gameplay
     SettingDef {

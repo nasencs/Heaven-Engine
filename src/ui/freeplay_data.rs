@@ -3,16 +3,6 @@
 //! `preview/public-playtest` data (`AlbumData`, `FreeplayStyleData`, `PlayerData`) and its song
 //! list rules (`getVariationsByCharacter`, `listAllDifficulties`, `findClosestDiff`).
 
-// The V-Slice Freeplay view, which reads most of this, is not written yet; the Genesis view
-// only reads the charts. `expect` fails the build once everything is in use.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "read by the V-Slice Freeplay view, not written yet"
-    )
-)]
-
 use std::cmp::Ordering;
 
 use serde::Deserialize;
@@ -44,6 +34,10 @@ pub(crate) struct FreeplayChart {
     pub(crate) player: String,
     /// Album id (`volume1`), from the difficulty or the song's base data.
     pub(crate) album: Option<String>,
+    /// Stage opponent character (`opponents[0]`), used for the capsule pixel icon.
+    pub(crate) opponent: String,
+    /// Starting BPM of this chart, shown inside the Freeplay capsule.
+    pub(crate) bpm: f64,
     /// The modder's `ratingBonus`, added to the computed rating (see [`song_ratings`]).
     pub(crate) rating_bonus: f64,
 }
@@ -62,6 +56,13 @@ impl FreeplayChart {
                 .cloned()
                 .unwrap_or_else(|| DEFAULT_PLAYABLE_CHARACTER.to_string()),
             album: chart.album.clone(),
+            opponent: chart
+                .characters
+                .opponents
+                .first()
+                .cloned()
+                .unwrap_or_else(|| DEFAULT_PLAYABLE_CHARACTER.to_string()),
+            bpm: chart.bpm,
             rating_bonus: entry.rating_bonus,
         }
     }
@@ -124,6 +125,13 @@ fn compare_variations(a: &str, b: &str) -> Ordering {
     rank(a).cmp(&rank(b)).then_with(|| a.cmp(b))
 }
 
+/// V-Slice `SortUtil.defaultsThenAlphabetically` over the full default difficulty list.
+pub(crate) fn compare_difficulty_ids(a: &str, b: &str) -> std::cmp::Ordering {
+    difficulty_rank(a)
+        .cmp(&difficulty_rank(b))
+        .then_with(|| a.cmp(b))
+}
+
 fn difficulty_rank(base: &str) -> usize {
     DIFFICULTIES
         .iter()
@@ -160,6 +168,14 @@ impl PlayableCharacters {
 
     pub(crate) fn from_list(list: Vec<PlayableCharacter>) -> Self {
         Self { list }
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &PlayableCharacter> {
+        self.list.iter()
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.list.is_empty()
     }
 
     pub(crate) fn get(&self, id: &str) -> Option<&PlayableCharacter> {
@@ -220,7 +236,7 @@ impl PlayableCharacters {
                 }
             }
         }
-        out.sort_by_key(|d| difficulty_rank(d));
+        out.sort_by(|a, b| compare_difficulty_ids(a, b));
         out
     }
 }
@@ -249,10 +265,14 @@ pub(crate) struct AlbumData {
     pub(crate) artists: Vec<String>,
     /// Cover image, without extension.
     pub(crate) album_art_asset: String,
-    /// Sparrow atlas of the title, without extension.
+    /// Sparrow atlas of the title, without extension; empty shows no title.
+    #[serde(default)]
     pub(crate) album_title_asset: String,
     #[serde(default)]
     pub(crate) album_title_offsets: [f32; 2],
+    /// Replaces `OFFICIAL OST` in the Freeplay header.
+    #[serde(default, rename = "albumOSTName")]
+    pub(crate) album_ost_name: Option<String>,
 }
 
 /// A Freeplay style (`ui/freeplay/styles/<id>/<id>.json`): the look a playable character
@@ -306,6 +326,15 @@ fn load_data<T: for<'de> Deserialize<'de>>(mods: &ModRegistry, rel: &str) -> Opt
 pub(crate) fn load_album(mods: &ModRegistry, id: &str) -> Option<AlbumData> {
     let id = file_id(id)?;
     load_data(mods, &format!("ui/freeplay/albums/{id}.json"))
+}
+
+/// Whether the base game ships album `id` (a mod may still replace its files).
+pub(crate) fn is_base_album(mods: &ModRegistry, id: &str) -> bool {
+    file_id(id).is_some_and(|id| {
+        mods.assets_dir
+            .join(format!("ui/freeplay/albums/{id}.json"))
+            .is_file()
+    })
 }
 
 pub(crate) fn load_freeplay_style(mods: &ModRegistry, id: &str) -> Option<FreeplayStyleData> {

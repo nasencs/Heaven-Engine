@@ -13,7 +13,7 @@ use crate::core::preferences::TextureQuality;
 use crate::core::render::texture_quality::{
     PreparedFrom, TEXTURE_ENCODER_VERSION, TextureEncoding, TextureLoad, bleed_transparent_rgb,
     cache_key, encode_bc3, encoding_for, ensure_nearest_sampler, is_nearest_sampler, load_texture,
-    pad_to_block_multiple, prepare_texture, read_cache, write_cache,
+    pad_to_block_multiple, prepare_texture, read_cache, soften_halo_edges, write_cache,
 };
 
 fn assets_dir() -> PathBuf {
@@ -733,4 +733,24 @@ fn prepare_texture_bleeds_filtered_textures_but_not_pixel_art() {
     )
     .expect("prepare pixel art");
     assert_eq!(pixel.image.data.as_deref(), Some(&src[..]));
+}
+
+#[test]
+fn halo_softening_recolours_faint_texels_next_to_opaque_ones() {
+    // A capsule edge: far glow, near glow, half covered edge, opaque dark.
+    let mut row = vec![
+        64, 191, 255, 6, 64, 191, 255, 8, 28, 32, 54, 193, 29, 31, 53, 255,
+    ];
+    let before = row.clone();
+    assert!(soften_halo_edges(&mut row, 4, 1));
+    // Halfway between the glow and the edge the filter now finds a dark colour.
+    assert!(
+        row[4] < 40 && row[5] < 50 && row[6] < 80,
+        "{:?}",
+        &row[4..8]
+    );
+    assert_eq!(row[7], 8, "alpha is kept");
+    assert_eq!(row[..4], before[..4], "glow away from the edge is kept");
+    assert_eq!(row[8..], before[8..], "opaque texels are kept");
+    assert!(!soften_halo_edges(&mut row, 3, 1));
 }

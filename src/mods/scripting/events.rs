@@ -52,6 +52,14 @@ pub enum HookKind {
     MenuUpdate,
     /// Story Mode selection changed (`level`, `difficulty`).
     StorySelectionChange,
+    /// Freeplay opened (`state: "freeplay"`, `character`).
+    FreeplayOpen,
+    /// Freeplay selected song/difficulty changed (`song`, `difficulty`, `variation`, `character`, `random`).
+    FreeplaySelect,
+    /// Freeplay confirm pressed (cancelable; `song`, `difficulty`, `variation`, `character`, `random`).
+    FreeplayConfirm,
+    /// Freeplay closed (`song`, `difficulty`, `character`).
+    FreeplayClose,
     Custom(String),
 }
 
@@ -99,6 +107,10 @@ impl HookKind {
             Self::StateChangeEnd => "on_state_change_end",
             Self::MenuUpdate => "on_menu_update",
             Self::StorySelectionChange => "on_story_change",
+            Self::FreeplayOpen => "on_freeplay_open",
+            Self::FreeplaySelect => "on_freeplay_select",
+            Self::FreeplayConfirm => "on_freeplay_confirm",
+            Self::FreeplayClose => "on_freeplay_close",
             Self::Custom(name) => name.as_str(),
         }
     }

@@ -6,16 +6,6 @@
 //! removing it (or setting no effect) draws the sprite plainly again. With the shader plugin
 //! off (`--no-shaders`) the sprite is drawn without effects.
 
-// Nothing outside the tests builds these yet: the V-Slice Freeplay view will. `expect` fails
-// the build once everything is in use.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the V-Slice Freeplay view, not written yet"
-    )
-)]
-
 use bevy::prelude::*;
 use bevy::sprite_render::SpriteMaterial;
 
@@ -54,6 +44,18 @@ impl MenuSpriteFx {
         config.blend_mode = self.blend;
         (config.mode_flags != 0 || config.blend_mode != FunkinBlendMode::Normal).then_some(config)
     }
+}
+
+/// Two invisible sprites that make the renderer compile the effects' pipelines (normal and ADD).
+/// They compile in the background, and a sprite with effects does not draw until its own is ready:
+/// spawn these on a screen before the one that needs them.
+pub(crate) fn pipeline_warm_up_sprites() -> [(Sprite, MenuSpriteFx); 2] {
+    [FunkinBlendMode::Normal, FunkinBlendMode::Add].map(|blend| {
+        (
+            Sprite::from_color(Color::WHITE.with_alpha(0.0), Vec2::ONE),
+            MenuSpriteFx::blend(blend).with(SpriteFilter::Grayscale { amount: 1.0 }),
+        )
+    })
 }
 
 /// The material [`sync_menu_sprite_fx`] made for an entity.

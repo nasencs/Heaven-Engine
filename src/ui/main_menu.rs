@@ -42,6 +42,8 @@ pub enum MainMenuSubScreen {
     /// Options > Controls > Controller Setup (drawn by `ui::controller_setup`).
     ControllerSetup,
     Credits,
+    /// Drawn and driven by `ui::char_select`; opened from the V-Slice Freeplay.
+    CharacterSelect,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -53,6 +55,53 @@ struct LevelData {
     title_asset: String,
     background: String,
     props: Vec<LevelPropData>,
+    capsule: Option<LevelCapsuleData>,
+}
+
+/// `capsule` of a story level: the label its songs' Freeplay capsules show.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+struct LevelCapsuleData {
+    name: Option<String>,
+    offsets: Option<[f32; 2]>,
+}
+
+/// The week label of a Freeplay capsule (V-Slice `SongMenuItem.weekText`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct CapsuleLabel {
+    /// Empty for songs outside every level.
+    pub(crate) text: String,
+    /// Subtracted from the label's position.
+    pub(crate) offsets: [f32; 2],
+}
+
+impl CapsuleLabel {
+    fn of_level(id: &str, capsule: Option<LevelCapsuleData>) -> Self {
+        let capsule = capsule.unwrap_or_default();
+        Self {
+            text: capsule.name.unwrap_or_else(|| spaced_level_id(id)),
+            offsets: capsule.offsets.unwrap_or_default(),
+        }
+    }
+}
+
+/// V-Slice `SongMenuItem.checkWeek`: a level id with a space before each capital and between
+/// letters and digits (`bonusWeek2` is `bonus Week 2`).
+pub(crate) fn spaced_level_id(id: &str) -> String {
+    let mut out = String::new();
+    let mut previous: Option<char> = None;
+    for c in id.chars() {
+        if let Some(p) = previous
+            && ((!p.is_uppercase() && c.is_uppercase()) || p.is_ascii_digit() != c.is_ascii_digit())
+            && !p.is_whitespace()
+            && !c.is_whitespace()
+        {
+            out.push(' ');
+        }
+        out.push(c);
+        previous = Some(c);
+    }
+    out
 }
 
 /// One character prop of a story level (`props` in `ui/story-mode/levels/<id>.json`).
@@ -81,6 +130,8 @@ pub(crate) struct StoryWeekEntry {
     /// Week colour (`background`, `#RRGGBB`).
     pub(crate) background: String,
     pub(crate) props: Vec<LevelPropData>,
+    /// Label of this level's songs in Freeplay.
+    pub(crate) capsule: CapsuleLabel,
     /// Difficulties Story Mode offers for this level (see [`level_difficulties`]).
     pub(crate) difficulties: Vec<String>,
 }
@@ -93,12 +144,9 @@ pub(crate) struct FreeplaySongEntry {
     pub(crate) variation: String,
     /// Colour of the week the song belongs to (tints the Freeplay background).
     pub(crate) color: String,
+    /// Label of the week the song belongs to.
+    pub(crate) week_label: CapsuleLabel,
     /// Every chart of the song, easiest first; `difficulties` lists their ids.
-    // Read by the V-Slice Freeplay view, not written yet; `expect` fails once it is.
-    #[expect(
-        dead_code,
-        reason = "read by the V-Slice Freeplay view, not written yet"
-    )]
     pub(crate) charts: Vec<FreeplayChart>,
 }
 
@@ -108,6 +156,10 @@ pub(crate) const STORY_DIFFICULTIES: [&str; 3] = ["easy", "normal", "hard"];
 pub(crate) const STORY_CONFIRM_S: f32 = 1.5;
 /// Seconds the selected Freeplay song flickers before the song starts.
 pub(crate) const FREEPLAY_CONFIRM_S: f32 = 1.1;
+/// Fade to black after the confirm flash.
+const CONFIRM_FADE_S: f32 = 0.35;
+/// The same fade in the V-Slice Freeplay (`funnyCam.fade`).
+const VSLICE_CONFIRM_FADE_S: f32 = 0.2;
 
 #[derive(Component)]
 pub struct MainMenuEntity;
@@ -165,7 +217,23 @@ pub struct MainMenuState {
     pub overlay_dirty: bool,
     /// Seconds left of the confirm flash before `pending_confirm` launches.
     pub confirm_timer_s: f32,
+    /// How long the running confirm flash lasts in all.
+    pub confirm_total_s: f32,
+    /// Fade to black that follows it.
+    pub confirm_fade_s: f32,
     pub pending_confirm: Option<(PendingSongLaunch, MenuReturnScreen)>,
+    /// The V-Slice Freeplay intro or exit runs: Freeplay takes no input and the main menu
+    /// stays drawn behind it (V-Slice opens Freeplay as a sub-state over the main menu).
+    pub freeplay_busy: bool,
+    /// The V-Slice Freeplay is sliding out and uncovers this menu.
+    pub freeplay_leaving: bool,
+    /// The V-Slice Freeplay is fully open: nothing of this menu may show around it.
+    pub freeplay_covers: bool,
+    /// Back was pressed in the V-Slice Freeplay; the view plays its exit and then returns
+    /// to the root menu.
+    pub freeplay_back_requested: bool,
+    /// Screen to open once the black wipe covers this one; input is ignored until then.
+    pub pending_sub_screen: Option<MainMenuSubScreen>,
 }
 
 impl Default for MainMenuState {
@@ -194,7 +262,14 @@ impl Default for MainMenuState {
             rebinding_key: None,
             overlay_dirty: false,
             confirm_timer_s: 0.0,
+            confirm_total_s: 0.0,
+            confirm_fade_s: CONFIRM_FADE_S,
             pending_confirm: None,
+            freeplay_busy: false,
+            freeplay_leaving: false,
+            freeplay_covers: false,
+            freeplay_back_requested: false,
+            pending_sub_screen: None,
         }
     }
 }
@@ -279,13 +354,17 @@ impl MainMenuState {
         }
     }
 
-    /// Indexes of the visible Freeplay songs, stably sorted by
+    /// Indexes of the visible Freeplay songs (excluding script-hidden ones), stably sorted by
     /// `(look.freeplay_priority(&song.id), original_index)`.
     pub(crate) fn freeplay_visible_sorted(
         &self,
         look: &super::menu_scripts::MenuScriptLook,
     ) -> Vec<usize> {
-        let mut visible = self.freeplay_visible();
+        let mut visible: Vec<usize> = self
+            .freeplay_visible()
+            .into_iter()
+            .filter(|&i| !look.is_freeplay_hidden(&self.songs[i].id))
+            .collect();
         visible.sort_by_key(|&i| (look.freeplay_priority(&self.songs[i].id), i));
         visible
     }
@@ -351,6 +430,19 @@ impl MainMenuState {
     }
 
     /// True while a selection flashes before the song starts.
+    fn start_confirm(
+        &mut self,
+        launch: PendingSongLaunch,
+        back_to: MenuReturnScreen,
+        flash_s: f32,
+        fade_s: f32,
+    ) {
+        self.pending_confirm = Some((launch, back_to));
+        self.confirm_timer_s = flash_s;
+        self.confirm_total_s = flash_s;
+        self.confirm_fade_s = fade_s;
+    }
+
     pub(crate) fn confirming(&self) -> bool {
         self.confirm_timer_s > 0.0
     }
@@ -493,6 +585,7 @@ fn load_story_weeks(mods: &ModRegistry) -> Vec<StoryWeekEntry> {
                 },
                 background: parsed.background,
                 props: parsed.props,
+                capsule: CapsuleLabel::of_level(&id, parsed.capsule),
                 difficulties: level_difficulties(&song_diffs),
             });
         }
@@ -510,6 +603,7 @@ fn load_story_weeks(mods: &ModRegistry) -> Vec<StoryWeekEntry> {
             title_asset: "ui/story-mode/levels/week1".to_string(),
             background: String::new(),
             props: Vec::new(),
+            capsule: CapsuleLabel::of_level("week1", None),
             difficulties: STORY_DIFFICULTIES
                 .iter()
                 .map(|d| (*d).to_string())
@@ -528,20 +622,20 @@ fn load_freeplay_songs(mods: &ModRegistry, weeks: &[StoryWeekEntry]) -> Vec<Free
         .into_iter()
         .filter(|id| mods.resolve_dir(&format!("gameplay/songs/{id}")).is_some())
         .collect();
-    let mut dirs: Vec<(String, String)> = Vec::new();
+    let mut dirs: Vec<(String, String, CapsuleLabel)> = Vec::new();
     for week in weeks {
         for song in &week.songs {
-            if all_dirs.contains(song) && !dirs.iter().any(|(id, _)| id == song) {
-                dirs.push((song.clone(), week.background.clone()));
+            if all_dirs.contains(song) && !dirs.iter().any(|(id, ..)| id == song) {
+                dirs.push((song.clone(), week.background.clone(), week.capsule.clone()));
             }
         }
     }
     for id in all_dirs {
-        if !dirs.iter().any(|(existing, _)| *existing == id) {
-            dirs.push((id, String::new()));
+        if !dirs.iter().any(|(existing, ..)| *existing == id) {
+            dirs.push((id, String::new(), CapsuleLabel::default()));
         }
     }
-    for (id, color) in dirs {
+    for (id, color, week_label) in dirs {
         let meta_rel = format!("gameplay/songs/{id}/chart/meta.json");
         let mut display = id.clone();
         let mut charts = Vec::new();
@@ -572,6 +666,7 @@ fn load_freeplay_songs(mods: &ModRegistry, weeks: &[StoryWeekEntry]) -> Vec<Free
             difficulties: diffs,
             variation: "default".to_string(),
             color,
+            week_label,
             charts,
         });
     }
@@ -594,6 +689,7 @@ fn cleanup_main_menu(
     menu.sub_screen = MainMenuSubScreen::Root;
     menu.confirm_timer_s = 0.0;
     menu.pending_confirm = None;
+    menu.pending_sub_screen = None;
 }
 
 fn spawn_main_menu_root(
@@ -604,7 +700,14 @@ fn spawn_main_menu_root(
     menu: &mut MainMenuState,
     shared: &mut MenuSharedState,
 ) {
-    shared.ensure_menu_music(commands, mods, asset_server, FREAKY_MENU_PATH, 0.0, false);
+    // Back from a song, Freeplay opens in silence until its own preview starts.
+    if menu.sub_screen != MainMenuSubScreen::FreeplaySelect {
+        shared.ensure_menu_music(commands, mods, asset_server, FREAKY_MENU_PATH, 0.0, false);
+    }
+
+    for sprite in super::sprite_fx::pipeline_warm_up_sprites() {
+        commands.spawn((sprite, MainMenuEntity));
+    }
 
     // Menu BG & Magenta BG (1.2x screen width)
     let bg_srv = mods
@@ -1088,6 +1191,39 @@ pub struct MainMenuQueries<'w, 's> {
     >,
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct MainMenuScriptParams<'w> {
+    look: Option<ResMut<'w, super::menu_scripts::MenuScriptLook>>,
+    runtime: Option<ResMut<'w, super::menu_scripts::MenuScriptRuntime>>,
+    mod_store: Option<ResMut<'w, crate::mods::ModStore>>,
+    freeplay_model: Option<ResMut<'w, super::freeplay::FreeplayModel>>,
+    fade: Option<ResMut<'w, super::screen_fade::ScreenFade>>,
+}
+
+/// Opens `target` behind the black wipe, or at once when there is none.
+fn fade_to_sub_screen(
+    menu: &mut MainMenuState,
+    fade: Option<&mut super::screen_fade::ScreenFade>,
+    target: MainMenuSubScreen,
+) {
+    match fade {
+        Some(fade) => {
+            fade.start();
+            menu.pending_sub_screen = Some(target);
+        }
+        None => {
+            menu.sub_screen = target;
+            menu.overlay_dirty = true;
+        }
+    }
+}
+
+/// Whether a main menu item shows behind the V-Slice Freeplay: only the chosen one while it
+/// slides in, all of them while it slides out.
+pub(crate) fn shown_behind_freeplay(busy: bool, leaving: bool, selected: bool) -> bool {
+    leaving || (busy && selected)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn tick_main_menu_system(
     time: Res<Time>,
@@ -1100,12 +1236,13 @@ pub fn tick_main_menu_system(
     preferences: Option<Res<crate::core::preferences::UserPreferences>>,
     device_caps: Option<Res<DeviceCapabilities>>,
     quick_panel: Option<Res<crate::ui::QuickPanelState>>,
-    look: Option<Res<super::menu_scripts::MenuScriptLook>>,
+    mut scripts: MainMenuScriptParams,
     mut app_scene: ResMut<AppScene>,
     mut shared: ResMut<MenuSharedState>,
     mut menu: ResMut<MainMenuState>,
     mut queries: MainMenuQueries,
 ) {
+    let look = scripts.look.as_deref();
     if app_scene.current != ActiveScene::MainMenu {
         if menu.active {
             cleanup_main_menu(&mut commands, &mut menu, &queries.entities);
@@ -1122,7 +1259,7 @@ pub fn tick_main_menu_system(
         menu.songs = load_freeplay_songs(&mods, &menu.weeks);
         menu.week_idx = menu.week_idx.min(menu.weeks.len().saturating_sub(1));
         menu.settle_story_difficulty();
-        menu.reset_story_variation(look.as_deref());
+        menu.reset_story_variation(look);
         let previous_diff = menu.freeplay_diffs.get(menu.freeplay_diff_idx).cloned();
         menu.freeplay_diffs = collect_freeplay_difficulties(&menu.songs);
         let wanted = previous_diff.unwrap_or_else(|| "normal".to_string());
@@ -1162,6 +1299,8 @@ pub fn tick_main_menu_system(
     // Step item animations + positions
     let fade_alpha = if menu.interacting && menu.fade_out_timer_s > 0.0 {
         (menu.fade_out_timer_s / 0.4).clamp(0.0, 1.0)
+    } else if menu.pending_sub_screen.is_some() {
+        0.0
     } else {
         1.0
     };
@@ -1180,8 +1319,14 @@ pub fn tick_main_menu_system(
             Quat::IDENTITY
         };
         if menu.sub_screen != MainMenuSubScreen::Root {
-            *vis = Visibility::Hidden;
-        } else if menu.interacting {
+            let selected = item.index == menu.selected_index;
+            *vis = if shown_behind_freeplay(menu.freeplay_busy, menu.freeplay_leaving, selected) {
+                spr.color = Color::WHITE;
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            };
+        } else if menu.interacting || menu.pending_sub_screen.is_some() {
             if item.index == menu.selected_index {
                 *vis = Visibility::Visible;
                 spr.color = Color::WHITE;
@@ -1193,6 +1338,16 @@ pub fn tick_main_menu_system(
             *vis = Visibility::Visible;
             spr.color = Color::WHITE;
         }
+    }
+
+    // The black wipe is covering this screen; the next one opens behind it.
+    if let Some(target) = menu.pending_sub_screen {
+        if scripts.fade.as_deref().is_none_or(|f| f.is_covered()) {
+            menu.pending_sub_screen = None;
+            menu.sub_screen = target;
+            menu.overlay_dirty = true;
+        }
+        return;
     }
 
     // Magenta flicker during item confirm
@@ -1223,7 +1378,11 @@ pub fn tick_main_menu_system(
                 *vis = Visibility::Hidden;
             }
             match menu.selected_index {
-                0 => menu.sub_screen = MainMenuSubScreen::StorySelect,
+                0 => fade_to_sub_screen(
+                    &mut menu,
+                    scripts.fade.as_deref_mut(),
+                    MainMenuSubScreen::StorySelect,
+                ),
                 1 => menu.sub_screen = MainMenuSubScreen::FreeplaySelect,
                 2 => {
                     // Merch stays on menu
@@ -1267,8 +1426,12 @@ pub fn tick_main_menu_system(
         {
             app_scene.return_screen = return_screen;
             app_scene.pending_launch = Some(launch);
-            shared.transition_to(ActiveScene::Play, 0.35);
+            shared.transition_to(ActiveScene::Play, menu.confirm_fade_s);
         }
+        return;
+    }
+    // Fading out to a song, or the screen is still loading: nothing else can be chosen.
+    if shared.pending_scene.is_some() || scripts.fade.as_deref().is_some_and(|f| f.blocks_input()) {
         return;
     }
 
@@ -1338,13 +1501,13 @@ pub fn tick_main_menu_system(
             if up_hit {
                 menu.week_idx = (menu.week_idx + count - 1) % count;
                 menu.settle_story_difficulty();
-                menu.reset_story_variation(look.as_deref());
+                menu.reset_story_variation(look);
                 menu.overlay_dirty = true;
                 play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
             } else if down_hit {
                 menu.week_idx = (menu.week_idx + 1) % count;
                 menu.settle_story_difficulty();
-                menu.reset_story_variation(look.as_deref());
+                menu.reset_story_variation(look);
                 menu.overlay_dirty = true;
                 play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
             } else if left_hit || right_hit {
@@ -1354,14 +1517,13 @@ pub fn tick_main_menu_system(
                     play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
                 }
             } else if cycle_var_hit {
-                if menu.cycle_story_variation(look.as_deref()) {
+                if menu.cycle_story_variation(look) {
                     menu.overlay_dirty = true;
                     play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
                 }
             } else if accept_hit {
                 if let Some(week) = menu.weeks.get(menu.week_idx) {
                     let override_songs = look
-                        .as_deref()
                         .and_then(|l| l.story_level_override(&week.id))
                         .and_then(|ov| ov.songs.as_ref())
                         .filter(|s| !s.is_empty());
@@ -1380,83 +1542,210 @@ pub fn tick_main_menu_system(
                             replay: None,
                         };
                         play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.7);
-                        menu.pending_confirm = Some((launch, MenuReturnScreen::StorySelect));
-                        menu.confirm_timer_s = STORY_CONFIRM_S;
+                        menu.start_confirm(
+                            launch,
+                            MenuReturnScreen::StorySelect,
+                            STORY_CONFIRM_S,
+                            CONFIRM_FADE_S,
+                        );
                     }
                 }
             } else if back_hit {
-                menu.sub_screen = MainMenuSubScreen::Root;
-                menu.overlay_dirty = true;
+                fade_to_sub_screen(
+                    &mut menu,
+                    scripts.fade.as_deref_mut(),
+                    MainMenuSubScreen::Root,
+                );
                 play_menu_sfx(&mut commands, &mods, &asset_server, CANCEL_SFX_PATH, 0.7);
             }
         }
         MainMenuSubScreen::FreeplaySelect => {
-            let visible = match look.as_deref() {
-                Some(l) => menu.freeplay_visible_sorted(l),
-                None => menu.freeplay_visible(),
-            };
-            if !visible.is_empty() && menu.song_idx < menu.songs.len() {
-                let pos = visible
-                    .iter()
-                    .position(|&i| i == menu.song_idx)
-                    .unwrap_or(0);
-                let count = visible.len();
-                if up_hit || down_hit {
+            if menu.freeplay_busy
+                || menu.freeplay_back_requested
+                || scripts
+                    .freeplay_model
+                    .as_deref()
+                    .is_some_and(|m| m.replays_open)
+            {
+                return;
+            }
+            let dt_s = time.delta_secs().min(0.1);
+            let vslice_model = scripts
+                .freeplay_model
+                .as_deref_mut()
+                .filter(|m| m.view_mode == super::freeplay::FreeplayViewMode::VSlice);
+            // The V-Slice view lists fewer songs than the Genesis one (character, letter sort)
+            // and adds the Random capsule: it navigates the very list it draws.
+            let vslice = vslice_model.is_some();
+            let mut moved = false;
+            let mut chosen = None;
+            let mut random = false;
+            if let Some(model) = vslice_model {
+                let up_held = controls.pressed(&keys, Action::UiUp)
+                    || keys.any_pressed([KeyCode::ArrowUp, KeyCode::KeyW]);
+                let down_held = controls.pressed(&keys, Action::UiDown)
+                    || keys.any_pressed([KeyCode::ArrowDown, KeyCode::KeyS]);
+                let step = model
+                    .hold_scroll
+                    .update(up_held != down_held, up_hit != down_hit, dt_s);
+                if step {
+                    let up = if up_hit != down_hit { up_hit } else { up_held };
+                    let mut song_idx = menu.song_idx;
+                    model.step_selection(&mut song_idx, if up { -1 } else { 1 });
+                    menu.song_idx = song_idx;
+                    moved = true;
+                }
+                random = model.random_selected;
+                if accept_hit && random {
+                    let playable: Vec<usize> = model
+                        .list
+                        .iter()
+                        .copied()
+                        .filter(|&i| {
+                            menu.songs
+                                .get(i)
+                                .is_some_and(|s| look.is_none_or(|l| !l.is_freeplay_locked(&s.id)))
+                        })
+                        .collect();
+                    chosen = super::freeplay::FreeplayModel::pick_random(playable.len())
+                        .and_then(|i| playable.get(i).copied());
+                } else if accept_hit {
+                    chosen = Some(menu.song_idx).filter(|i| model.list.contains(i));
+                }
+            } else {
+                let visible = match look {
+                    Some(l) => menu.freeplay_visible_sorted(l),
+                    None => menu.freeplay_visible(),
+                };
+                if (up_hit || down_hit) && !visible.is_empty() {
+                    let pos = visible
+                        .iter()
+                        .position(|&i| i == menu.song_idx)
+                        .unwrap_or(0);
+                    let count = visible.len();
                     let next = if up_hit {
                         (pos + count - 1) % count
                     } else {
                         (pos + 1) % count
                     };
-                    menu.song_idx = visible[next];
-                    menu.overlay_dirty = true;
-                    play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
-                } else if left_hit || right_hit {
-                    let n = menu.freeplay_diffs.len().max(1);
-                    menu.freeplay_diff_idx = if left_hit {
-                        (menu.freeplay_diff_idx + n - 1) % n
-                    } else {
-                        (menu.freeplay_diff_idx + 1) % n
-                    };
-                    menu.clamp_freeplay_selection();
-                    menu.overlay_dirty = true;
-                    play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
-                } else if accept_hit {
-                    let entry = &menu.songs[menu.song_idx];
-                    if look
-                        .as_deref()
-                        .is_some_and(|l| l.is_freeplay_locked(&entry.id))
-                    {
-                        play_menu_sfx(&mut commands, &mods, &asset_server, CANCEL_SFX_PATH, 0.7);
-                    } else {
-                        let wanted = menu.freeplay_diff();
-                        let diff = if entry.difficulties.iter().any(|d| d == wanted) {
-                            wanted.to_string()
-                        } else {
-                            entry
-                                .difficulties
-                                .first()
-                                .cloned()
-                                .unwrap_or_else(|| "normal".to_string())
-                        };
-                        let launch = PendingSongLaunch {
-                            song_id: entry.id.clone(),
-                            difficulty: diff,
-                            variation: entry.variation.clone(),
-                            story_mode: false,
-                            playlist_songs: Vec::new(),
-                            level_title: None,
-                            level_id: None,
-                            replay: None,
-                        };
-                        play_menu_sfx(&mut commands, &mods, &asset_server, CONFIRM_SFX_PATH, 0.7);
-                        menu.pending_confirm = Some((launch, MenuReturnScreen::FreeplaySelect));
-                        menu.confirm_timer_s = FREEPLAY_CONFIRM_S;
+                    if let Some(&song) = visible.get(next) {
+                        menu.song_idx = song;
                     }
+                    moved = true;
+                }
+                chosen = (accept_hit && !visible.is_empty()).then_some(menu.song_idx);
+            }
+            if moved {
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
+            } else if left_hit || right_hit {
+                let n = menu.freeplay_diffs.len().max(1);
+                menu.freeplay_diff_idx = if left_hit {
+                    (menu.freeplay_diff_idx + n - 1) % n
+                } else {
+                    (menu.freeplay_diff_idx + 1) % n
+                };
+                // The V-Slice view moves the selection itself when it updates its list.
+                if !vslice {
+                    menu.clamp_freeplay_selection();
+                }
+                menu.overlay_dirty = true;
+                play_menu_sfx(&mut commands, &mods, &asset_server, SCROLL_SFX_PATH, 0.7);
+            } else if accept_hit {
+                match chosen.and_then(|i| menu.songs.get(i)) {
+                    Some(entry) if !look.is_some_and(|l| l.is_freeplay_locked(&entry.id)) => {
+                        let wanted = menu.freeplay_diff();
+                        // The selector shows base difficulties; the chart the current
+                        // character plays decides the engine id and variation (`bf-easy`).
+                        let resolved = scripts
+                            .freeplay_model
+                            .as_deref()
+                            .and_then(|m| m.chart_for(&entry.charts, wanted))
+                            .map(|c| (c.difficulty.clone(), c.variation.clone()));
+                        let (diff, variation) = resolved.unwrap_or_else(|| {
+                            let diff = if entry.difficulties.iter().any(|d| d == wanted) {
+                                wanted.to_string()
+                            } else {
+                                entry
+                                    .difficulties
+                                    .first()
+                                    .cloned()
+                                    .unwrap_or_else(|| "normal".to_string())
+                            };
+                            (diff, entry.variation.clone())
+                        });
+                        let mut canceled = false;
+                        if let (Some(rt), Some(l)) =
+                            (scripts.runtime.as_deref_mut(), scripts.look.as_deref_mut())
+                        {
+                            let mut fallback = crate::mods::ModStore::default();
+                            let store = scripts.mod_store.as_deref_mut().unwrap_or(&mut fallback);
+                            let ch = scripts
+                                .freeplay_model
+                                .as_deref()
+                                .map_or("bf", |m| m.character_id.as_str());
+                            canceled = rt.dispatch_freeplay_confirm(
+                                &mods, store, l, &entry.id, &diff, &variation, ch, random,
+                            );
+                        }
+                        if canceled {
+                            play_menu_sfx(
+                                &mut commands,
+                                &mods,
+                                &asset_server,
+                                CANCEL_SFX_PATH,
+                                0.7,
+                            );
+                        } else {
+                            let launch = PendingSongLaunch {
+                                song_id: entry.id.clone(),
+                                difficulty: diff,
+                                variation,
+                                story_mode: false,
+                                playlist_songs: Vec::new(),
+                                level_title: None,
+                                level_id: None,
+                                replay: None,
+                            };
+                            play_menu_sfx(
+                                &mut commands,
+                                &mods,
+                                &asset_server,
+                                CONFIRM_SFX_PATH,
+                                0.7,
+                            );
+                            // V-Slice waits its style's `startDelay` while the DJ confirms.
+                            let start_delay_s = scripts
+                                .freeplay_model
+                                .as_deref()
+                                .filter(|_| vslice)
+                                .and_then(|m| m.style.as_ref())
+                                .map(|s| s.start_delay_s)
+                                .filter(|s| s.is_finite() && *s > 0.0);
+                            let (flash_s, fade_s) = start_delay_s
+                                .map_or((FREEPLAY_CONFIRM_S, CONFIRM_FADE_S), |delay_s| {
+                                    (delay_s, VSLICE_CONFIRM_FADE_S)
+                                });
+                            menu.start_confirm(
+                                launch,
+                                MenuReturnScreen::FreeplaySelect,
+                                flash_s,
+                                fade_s,
+                            );
+                        }
+                    }
+                    // Locked, or Random with nothing to pick from.
+                    _ => play_menu_sfx(&mut commands, &mods, &asset_server, CANCEL_SFX_PATH, 0.7),
                 }
             }
             if back_hit {
-                menu.sub_screen = MainMenuSubScreen::Root;
-                menu.overlay_dirty = true;
+                if vslice {
+                    // The V-Slice view slides everything out first (`goBack`).
+                    menu.freeplay_back_requested = true;
+                } else {
+                    menu.sub_screen = MainMenuSubScreen::Root;
+                    menu.overlay_dirty = true;
+                }
                 play_menu_sfx(&mut commands, &mods, &asset_server, CANCEL_SFX_PATH, 0.7);
             }
         }
@@ -1553,6 +1842,8 @@ pub fn tick_main_menu_system(
         }
         // Input is handled by `ui::controller_setup`, which runs after this system.
         MainMenuSubScreen::ControllerSetup => {}
+        // Reads its own keys (`ui::char_select`).
+        MainMenuSubScreen::CharacterSelect => {}
         MainMenuSubScreen::Credits => {
             if back_hit || accept_hit {
                 menu.sub_screen = MainMenuSubScreen::Root;
@@ -1635,6 +1926,29 @@ fn apply_menu_script_look(
     }
 }
 
+/// Blackens the main menu while Freeplay or the character select covers it, so that no gap of
+/// their transitions shows it (V-Slice stops drawing it).
+fn black_out_covered_menu(
+    menu: Res<MainMenuState>,
+    mut backgrounds: Query<&mut Sprite, With<MainMenuBg>>,
+    mut watermarks: Query<&mut Visibility, With<MainMenuWatermark>>,
+) {
+    let covered = menu.freeplay_covers || menu.sub_screen == MainMenuSubScreen::CharacterSelect;
+    let (color, visibility) = if covered {
+        (Color::BLACK, Visibility::Hidden)
+    } else {
+        (Color::WHITE, Visibility::Inherited)
+    };
+    for mut sprite in &mut backgrounds {
+        if sprite.color != color {
+            sprite.color = color;
+        }
+    }
+    for mut vis in &mut watermarks {
+        vis.set_if_neq(visibility);
+    }
+}
+
 pub struct MainMenuPlugin;
 
 impl Plugin for MainMenuPlugin {
@@ -1645,11 +1959,13 @@ impl Plugin for MainMenuPlugin {
                 (
                     tick_main_menu_system.after(crate::animations::sprite::step_animations),
                     apply_menu_script_look.after(super::menu_scripts::tick_menu_scripts_system),
+                    black_out_covered_menu.after(super::freeplay::transition::apply_vslice_movers),
                 ),
             )
             .add_plugins((
                 super::menu_scripts::MenuScriptsPlugin,
-                super::freeplay_menu::FreeplayMenuPlugin,
+                super::freeplay::FreeplayPlugin,
+                super::char_select::CharSelectPlugin,
                 super::story_menu::StoryMenuPlugin,
                 super::options_menu::OptionsMenuPlugin,
             ));

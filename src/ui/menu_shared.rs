@@ -133,6 +133,8 @@ pub struct MenuSharedState {
     pub target_volume: f32,
     pub fade_rate: f32,
     pub elapsed_s: f64,
+    /// Playback speed of the menu music (1 = normal); a new track starts at 1.
+    pub music_pitch: f32,
     /// Menu beat/step clock synced to the currently playing menu or preview track.
     pub conductor: Conductor,
     /// Changes detected on `conductor` during the latest `tick_menu_shared_system` step.
@@ -158,6 +160,7 @@ impl Default for MenuSharedState {
             target_volume: 0.0,
             fade_rate: 0.0,
             elapsed_s: 0.0,
+            music_pitch: 1.0,
             conductor: Conductor::new(MENU_BPM),
             conductor_update: ConductorUpdate::default(),
             flash_entity: None,
@@ -248,6 +251,7 @@ impl MenuSharedState {
             ))
             .id();
         self.music_entity = Some(ent);
+        debug!("[MenuMusic] playing {rel_path}");
         self.current_track = rel_path.to_string();
         self.music_volume = start_vol;
         self.target_volume = 0.8;
@@ -289,6 +293,7 @@ impl MenuSharedState {
             ))
             .id();
         self.music_entity = Some(ent);
+        debug!("[MenuMusic] playing {track_id}");
         self.current_track = track_id.to_string();
         self.music_volume = start_vol;
         self.target_volume = target;
@@ -333,6 +338,7 @@ impl MenuSharedState {
             commands.entity(ent).despawn();
         }
         self.current_track.clear();
+        self.music_pitch = 1.0;
         self.music_volume = 0.0;
         self.elapsed_s = 0.0;
     }
@@ -527,7 +533,7 @@ pub fn tick_menu_shared_system(
     let dt = time.delta_secs().min(0.1);
 
     if shared.music_entity.is_some() {
-        shared.elapsed_s += f64::from(dt);
+        shared.elapsed_s += f64::from(dt * shared.music_pitch);
         if (shared.music_volume - shared.target_volume).abs() > 1e-4 {
             let step = shared.fade_rate * dt;
             if shared.music_volume < shared.target_volume {
@@ -542,6 +548,9 @@ pub fn tick_menu_shared_system(
         for mut sink in &mut sinks {
             if (sink.volume().to_linear() - desired).abs() > 1e-4 {
                 sink.set_volume(Volume::Linear(desired));
+            }
+            if (sink.speed() - shared.music_pitch).abs() > 1e-4 {
+                sink.set_speed(shared.music_pitch);
             }
         }
     } else {

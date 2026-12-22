@@ -4,7 +4,7 @@
 
 All unit tests live in `tests/unit/`, one file per area (`judgement.rs`, `subtitles.rs`,
 `scripting_host.rs`, …), listed in `tests/unit/mod.rs`. They are **not** Cargo integration
-tests: `src/main.rs` includes the folder as a child module under `cfg(test)`:
+tests: `src/lib.rs` includes the folder as a child module under `cfg(test)`:
 
 ```rust
 #[cfg(test)]
@@ -12,7 +12,7 @@ tests: `src/main.rs` includes the folder as a child module under `cfg(test)`:
 mod unit_tests;
 ```
 
-so tests can use `crate::…` and `pub(crate)` items of the binary. `tests/unit/` must stay
+so tests can use `crate::…` and `pub(crate)` items of the game's library. `tests/unit/` must stay
 versioned; without it the test build does not compile.
 
 Local-only material that is **not** versioned: `tests/fixtures/` (data derived from the
@@ -57,8 +57,9 @@ coverage. Current ignored tests:
 
 1. Add `#[test]` functions to the matching file in `tests/unit/`, or create a new file and
    add `mod <name>;` to `tests/unit/mod.rs`.
-2. Prefer small synthetic inputs built in the test. Tests may read versioned files under
-   `assets/` through `env!("CARGO_MANIFEST_DIR")`.
+2. Prefer small synthetic inputs built in the test. Tests may read files under
+   `assets/` (a git submodule: run `git submodule update --init` if it is empty) through
+   `env!("CARGO_MANIFEST_DIR")`.
 3. Do not weaken or delete an existing assertion to make a change pass; fix the code, or
    explain in the changelog why the expected behaviour changed.
 

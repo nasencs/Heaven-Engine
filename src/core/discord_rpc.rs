@@ -610,6 +610,7 @@ pub fn build_automatic_activity(
                     "Configuring Options"
                 }
                 Some(MainMenuSubScreen::Credits) => "Viewing Credits",
+                Some(MainMenuSubScreen::CharacterSelect) => "Choosing a Character",
                 _ => "In Main Menu",
             };
             DiscordActivity {

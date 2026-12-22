@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
+use crate::animations::sparrow::SparrowFrame;
 use crate::animations::{
     AnimationController, BaseAnimationData, SparrowAtlas, add_sparrow_animations,
 };
@@ -35,6 +36,60 @@ impl SparrowSheet {
         let rel = rel.trim().trim_end_matches(".png");
         let img_path = mods.resolve_file(&format!("{rel}.png"))?;
         let atlas = SparrowAtlas::from_file(img_path.with_extension("xml")).ok()?;
+        Some(Self::of_atlas(
+            mods,
+            asset_server,
+            layouts,
+            &img_path,
+            atlas,
+        ))
+    }
+
+    /// `<rel>.png` as a sheet with one frame, `idle`: a static image where an animated sheet
+    /// is optional. `None` when it is missing or not a PNG.
+    pub(crate) fn load_static(
+        mods: &ModRegistry,
+        asset_server: &AssetServer,
+        layouts: &mut Assets<TextureAtlasLayout>,
+        rel: &str,
+    ) -> Option<Self> {
+        let rel_png = format!("{}.png", rel.trim().trim_end_matches(".png"));
+        let img_path = mods.resolve_file(&rel_png)?;
+        let size = crate::ui::genesis_style::png_size(mods, &rel_png)?;
+        let (width, height) = (size.x as u32, size.y as u32);
+        let atlas = SparrowAtlas {
+            image_path: rel_png,
+            width,
+            height,
+            frames: vec![SparrowFrame {
+                name: "idle".to_string(),
+                x: 0,
+                y: 0,
+                width,
+                height,
+                frame_x: 0,
+                frame_y: 0,
+                frame_width: width,
+                frame_height: height,
+                rotated: false,
+            }],
+        };
+        Some(Self::of_atlas(
+            mods,
+            asset_server,
+            layouts,
+            &img_path,
+            atlas,
+        ))
+    }
+
+    fn of_atlas(
+        mods: &ModRegistry,
+        asset_server: &AssetServer,
+        layouts: &mut Assets<TextureAtlasLayout>,
+        img_path: &std::path::Path,
+        atlas: SparrowAtlas,
+    ) -> Self {
         let canvas = atlas
             .frames
             .first()
@@ -56,17 +111,17 @@ impl SparrowSheet {
         }
         let texture = crate::core::render::texture_quality::load_texture(
             asset_server,
-            mods.to_asset_server_path(&img_path),
+            mods.to_asset_server_path(img_path),
             crate::core::render::texture_quality::TextureLoad::atlas(false),
         );
-        Some(Self {
+        Self {
             texture,
             layout: layouts.add(layout),
             atlas,
             indices,
             canvas,
             frame_offsets: Arc::new(offsets),
-        })
+        }
     }
 
     /// Non-looping 24 fps animations, each `(name, frame name prefix)`.

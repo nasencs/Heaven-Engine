@@ -50,6 +50,7 @@ pub struct EditorBridgeResource {
     last_error_counts: (usize, usize),
     start_paused_applied: bool,
     start_paused: bool,
+    key_queue: Mutex<BridgeKeyQueue>,
 }
 
 impl Drop for EditorBridgeResource {
@@ -95,6 +96,7 @@ impl EditorBridgeResource {
             last_error_counts: (0, 0),
             start_paused_applied: false,
             start_paused,
+            key_queue: Mutex::new(BridgeKeyQueue::default()),
         })
     }
 
@@ -400,12 +402,13 @@ pub fn tick_editor_bridge_system(
             EditorRequest::MemReport => mem_report_response(id, &mem),
             EditorRequest::TrimHeap => trim_heap_response(id),
             EditorRequest::Screenshot { path } => screenshot_response(id, &mut commands, &path),
-            EditorRequest::OpenMenu { .. } | EditorRequest::MenuLaunch { .. } => {
-                EditorResponse::err(
-                    id,
-                    "this request needs the title or main menu; send exit_to_menu first",
-                )
-            }
+            EditorRequest::PressKeys { keys } => press_keys_response(id, &bridge.key_queue, &keys),
+            EditorRequest::OpenMenu { .. }
+            | EditorRequest::MenuLaunch { .. }
+            | EditorRequest::PreviewFreeplayRank { .. } => EditorResponse::err(
+                id,
+                "this request needs the title or main menu; send exit_to_menu first",
+            ),
             request => handle_editor_request(
                 id,
                 request,
@@ -654,9 +657,11 @@ fn handle_editor_request(
         EditorRequest::ExitToMenu { .. }
         | EditorRequest::OpenMenu { .. }
         | EditorRequest::MenuLaunch { .. }
+        | EditorRequest::PreviewFreeplayRank { .. }
         | EditorRequest::MemReport
         | EditorRequest::TrimHeap
-        | EditorRequest::Screenshot { .. } => {
+        | EditorRequest::Screenshot { .. }
+        | EditorRequest::PressKeys { .. } => {
             EditorResponse::err(id, "request is handled by the scene dispatcher")
         }
     }
@@ -670,6 +675,81 @@ fn mem_report_response(id: Option<u64>, mem: &MemCounters) -> EditorResponse {
 }
 
 /// Queues a PNG capture of the primary window.
+/// Keys queued by `press_keys`, tapped one per frame by [`tap_bridge_keys_system`].
+#[derive(Default)]
+pub struct BridgeKeyQueue {
+    pending: std::collections::VecDeque<KeyCode>,
+    /// Pressed last frame, released this one.
+    held: Option<KeyCode>,
+}
+
+pub(crate) fn press_keys_response(
+    id: Option<u64>,
+    queue: &Mutex<BridgeKeyQueue>,
+    names: &[String],
+) -> EditorResponse {
+    let mut keys = Vec::with_capacity(names.len());
+    for name in names {
+        match crate::core::input::controls::parse_keycode(name) {
+            Some(key) => keys.push(key),
+            None => return EditorResponse::err(id, format!("unknown key '{name}'")),
+        }
+    }
+    let Ok(mut queue) = queue.lock() else {
+        return EditorResponse::err(id, "key queue unavailable");
+    };
+    queue.pending.extend(keys.iter().copied());
+    EditorResponse::ok(id, json!({ "queued": keys.len() }))
+}
+
+/// Writes the `press_keys` taps as keyboard input before Bevy reads it, in every scene.
+pub fn tap_bridge_keys_system(
+    bridge: Option<Res<EditorBridgeResource>>,
+    windows: Query<Entity, With<Window>>,
+    mut input: MessageWriter<bevy::input::keyboard::KeyboardInput>,
+) {
+    let Some(bridge) = bridge else {
+        return;
+    };
+    let Ok(mut queue) = bridge.key_queue.lock() else {
+        return;
+    };
+    let Some(window) = windows.iter().next() else {
+        return;
+    };
+    let mut send = |key_code: KeyCode, pressed: bool| {
+        input.write(bevy::input::keyboard::KeyboardInput {
+            key_code,
+            logical_key: bevy::input::keyboard::Key::Unidentified(
+                bevy::input::keyboard::NativeKey::Unidentified,
+            ),
+            state: if pressed {
+                bevy::input::ButtonState::Pressed
+            } else {
+                bevy::input::ButtonState::Released
+            },
+            text: None,
+            repeat: false,
+            window,
+        });
+    };
+    if let Some((key, pressed)) = queue.next_tap() {
+        send(key, pressed);
+    }
+}
+
+impl BridgeKeyQueue {
+    /// This frame's key event: `(key, pressed)`. A key pressed one frame is released the next.
+    pub(crate) fn next_tap(&mut self) -> Option<(KeyCode, bool)> {
+        if let Some(key) = self.held.take() {
+            return Some((key, false));
+        }
+        let key = self.pending.pop_front()?;
+        self.held = Some(key);
+        Some((key, true))
+    }
+}
+
 fn screenshot_response(id: Option<u64>, commands: &mut Commands, path: &str) -> EditorResponse {
     let out = std::path::PathBuf::from(path.trim());
     let is_png = out
@@ -709,6 +789,7 @@ pub fn parse_menu_screen(name: &str) -> Option<MainMenuSubScreen> {
         "options" => Some(MainMenuSubScreen::Options),
         "controller" | "controller_setup" | "gamepad" => Some(MainMenuSubScreen::ControllerSetup),
         "credits" => Some(MainMenuSubScreen::Credits),
+        "character_select" | "char_select" => Some(MainMenuSubScreen::CharacterSelect),
         _ => None,
     }
 }
@@ -889,6 +970,61 @@ pub fn handle_menu_request(
     }
 }
 
+/// Fields of a `preview_freeplay_rank` request.
+pub(crate) struct FreeplayRankPreview {
+    pub(crate) song_id: String,
+    pub(crate) difficulty: Option<String>,
+    pub(crate) rank: String,
+    pub(crate) old_rank: Option<String>,
+}
+
+/// Opens Freeplay with a pending personal-best return (see `EditorRequest::PreviewFreeplayRank`).
+pub(crate) fn preview_freeplay_rank_response(
+    id: Option<u64>,
+    app_scene: &AppScene,
+    menu: Option<&mut MainMenuState>,
+    freeplay: Option<&mut crate::ui::freeplay::FreeplayModel>,
+    req: FreeplayRankPreview,
+) -> EditorResponse {
+    use crate::play::hud::judgement::ClearRank;
+    if app_scene.current != ActiveScene::MainMenu {
+        return EditorResponse::err(id, "preview_freeplay_rank needs the main menu");
+    }
+    let (Some(menu), Some(freeplay)) = (menu, freeplay) else {
+        return EditorResponse::err(id, "main menu is not ready yet; retry");
+    };
+    if !menu.active || menu.sub_screen != MainMenuSubScreen::Root {
+        return EditorResponse::err(id, "preview_freeplay_rank needs the main menu root screen");
+    }
+    let Some(rank) = ClearRank::parse(&req.rank) else {
+        return EditorResponse::err(id, format!("unknown rank '{}'", req.rank));
+    };
+    let old_rank = match req.old_rank.as_deref().map(ClearRank::parse) {
+        None => None,
+        Some(Some(old)) => Some(old),
+        Some(None) => {
+            return EditorResponse::err(id, "unknown old_rank");
+        }
+    };
+    let song_id = req.song_id.trim().to_string();
+    if song_id.is_empty() {
+        return EditorResponse::err(id, "song_id must not be empty");
+    }
+    let difficulty = req
+        .difficulty
+        .unwrap_or_else(|| DEFAULT_DIFFICULTY.to_string());
+    freeplay.pending_return = Some(crate::ui::freeplay::FreeplayReturnParams {
+        song_id: song_id.clone(),
+        difficulty,
+        rank,
+        play_rank_anim: true,
+        old_rank,
+    });
+    menu.sub_screen = MainMenuSubScreen::FreeplaySelect;
+    menu.overlay_dirty = true;
+    EditorResponse::ok(id, json!({ "queued": true, "songId": song_id }))
+}
+
 fn request_method_name(req: &EditorRequest) -> String {
     serde_json::to_value(req)
         .ok()
@@ -904,6 +1040,7 @@ pub fn tick_editor_bridge_menu_system(
     mut app_scene: ResMut<AppScene>,
     mut menu: Option<ResMut<MainMenuState>>,
     mut shared: Option<ResMut<MenuSharedState>>,
+    mut freeplay: Option<ResMut<crate::ui::freeplay::FreeplayModel>>,
     mem: MemCounters,
 ) {
     let Some(bridge) = bridge_opt else {
@@ -921,6 +1058,24 @@ pub fn tick_editor_bridge_menu_system(
             EditorRequest::MemReport => mem_report_response(id, &mem),
             EditorRequest::TrimHeap => trim_heap_response(id),
             EditorRequest::Screenshot { path } => screenshot_response(id, &mut commands, &path),
+            EditorRequest::PressKeys { keys } => press_keys_response(id, &bridge.key_queue, &keys),
+            EditorRequest::PreviewFreeplayRank {
+                song_id,
+                difficulty,
+                rank,
+                old_rank,
+            } => preview_freeplay_rank_response(
+                id,
+                &app_scene,
+                menu.as_deref_mut(),
+                freeplay.as_deref_mut(),
+                FreeplayRankPreview {
+                    song_id,
+                    difficulty,
+                    rank,
+                    old_rank,
+                },
+            ),
             request => handle_menu_request(
                 id,
                 request,

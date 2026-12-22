@@ -47,7 +47,7 @@ Solo define las funciones que necesites; el engine únicamente ejecuta los hooks
 | `on_miss(e)` / `on_ghost_miss(e)` / `on_hold_drop(e)` | `e.lane`, `e.kind` | Fallo de nota, ghost-tap o soltar una nota larga. |
 | `on_event(e)` | `e.name`, `e.value` | Se disparó un evento del chart. |
 | `on_pause()` / `on_resume()` / `on_game_over()` | — | Pausa, reanudación o Game Over. |
-| `on_state_change_end(e)` | `e.state` (+ campos de resultados en `"results"`) | Script global de menú: se abrió una pantalla. |
+| `on_state_change_end(e)` | `e.state` (+ campos de resultados en `"results"`) | Script global de menú: se abrió una pantalla (`"character_select"` es la selección de personaje del Freeplay V-Slice). |
 | `on_menu_update(e)` | `e.dt`, `e.state` | Script global de menú: cada frame en un menú. |
 | `on_story_change(e)` | `e.level`, `e.difficulty` | Script global de menú: cambió la selección de Story Mode. |
 
@@ -290,8 +290,9 @@ end
 
 ## 12. Menús, Resultados y Discord Rich Presence
 
-- **Menús (scripts globales con hooks de menú):** `menu_state()`, `story_level()`, `story_diff()`, `story_variation()`, `set_story_diff_image([level, diff,] path)`, `set_story_level_name(level_id, name)`, `set_story_level_songs(level_id, songs)`, `set_story_level_title(level_id, path)`, `set_story_level_bg(level_id, hex)`, `set_story_level_prop(level_id, index, asset_path)`, `set_story_level_variations(level_id, variations)`, `set_story_selector_arrows(level_id, atlas_path, idle_prefix, toggle_prefix)`, `set_story_variation_nametag(level_id, variation, asset_path, sx, sy, ox, oy)`, `set_freeplay_locked(song_id, locked)`, `set_freeplay_order(song_id, priority)`, `set_title_bg(path[, scale])`, `add_intro_texts(pairs)`, `watermark_text([side])`, `set_watermark_text([side,] text)`, `set_menu_bg(path[, scale])`, `set_menu_flash_bg(path[, scale])`.
-- **Pantalla de resultados:** `set_sticker_pack(id)`, `set_results_character(id)`, `skip_results([skip])`.
+- **Menús (scripts globales con hooks de menú):** `menu_state()`, `story_level()`, `story_diff()`, `story_variation()`, `set_story_diff_image([level, diff,] path)`, `set_story_level_name(level_id, name)`, `set_story_level_songs(level_id, songs)`, `set_story_level_title(level_id, path)`, `set_story_level_bg(level_id, hex)`, `set_story_level_prop(level_id, index, asset_path)`, `set_story_level_variations(level_id, variations)`, `set_story_selector_arrows(level_id, atlas_path, idle_prefix, toggle_prefix)`, `set_story_variation_nametag(level_id, variation, asset_path, sx, sy, ox, oy)`, `set_freeplay_locked(song_id, locked)`, `set_freeplay_order(song_id, priority)`, `set_freeplay_view(view)`, `set_freeplay_style(style_id)`, `set_freeplay_bg(path)`, `set_freeplay_backing_color(hex)`, `set_freeplay_hidden(song_id, hidden)`, `set_freeplay_text(slot, text)`, `spawn_freeplay_sprite(tag, path[, x, y[, scale[, z]]])`, `set_title_bg(path[, scale])`, `add_intro_texts(pairs)`, `watermark_text([side])`, `set_watermark_text([side,] text)`, `set_menu_bg(path[, scale])`, `set_menu_flash_bg(path[, scale])`.
+- **Hooks de Freeplay (scripts globales de menú):** `on_freeplay_open(e)` (`e.character`), `on_freeplay_select(e)` (`e.song`, `e.difficulty`, `e.variation`, `e.character`, `e.random`: la cápsula Random, con `e.song` vacío), `on_freeplay_confirm(e)` (cancelable con `e.cancel()`), `on_freeplay_close(e)`. `set_freeplay_text` acepta los slots `"title"`, `"ost"`, `"hint"` (vacío por defecto, abajo a la izquierda) o `"capsule:<song_id>"`; pasar `""` como ruta a `spawn_freeplay_sprite` o `set_freeplay_bg` los elimina/restaura.
+- **Pantalla de resultados:** `set_sticker_pack(id)` (también se usa al salir de la canción sin resultados), `set_results_character(id)`, `skip_results([skip])`.
 - **Discord RPC (menús y gameplay):**
   - `set_discord_presence(details[, state, large_image, large_text, small_image, small_text])`
   - `clear_discord_presence()`

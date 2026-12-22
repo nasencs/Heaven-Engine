@@ -743,8 +743,8 @@ pub(super) fn handle_pause_input(
                     if app_scene.started_from_cli {
                         exit.write(AppExit::Success);
                     } else {
+                        // The song stays paused while the stickers cover it.
                         app_scene.exit_to_menu_requested = true;
-                        state.resume();
                     }
                 }
             }

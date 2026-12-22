@@ -11,7 +11,8 @@ use crate::ui::main_menu::{
     MainMenuState, OptionsAction, build_options_items, display_options_items, options_category_jump,
 };
 use crate::ui::options_menu::list_window_start;
-use crate::ui::story_menu::title_targets;
+use crate::ui::screen_fade::ScreenFade;
+use crate::ui::story_menu::{title_targets, tracks_width};
 use crate::utils::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
 #[test]
@@ -114,6 +115,7 @@ fn story_difficulty_cycles_within_the_week_and_survives_week_changes() {
         track_names: Vec::new(),
         title_asset: String::new(),
         background: String::new(),
+        capsule: Default::default(),
         props: Vec::new(),
         difficulties: list.iter().map(|d| (*d).to_string()).collect(),
     };
@@ -306,4 +308,46 @@ fn prop_idle_suffix_switches_only_dance_animations() {
     assert_eq!(suffixed_dance_anim(&ctrl, "-sad"), None);
     ctrl.play("hey", true, false, 0);
     assert_eq!(suffixed_dance_anim(&ctrl, "-scared"), None);
+}
+
+#[test]
+fn story_tracks_wrap_before_the_screen_edge_and_the_week_titles() {
+    let center = SCREEN_WIDTH * 0.5 - SCREEN_WIDTH * 0.33;
+    // Narrow titles: the screen edge is the limit.
+    let free = tracks_width(&[100.0], &[80.0], 0);
+    assert!((free - (center - 12.0) * 2.0).abs() < 0.01);
+    // A wide title beside the list narrows it; its right edge stays clear of the title.
+    let narrow = tracks_width(&[100.0, 480.0], &[80.0, 80.0], 0);
+    assert!(narrow < free);
+    assert!(center + narrow * 0.5 <= SCREEN_WIDTH * 0.5 - 240.0);
+    // The wide title scrolled above the list does not count, nor can it leave no room.
+    assert_eq!(tracks_width(&[480.0, 100.0], &[80.0, 80.0], 1), free);
+    assert_eq!(tracks_width(&[1200.0], &[80.0], 0), 240.0);
+}
+
+#[test]
+fn screen_fade_covers_waits_while_held_and_reveals() {
+    let mut fade = ScreenFade::default();
+    assert_eq!(fade.pose(), None);
+    fade.start();
+    // Black rises from below the screen, soft edge first.
+    assert_eq!(
+        fade.pose(),
+        Some((SCREEN_HEIGHT * 2.0, SCREEN_HEIGHT, false))
+    );
+    assert!(fade.blocks_input() && !fade.is_covered());
+    fade.step(0.3);
+    fade.step(0.3);
+    assert!(fade.is_covered());
+    fade.hold();
+    for _ in 0..100 {
+        fade.step(0.1);
+    }
+    assert!(fade.is_covered());
+    assert_eq!(fade.pose().map(|p| p.0), Some(0.0));
+    fade.release();
+    fade.step(0.1);
+    assert!(!fade.blocks_input());
+    fade.step(0.6);
+    assert_eq!(fade.pose(), None);
 }
