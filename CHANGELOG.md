@@ -10,9 +10,10 @@ History before this file exists only in `git log`.
 ### Added
 - Freeplay shows the song's exact rating with two decimals, small and translucent, between the
   stars and the album.
-- Fire tiers for the rating (the engine's own scale; V-Slice stops at 15): plain stars up to 10,
-  a burning star per point from 11 to 20 in orange (new sheet `ui/freeplay/difficulty/freeplay-fire`), and V-Slice's
-  original blue fire replacing it star by star from 21 to 30. Above 30 a `+` follows the last star.
+- Fire tiers for the rating (the engine's own scale; V-Slice stops at 15): plain stars up to
+  10, a burning star per point from 11 to 20 in orange (new sheet
+  `ui/freeplay/difficulty/freeplay-fire`), and V-Slice's original blue fire replacing it star
+  by star from 21 to 30. Above 30 a `+` follows the last star.
 - Pico's Freeplay card (`ui::freeplay::pico_card`, V-Slice `backcard-pico`): scrolling gun
   blueprints, the glow on the beat, its blue colour, its exits and the shooting animation when a
   song is confirmed. It used to show Boyfriend's scrolling texts. The difficulty arrows now also
