@@ -506,6 +506,9 @@ History before this file exists only in `git log`.
   scenarios are `#[ignore]`d.
 
 ### Fixed
+- Without mods, Freeplay's first opening had no playable character loaded: songs the character
+  cannot play were listed. Characters and style now load on every opening, and no longer on every
+  frame while Freeplay is closed and a mod changed the menus.
 - Going from Freeplay to the character select no longer uncovers a strip of the main menu above
   the top bar: the bar is 164 px tall as in V-Slice, and the main menu is blacked out while
   Freeplay covers it.

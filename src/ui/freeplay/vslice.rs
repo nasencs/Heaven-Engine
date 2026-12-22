@@ -2658,7 +2658,6 @@ fn spawn_vslice_screen(
     view: &mut VSliceFreeplayView,
     assets: &mut VSliceAssets,
 ) {
-    model.refresh_character_and_style(&assets.mods, look);
     model.start_background_ratings(&assets.mods, &menu.songs);
     // A script changing the look rebuilds the open screen: no intro, the DJ keeps going.
     let reopening = view.open;
@@ -3800,9 +3799,6 @@ pub(crate) fn draw_vslice_freeplay_system(
     if let Some(save) = assets.save.as_deref() {
         model.restore_character(&assets.mods, save);
     }
-    if view.last_look_gen != look_gen {
-        model.refresh_character_and_style(&assets.mods, look_ref);
-    }
 
     let open = app_scene.current == ActiveScene::MainMenu
         && menu.active
@@ -3851,6 +3847,11 @@ pub(crate) fn draw_vslice_freeplay_system(
         }
     }
 
+    // On every opening: without mods the look never changes, and the first list would be
+    // made without a character, with songs it cannot play.
+    if !view.open || view.last_look_gen != look_gen {
+        model.refresh_character_and_style(&assets.mods, look_ref);
+    }
     // The selector offers the current character's base difficulties (V-Slice
     // `listAllDifficulties`), not every chart id: Darnell's BF mix `bf-easy` is BF's `easy`.
     if !view.open || view.last_look_gen != look_gen {
