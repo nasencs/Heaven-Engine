@@ -23,6 +23,7 @@ fn sustain_geometry_scales_and_flips_under_variable_sv() {
         kind: None,
         low_priority: false,
         scoreable: true,
+        params: None,
     })
     .expect("note sprite");
 

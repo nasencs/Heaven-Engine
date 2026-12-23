@@ -66,6 +66,8 @@ pub(super) fn apply_ecs_script_commands(
                 LogLevel::Error => error!("[mod:{mod_id}] {message}"),
             },
             ScriptCommand::SpawnProp { .. }
+            | ScriptCommand::SpawnVideo { .. }
+            | ScriptCommand::ControlVideo { .. }
             | ScriptCommand::SpawnAnimatedProp { .. }
             | ScriptCommand::DespawnProp(_)
             | ScriptCommand::SetPropNumber { .. }
@@ -125,6 +127,7 @@ pub(super) fn apply_ecs_script_commands(
             }
             ScriptCommand::SpawnText { .. }
             | ScriptCommand::SetText { .. }
+            | ScriptCommand::SetTextSpans { .. }
             | ScriptCommand::SetTextStyle { .. }
             | ScriptCommand::SetTextFont { .. } => {
                 handle_text_cmd(
@@ -350,6 +353,15 @@ pub(super) fn apply_ecs_script_commands(
                     .0
                     .push(ShaderScriptCommand::ClearShader {
                         target: target.clone(),
+                    });
+            }
+            ScriptCommand::CopyShader { from, to } => {
+                scripts
+                    .pending_shaders
+                    .0
+                    .push(ShaderScriptCommand::CopyShader {
+                        from: from.clone(),
+                        to: to.clone(),
                     });
             }
             ScriptCommand::SetCamShader { camera, path } => {
@@ -615,8 +627,30 @@ pub(super) fn apply_ecs_script_commands(
                 state.game_over_config.sfx_suffix = sfx.clone();
                 state.game_over_config.anim_suffix = anim.clone();
             }
-            ScriptCommand::SetGameOverQuote(path) => {
+            ScriptCommand::Vibrate {
+                duration_s,
+                amplitude,
+            } => {
+                let request = crate::core::input::gamepad::RumbleRequest {
+                    duration_s: *duration_s,
+                    amplitude: *amplitude,
+                };
+                commands.queue(move |world: &mut World| {
+                    if let Some(mut pending) =
+                        world.get_resource_mut::<crate::core::input::gamepad::PendingRumble>()
+                    {
+                        pending.0.push(request);
+                    }
+                });
+            }
+            ScriptCommand::SetGameOverQuote {
+                path,
+                subtitles,
+                delay_s,
+            } => {
                 state.game_over_config.quote = path.clone();
+                state.game_over_config.quote_subtitles = subtitles.clone();
+                state.game_over_config.quote_delay_s = *delay_s;
             }
             ScriptCommand::SetGameOverChar(id) => {
                 state.game_over_config.character = id.clone();
@@ -639,6 +673,12 @@ pub(super) fn apply_ecs_script_commands(
             }
             ScriptCommand::SetGameOverCanExit(can_exit) => {
                 state.game_over_config.can_exit = *can_exit;
+            }
+            ScriptCommand::SetGameOverCanRetry(can_retry) => {
+                state.game_over_config.can_retry = *can_retry;
+            }
+            ScriptCommand::SetGameOverFollow(follow) => {
+                state.game_over_config.camera_follow = *follow;
             }
             ScriptCommand::AudioFx(fx_cmd) => {
                 let env = super::audio_fx::AudioFxEnv {

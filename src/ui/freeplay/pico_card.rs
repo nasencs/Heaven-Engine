@@ -157,17 +157,6 @@ pub(crate) struct PicoCard {
 #[derive(Component, Clone)]
 pub(crate) struct PicoConfirmPiece;
 
-/// Alpha that, blended in linear light, looks like `alpha` of `over` on `under` blended the way
-/// Flixel does (on sRGB values). All colours are one channel.
-fn flixel_alpha(alpha: f32, over: f32, under: f32) -> f32 {
-    let linear = |v: f32| Color::srgb(v, v, v).to_linear().red;
-    let range = linear(over) - linear(under);
-    if range.abs() < 1e-3 {
-        return alpha;
-    }
-    ((linear(under + (over - under) * alpha) - linear(under)) / range).clamp(0.0, 1.0)
-}
-
 pub(crate) fn spawn(
     commands: &mut Commands,
     mods: &ModRegistry,
@@ -208,7 +197,7 @@ pub(crate) fn spawn(
         let lower = Sprite::from_image(texture);
         let back = Sprite {
             flip_x: true,
-            color: Color::WHITE.with_alpha(flixel_alpha(0.39, 0.84, 0.6)),
+            color: Color::WHITE.with_alpha(0.39),
             ..lower.clone()
         };
         let group = MoverGroup::PicoBack;
@@ -244,7 +233,7 @@ pub(crate) fn spawn(
         commands.spawn((
             Sprite {
                 image: texture,
-                color: Color::WHITE.with_alpha(flixel_alpha(0.4, 0.3, 1.0)),
+                color: Color::WHITE.with_alpha(0.4),
                 ..default()
             },
             Anchor::TOP_LEFT,

@@ -18,6 +18,7 @@ use super::super::defs::{
 };
 use super::super::material::FunkinSpriteMaterial;
 use super::super::rain_post::RainCameraEffect;
+use super::super::stage_blend_mask::StageOverlayMasks;
 use super::super::stage_blend_post::{
     MAX_STAGE_POST_OVERLAYS, StageBlendPostImages, StageBlendPostUniform, StageOverlaySlot,
     StagePostOverlayProp,
@@ -253,6 +254,7 @@ pub fn update_stage_shaders(
 pub fn sync_stage_blend_post(
     mut commands: Commands,
     state: Res<PlayState>,
+    masks: Res<StageOverlayMasks>,
     images: Res<Assets<Image>>,
     overlays: Query<(&StagePropVisual, &Sprite, &StagePostOverlayProp)>,
     mut cameras: Query<
@@ -365,7 +367,10 @@ pub fn sync_stage_blend_post(
         ids[idx] = Some(sprite.image.id());
     }
 
-    let next_images = StageBlendPostImages { ids };
+    let next_images = StageBlendPostImages {
+        ids,
+        masks: masks.images.each_ref().map(|m| m.as_ref().map(Handle::id)),
+    };
     for (cam_entity, u_opt, img_opt) in &mut cameras {
         match (u_opt, img_opt) {
             (Some(mut cur_u), Some(mut cur_i)) => {

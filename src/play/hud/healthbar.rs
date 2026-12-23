@@ -4,6 +4,7 @@ use crate::animations::AnimationController;
 use crate::core::render::texture_quality::{TextureLoad, load_texture};
 use crate::mods::ModRegistry;
 use crate::play::characters::loader::CharactersResource;
+use crate::play::hud::elements::HudElement;
 use crate::play::notes::NoteStyle;
 use crate::play::scene::PlayState;
 use crate::utils::constants::{
@@ -216,11 +217,18 @@ pub fn sync_health_bar(
     };
     let bg_vis = element_vis(state.hud_elements.health_bar_bg);
     let fill_vis = element_vis(state.hud_elements.health_bar);
+    let element_alpha = |element| state.hud_element_alpha.get(element).unwrap_or(1.0);
+    let bg_alpha = hud_alpha * element_alpha(HudElement::HealthBarBg);
+    let fill_alpha = hud_alpha * element_alpha(HudElement::HealthBar);
+    let icon_alpha = [
+        hud_alpha * element_alpha(HudElement::IconPlayer),
+        hud_alpha * element_alpha(HudElement::IconOpponent),
+    ];
     for (mut bg, mut sprite, mut tf, mut vis) in &mut bg_query {
         if *vis != bg_vis {
             *vis = bg_vis;
         }
-        sprite.color = Color::srgba(1.0, 1.0, 1.0, bg.alpha * hud_alpha);
+        sprite.color = Color::srgba(1.0, 1.0, 1.0, bg.alpha * bg_alpha);
         if let Some(img) = images.get(&bg.bg_image) {
             bg.size = [
                 img.width() as f32 * bg.scale,
@@ -264,7 +272,7 @@ pub fn sync_health_bar(
         if *vis != fill_vis {
             *vis = fill_vis;
         }
-        sprite.color = sprite.color.with_alpha(fill.base_alpha * hud_alpha);
+        sprite.color = sprite.color.with_alpha(fill.base_alpha * fill_alpha);
         let (w, bx) = if fill.is_player {
             (ply_w, inner_w * 0.5 - ply_w * 0.5)
         } else {
@@ -302,7 +310,8 @@ pub fn sync_health_bar(
         if *vis != icon_vis {
             *vis = icon_vis;
         }
-        sprite.color = sprite.color.with_alpha(icon.base_alpha * hud_alpha);
+        let alpha = icon_alpha[usize::from(icon.player_id.min(1))];
+        sprite.color = sprite.color.with_alpha(icon.base_alpha * alpha);
         if step_hit {
             icon.on_step_hit(cur_step, step_len_ms);
         }

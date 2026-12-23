@@ -13,6 +13,7 @@ use crate::utils::constants::SCRIPT_EXT_LUA;
 use super::api::collect_api_entries;
 use super::context::with_tls_context;
 use super::lua_api::{LuaEvent, build_base_env, script_value_from_lua, script_value_into_lua};
+use super::lua_budget;
 use super::lua_resolver::LuaModuleResolver;
 use super::rhai_resolver::vfs_rel_for_script;
 use super::traits::{ScriptBackend, ScriptError, ScriptInstance, ScriptLoc, ScriptSource};
@@ -24,6 +25,8 @@ fn init_lua_vm() -> Result<Arc<Lua>, String> {
     let libs = StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::BIT;
     let lua = Lua::new_with(libs, LuaOptions::default())
         .map_err(|err| format!("failed to initialize LuaJIT VM: {err}"))?;
+    lua_budget::install(&lua)
+        .map_err(|err| format!("failed to install the Lua watchdog: {err}"))?;
     let base_env = build_base_env(&lua, &collect_api_entries())
         .map_err(|err| format!("failed to build Lua API environment: {err}"))?;
     lua.set_named_registry_value(BASE_ENV_REGISTRY_KEY, base_env)
@@ -455,6 +458,7 @@ impl LuaScriptInstance {
             .map_err(|err| runtime_failure(&self.id, &self.file_label, "top-level", &err))?;
         let _ = self.lua.remove_registry_value(chunk_key);
 
+        let _budget = lua_budget::enter(&self.lua);
         let placeholder = ctx.empty_placeholder();
         let owned_ctx = std::mem::replace(ctx, placeholder);
         let (returned_ctx, res) = with_tls_context(owned_ctx, || main_fn.call::<()>(()));
@@ -532,6 +536,7 @@ impl ScriptInstance for LuaScriptInstance {
             .to_lua_table(&self.lua)
             .map_err(|err| runtime_failure(&self.id, &self.file_label, &fn_name, &err))?;
 
+        let _budget = lua_budget::enter(&self.lua);
         let placeholder = ctx.empty_placeholder();
         let owned_ctx = std::mem::replace(ctx, placeholder);
         let (returned_ctx, call_res) = with_tls_context(owned_ctx, || func.call::<Value>(ev_tbl));
@@ -578,6 +583,7 @@ impl ScriptInstance for LuaScriptInstance {
             lua_args.push_back(converted);
         }
 
+        let _budget = lua_budget::enter(&self.lua);
         let placeholder = ctx.empty_placeholder();
         let owned_ctx = std::mem::replace(ctx, placeholder);
         let (returned_ctx, call_res) = with_tls_context(owned_ctx, || func.call::<Value>(lua_args));

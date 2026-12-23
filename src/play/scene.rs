@@ -70,6 +70,15 @@ pub struct PlayState {
     pub disable_keys: bool,
     pub death_counter: u32,
     pub game_over_config: GameOverConfig,
+    /// What `on_game_over_confirm` answered to the player's retry, for the Game Over screen.
+    pub game_over_confirm_reply: Option<crate::play::game_over::ConfirmReply>,
+    /// `set_pause_music_suffix`: `breakfast<suffix>` for the pause music; `None` picks it from
+    /// the player character.
+    pub pause_music_suffix: Option<String>,
+    /// `add_pause_credit`: extra credit lines under the artist on the pause screen.
+    pub pause_credits: Vec<String>,
+    /// `exit_song`: the menu screen to go back to, taken by the play plugin.
+    pub exit_song_request: Option<crate::ui::menu_shared::MenuReturnScreen>,
     pub health: f64,
     pub health_lerp: f64,
     pub song_score: f64,
@@ -143,6 +152,8 @@ pub struct PlayState {
     pub hud_visible: bool,
     /// Per-element visibility (health bar, its background, score text, icons).
     pub hud_elements: crate::play::hud::elements::HudElementVisibility,
+    /// Per-element opacity (`set_hud_element_alpha`), on top of `hud_alpha`.
+    pub hud_element_alpha: crate::play::hud::elements::HudElementAlpha,
     pub hud_alpha: f32,
     pub hud_alpha_tween: Option<LinearTween>,
     pub master_volume: f64,
@@ -367,6 +378,10 @@ impl PlayState {
             disable_keys: false,
             death_counter: 0,
             game_over_config: GameOverConfig::default(),
+            game_over_confirm_reply: None,
+            pause_music_suffix: None,
+            pause_credits: Vec::new(),
+            exit_song_request: None,
             health: HEALTH_STARTING,
             health_lerp: HEALTH_STARTING,
             song_score: 0.0,
@@ -419,6 +434,7 @@ impl PlayState {
             custom_score_text: None,
             hud_visible: true,
             hud_elements: crate::play::hud::elements::HudElementVisibility::default(),
+            hud_element_alpha: crate::play::hud::elements::HudElementAlpha::default(),
             hud_alpha: 1.0,
             hud_alpha_tween: None,
             master_volume: 1.0,
@@ -653,10 +669,15 @@ impl PlayState {
         audio_time_ms: Option<f64>,
         playlist: &mut PlayStatePlaylist,
     ) {
+        if self.phase == PlayPhase::GameOver && !self.critical_failure {
+            // Only subtitles go on: a death quote's lines (`set_gameover_quote`) or a script's.
+            self.update_subtitles(elapsed_s);
+            return;
+        }
         if self.critical_failure
             || matches!(
                 self.phase,
-                PlayPhase::Loading | PlayPhase::Paused(_) | PlayPhase::GameOver | PlayPhase::Ended
+                PlayPhase::Loading | PlayPhase::Paused(_) | PlayPhase::Ended
             )
         {
             return;
@@ -785,6 +806,10 @@ impl PlayState {
         self.input_release_queue.clear();
         self.pending_popups.clear();
         self.pending_song_event_reverts.clear();
+        // V-Slice's `resetSong` re-arms every song event, so they fire again on a retry.
+        for event in &mut self.song_events {
+            event.triggered = false;
+        }
         self.custom_score_text = None;
         self.set_hud_visible(true, true);
         self.popups_visible = true;
@@ -1310,6 +1335,7 @@ impl PlayState {
                         .with_field("time", n.data.time_ms)
                         .with_field("length", n.data.sustain_length_ms)
                         .with_field("kind", n.data.kind.clone().unwrap_or_default())
+                        .with_field("params", n.data.params_value())
                         .with_field("is_player", is_player)
                         .with_field("side", side),
                 ));

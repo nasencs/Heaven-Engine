@@ -17,6 +17,10 @@ pub const FAKEOUT_CHANCE: f64 = 1.0 / 4096.0;
 /// Music volume while a death quote plays, and how long it takes to come back up after.
 pub const QUOTE_MUSIC_VOLUME: f32 = 0.2;
 pub const QUOTE_FADE_IN_S: f64 = 4.0;
+/// How long the music takes to lower under a quote that starts after a delay.
+pub const QUOTE_FADE_OUT_S: f64 = 0.5;
+/// Confirm animation played on retry, unless `on_game_over_confirm` names another.
+pub const CONFIRM_ANIM: &str = "deathConfirm";
 /// Fade to black after the retry music had time to play, and the fade back in after.
 pub const CONFIRM_FADE_S: f64 = 2.0;
 pub const RETRY_FADE_IN_S: f64 = 1.0;
@@ -30,6 +34,32 @@ pub const CHARACTER_WAIT_S: f64 = 1.0;
 /// Camera follow per 60 Hz frame (half the gameplay rate) and zoom easing time.
 pub const FOLLOW_LERP_PER_FRAME: f64 = 0.02;
 pub const ZOOM_EASE_S: f64 = 0.5;
+
+/// What `on_game_over_confirm` decided about a retry.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ConfirmReply {
+    /// Retry with this confirm animation and, when given, this many seconds to the fade out.
+    Confirm { anim: String, delay_s: Option<f64> },
+    /// A script canceled it: the screen goes on as if nothing was pressed.
+    Cancel,
+}
+
+impl ConfirmReply {
+    /// Reads the hook's event after the scripts ran: canceled, or its `anim` and `delay`.
+    pub fn from_event(ev: &crate::scripting::ScriptEvent) -> Self {
+        if ev.canceled {
+            return Self::Cancel;
+        }
+        let anim = ev
+            .get_str("anim")
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .unwrap_or(CONFIRM_ANIM)
+            .to_string();
+        let delay_s = ev.get_f64("delay").filter(|s| s.is_finite() && *s >= 0.0);
+        Self::Confirm { anim, delay_s }
+    }
+}
 
 /// One file of the Game Over music: the optional intro, the loop, the retry jingle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +128,9 @@ pub struct GameOverSetup {
     pub has_start_music: bool,
     /// A death quote was set for this death.
     pub has_quote: bool,
+    /// Seconds after the loop starts before the quote plays (0: with the loop, under the
+    /// lowered music).
+    pub quote_delay_s: f64,
     /// A Game Over character replaces the player: wait for it to be spawned.
     pub waits_for_character: bool,
     /// A uniform roll in `[0, 1)` for the fakeout animation.
@@ -117,7 +150,13 @@ pub struct DyingCharacter<'a> {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GameOverInput<'a> {
     pub dt_s: f64,
+    /// The player confirmed the retry (after `on_game_over_confirm` allowed it).
     pub accept: bool,
+    /// Confirm animation chosen by scripts (default [`CONFIRM_ANIM`]).
+    pub confirm_anim: Option<&'a str>,
+    /// Seconds from the confirm to the fade out chosen by scripts (default: from the retry
+    /// music's length).
+    pub confirm_delay_s: Option<f64>,
     pub back: bool,
     pub can_exit: bool,
     /// `None` while the character is missing (not spawned yet, or the stage has none).
@@ -134,7 +173,7 @@ pub struct GameOverInput<'a> {
 pub enum GameOverAction {
     /// Hide the stage behind the backdrop, the HUD, and show the dying character.
     Show,
-    PlayAnim(&'static str),
+    PlayAnim(String),
     PlayLossSfx,
     /// Replace the playing music with `part` at `volume`.
     StartMusic {
@@ -176,6 +215,10 @@ pub struct GameOverRun {
     stage: Stage,
     music: Option<MusicPart>,
     quote_playing: bool,
+    /// Seconds left before a delayed quote plays.
+    quote_wait_s: Option<f64>,
+    /// Confirm delay chosen by scripts for the running confirm.
+    confirm_delay_s: Option<f64>,
     music_started: bool,
 }
 
@@ -193,8 +236,15 @@ impl GameOverRun {
             stage,
             music: None,
             quote_playing: false,
+            quote_wait_s: None,
+            confirm_delay_s: None,
             music_started: false,
         }
+    }
+
+    /// The player may confirm now: the death or its loop is showing.
+    pub fn can_confirm(&self) -> bool {
+        matches!(self.stage, Stage::Dying | Stage::Looping)
     }
 
     /// The screen is showing: past the pre-transition delay and the character wait.
@@ -233,6 +283,20 @@ impl GameOverRun {
         if self.music == Some(MusicPart::Start) && input.start_music_done {
             self.start_music(MusicPart::Loop, 1.0, &mut out);
         }
+        if let Some(left_s) = self.quote_wait_s {
+            let left_s = left_s - input.dt_s;
+            if left_s > 0.0 {
+                self.quote_wait_s = Some(left_s);
+            } else {
+                self.quote_wait_s = None;
+                self.quote_playing = true;
+                out.push(GameOverAction::PlayQuote);
+                out.push(GameOverAction::FadeMusic {
+                    to: QUOTE_MUSIC_VOLUME,
+                    duration_s: QUOTE_FADE_OUT_S,
+                });
+            }
+        }
         if self.quote_playing && input.quote_done {
             self.quote_playing = false;
             out.push(GameOverAction::FadeMusic {
@@ -248,7 +312,7 @@ impl GameOverRun {
                     return out;
                 }
                 if input.accept {
-                    self.confirm(&mut out);
+                    self.confirm(input, &mut out);
                     return out;
                 }
                 self.tick_dying(input, &mut out);
@@ -257,15 +321,18 @@ impl GameOverRun {
                 if input.back && input.can_exit {
                     self.exit(&mut out);
                 } else if input.accept {
-                    self.confirm(&mut out);
+                    self.confirm(input, &mut out);
                 }
             }
             Stage::Confirming { waited_s } => {
                 let waited_s = waited_s + input.dt_s;
-                let delay_s = match input.end_music_len_s {
-                    Some(len_s) => len_s.max(0.0) / CONFIRM_DELAY_DIVISOR,
-                    None if waited_s >= CONFIRM_DELAY_FALLBACK_S => CONFIRM_DELAY_FALLBACK_S,
-                    None => f64::INFINITY,
+                let delay_s = match (self.confirm_delay_s, input.end_music_len_s) {
+                    (Some(chosen_s), _) => chosen_s.max(0.0),
+                    (None, Some(len_s)) => len_s.max(0.0) / CONFIRM_DELAY_DIVISOR,
+                    (None, None) if waited_s >= CONFIRM_DELAY_FALLBACK_S => {
+                        CONFIRM_DELAY_FALLBACK_S
+                    }
+                    (None, None) => f64::INFINITY,
                 };
                 if waited_s >= delay_s {
                     out.push(GameOverAction::FadeOut {
@@ -311,10 +378,10 @@ impl GameOverRun {
         match input.character {
             Some(c) if c.has_fakeout && self.setup.fakeout_roll < FAKEOUT_CHANCE => {
                 // The fakeout's own sound comes from the character's script.
-                out.push(GameOverAction::PlayAnim("fakeoutDeath"));
+                out.push(GameOverAction::PlayAnim("fakeoutDeath".into()));
             }
             Some(c) if c.has_first_death => {
-                out.push(GameOverAction::PlayAnim("firstDeath"));
+                out.push(GameOverAction::PlayAnim("firstDeath".into()));
                 out.push(GameOverAction::PlayLossSfx);
             }
             _ => {
@@ -332,7 +399,7 @@ impl GameOverRun {
         let anim = c.anim.unwrap_or_default();
         if anim == "fakeoutDeath" && c.finished && c.has_first_death {
             // Scripts usually chain this themselves; make sure the death goes on without one.
-            out.push(GameOverAction::PlayAnim("firstDeath"));
+            out.push(GameOverAction::PlayAnim("firstDeath".into()));
         } else if anim.starts_with("firstDeath") && c.finished {
             self.begin_loop(true, out);
         } else if !c.has_first_death && anim != "fakeoutDeath" {
@@ -352,15 +419,18 @@ impl GameOverRun {
         } else {
             MusicPart::Loop
         };
-        if self.setup.has_quote {
+        if self.setup.has_quote && self.setup.quote_delay_s <= 0.0 {
             self.quote_playing = true;
             out.push(GameOverAction::PlayQuote);
             self.start_music(first, QUOTE_MUSIC_VOLUME, out);
         } else {
+            if self.setup.has_quote {
+                self.quote_wait_s = Some(self.setup.quote_delay_s);
+            }
             self.start_music(first, 1.0, out);
         }
         if play_loop_anim {
-            out.push(GameOverAction::PlayAnim("deathLoop"));
+            out.push(GameOverAction::PlayAnim("deathLoop".into()));
         }
         self.stage = Stage::Looping;
     }
@@ -370,18 +440,24 @@ impl GameOverRun {
         out.push(GameOverAction::StartMusic { part, volume });
     }
 
-    fn confirm(&mut self, out: &mut Vec<GameOverAction>) {
-        if self.quote_playing {
-            self.quote_playing = false;
-        }
+    fn confirm(&mut self, input: &GameOverInput, out: &mut Vec<GameOverAction>) {
+        self.quote_playing = false;
+        self.quote_wait_s = None;
+        self.confirm_delay_s = input.confirm_delay_s.filter(|s| s.is_finite());
         out.push(GameOverAction::StopQuote);
         self.music_started = true;
         self.start_music(MusicPart::End, 1.0, out);
-        out.push(GameOverAction::PlayAnim("deathConfirm"));
+        let anim = input
+            .confirm_anim
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .unwrap_or(CONFIRM_ANIM);
+        out.push(GameOverAction::PlayAnim(anim.to_string()));
         self.stage = Stage::Confirming { waited_s: 0.0 };
     }
 
     fn exit(&mut self, out: &mut Vec<GameOverAction>) {
+        self.quote_wait_s = None;
         out.push(GameOverAction::StopQuote);
         out.push(GameOverAction::StopMusic);
         out.push(GameOverAction::Exit);

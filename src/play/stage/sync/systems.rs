@@ -55,6 +55,12 @@ pub fn sync_stage_props(
     } else {
         time.delta_secs().min(0.1)
     };
+    // Script props drawn over the Game Over screen keep moving; the stage behind holds.
+    let game_over_dt = if state.phase == PlayPhase::GameOver {
+        time.delta_secs().min(0.1)
+    } else {
+        dt
+    };
     let current_step = state.conductor.current_step;
     let step_range = advance_step_range(
         &mut sync_state.last_step,
@@ -83,7 +89,7 @@ pub fn sync_stage_props(
     ) in &mut animated_props
     {
         apply_pixel_sampler(sampler_opt, composite_opt, &sprite.image, &mut images);
-        step_prop_physics(&mut vis, dt);
+        step_prop_physics(&mut vis, if dyn_opt.is_some() { game_over_dt } else { dt });
 
         let is_hud = dyn_opt.is_some_and(|d| d.hud);
         let is_overlay = vis.overlay;

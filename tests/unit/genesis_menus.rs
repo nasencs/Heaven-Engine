@@ -186,6 +186,112 @@ fn options_rebinding_row_shows_the_prompt() {
 }
 
 #[test]
+fn mod_key_preferences_are_rebound_under_controls() {
+    use crate::core::preferences::registry::SettingCategory;
+    use crate::core::preferences::{ModPrefDef, ModPrefKind, UserPreferences};
+    use crate::ui::main_menu::{ModKeyRebind, display_options_items_for_caps};
+
+    let prefs = UserPreferences::in_memory();
+    for (key, kind, default_value) in [
+        ("dodge", ModPrefKind::Key, serde_json::json!(["Space", ""])),
+        (
+            "saw",
+            ModPrefKind::Enum {
+                options: vec!["default".into(), "disabled".into()],
+                labels: Vec::new(),
+            },
+            serde_json::json!("default"),
+        ),
+    ] {
+        prefs.register_mod_pref(ModPrefDef {
+            mod_id: "qt-rewired".into(),
+            key: key.into(),
+            label: key.into(),
+            description: String::new(),
+            kind,
+            default_value,
+        });
+    }
+    let action = |key: &str| OptionsAction::ModPref {
+        mod_id: "qt-rewired".into(),
+        key: key.into(),
+    };
+    let items = build_options_items(&AppScene::default(), Some(&prefs));
+    let category_of = |key: &str| {
+        items
+            .iter()
+            .find(|i| i.action == action(key))
+            .map(|i| i.category)
+    };
+    assert_eq!(category_of("dodge"), Some(SettingCategory::Controls));
+    assert_eq!(category_of("saw"), Some(SettingCategory::Mods));
+
+    let rebind = ModKeyRebind {
+        mod_id: "qt-rewired".into(),
+        key: "dodge".into(),
+        slot: 0,
+    };
+    let shown = display_options_items_for_caps(
+        None,
+        Some(&rebind),
+        &AppScene::default(),
+        Some(&prefs),
+        Default::default(),
+    );
+    let row = shown
+        .iter()
+        .find(|i| i.action == action("dodge"))
+        .expect("dodge row");
+    assert_eq!(row.value, "[PRESS KEY FOR PRIMARY...]");
+}
+
+#[test]
+fn each_mod_gets_its_own_options_tab() {
+    use crate::core::preferences::registry::SettingCategory;
+    use crate::core::preferences::{ModPrefDef, ModPrefKind, UserPreferences};
+
+    let prefs = UserPreferences::in_memory();
+    // Registered interleaved: each mod's rows still end up together, in registration order.
+    for (mod_id, key) in [
+        ("zeta", "a"),
+        ("qt-rewired", "lang"),
+        ("zeta", "b"),
+        ("qt-rewired", "saw"),
+    ] {
+        prefs.register_mod_pref(ModPrefDef {
+            mod_id: mod_id.into(),
+            key: key.into(),
+            label: format!("Label {key}"),
+            description: String::new(),
+            kind: ModPrefKind::Bool,
+            default_value: serde_json::json!(false),
+        });
+    }
+    let items = build_options_items(&AppScene::default(), Some(&prefs));
+    let mod_rows: Vec<(usize, Option<&str>, &str)> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| i.category == SettingCategory::Mods)
+        .map(|(n, i)| (n, i.tab().mod_id, i.label.as_str()))
+        .collect();
+    let order: Vec<(Option<&str>, &str)> = mod_rows.iter().map(|(_, m, l)| (*m, *l)).collect();
+    assert_eq!(
+        order,
+        [
+            (Some("qt-rewired"), "Label lang"),
+            (Some("qt-rewired"), "Label saw"),
+            (Some("zeta"), "Label a"),
+            (Some("zeta"), "Label b"),
+        ]
+    );
+    // Q/E steps from one mod's tab to the next.
+    let qt_first = mod_rows[0].0;
+    let zeta_first = mod_rows[2].0;
+    assert_eq!(options_category_jump(&items, qt_first + 1, 1), zeta_first);
+    assert_eq!(options_category_jump(&items, zeta_first, -1), qt_first);
+}
+
+#[test]
 fn options_list_window_keeps_the_selection_visible() {
     assert_eq!(list_window_start(5, 4, 7), 0);
     assert_eq!(list_window_start(20, 0, 7), 0);

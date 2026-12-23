@@ -3,11 +3,13 @@ mod metadata;
 pub mod rating;
 mod scripts;
 
+use std::collections::BTreeMap;
 #[cfg(test)]
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use bevy::prelude::Resource;
 use heaven_app::resolve_assets_dir;
@@ -18,12 +20,13 @@ use crate::mods::ModRegistry;
 use crate::play::hud::subtitles::{
     SubtitleConfig, SubtitleConfigPatch, SubtitleCue, parse_subtitles_auto,
 };
-use crate::utils::constants::{DEFAULT_DIFFICULTY, DEFAULT_VARIATION};
+use crate::scripting::ScriptValue;
+use crate::utils::constants::{DEFAULT_DIFFICULTY, DEFAULT_VARIATION, KEY_COUNT};
 
-use super::notes::SongNoteData;
+use super::notes::{NoteParams, SongNoteData};
 use super::types::SongChart;
 pub(crate) use metadata::resolve_preview_range;
-use metadata::{RawChartNote, SongMetaFile, merge_metadata};
+use metadata::{RawChartNote, RawNoteP, SongMetaFile, merge_metadata};
 
 pub use scripts::append_song_sidecar_scripts;
 
@@ -32,6 +35,8 @@ pub struct SongSelection {
     pub song_id: String,
     pub difficulty: String,
     pub variation: String,
+    /// Alternate instrumental id (`audio.altInstrumentals`); empty for the chart's own.
+    pub instrumental: String,
 }
 
 impl Default for SongSelection {
@@ -40,6 +45,7 @@ impl Default for SongSelection {
             song_id: "blammed".to_string(),
             difficulty: DEFAULT_DIFFICULTY.to_string(),
             variation: DEFAULT_VARIATION.to_string(),
+            instrumental: String::new(),
         }
     }
 }
@@ -360,6 +366,24 @@ impl<'de> Visitor<'de> for DifficultyNotesSeed<'_> {
     }
 }
 
+/// The parameters of a V-Slice note by name (the first entry of a repeated name wins), or
+/// `None` when it has none.
+fn note_params(p: &RawNoteP) -> Option<NoteParams> {
+    let RawNoteP::Params(list) = p else {
+        return None;
+    };
+    if list.is_empty() {
+        return None;
+    }
+    let mut params = BTreeMap::new();
+    for param in list {
+        params
+            .entry(param.n.clone())
+            .or_insert_with(|| ScriptValue::from_json(&param.v));
+    }
+    Some(Arc::new(params))
+}
+
 fn build_chart_notes(raw_notes: &[RawChartNote]) -> ChartNotes {
     let mut player_notes = Vec::new();
     let mut opponent_notes = Vec::new();
@@ -369,16 +393,28 @@ fn build_chart_notes(raw_notes: &[RawChartNote]) -> ChartNotes {
         if end_ms > max_end_ms {
             max_end_ms = end_ms;
         }
-        let is_player = note.p.eq_ignore_ascii_case("pl");
-        let is_opponent = note.p.eq_ignore_ascii_case("op");
+        let (is_player, is_opponent, params) = match &note.p {
+            RawNoteP::Side(side) => (
+                side.eq_ignore_ascii_case("pl"),
+                side.eq_ignore_ascii_case("op"),
+                None,
+            ),
+            // V-Slice: `d` 0-3 is the player's strumline, 4-7 the opponent's.
+            RawNoteP::Absent | RawNoteP::Params(_) => (
+                note.d / KEY_COUNT == 0,
+                note.d / KEY_COUNT == 1,
+                note_params(&note.p),
+            ),
+        };
         let parsed = SongNoteData {
             id: idx,
             time_ms: note.t,
-            direction: note.d,
+            direction: note.d % KEY_COUNT,
             sustain_length_ms: note.l.max(0.0),
             kind: note.k.clone(),
             low_priority: false,
             scoreable: is_player,
+            params,
         };
         if is_player {
             player_notes.push(parsed);

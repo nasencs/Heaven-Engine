@@ -10,7 +10,7 @@ use crate::play::hud::judgement::{
 };
 use crate::play::hud::popups::PopupEvent;
 use crate::play::notes::data::{
-    ActiveHold, NoteDirection, NoteSprite, ScrollVelocityTimeline, SongNoteData,
+    ActiveHold, NoteDirection, NoteParams, NoteSprite, ScrollVelocityTimeline, SongNoteData,
     process_note_window_with,
 };
 use crate::play::notes::strum::{CharNoteSignal, HoldCoverCmd};
@@ -25,6 +25,7 @@ impl PlayState {
         dir: usize,
         sustain_length_ms: f64,
         kind: Option<String>,
+        params: Option<NoteParams>,
     ) {
         let is_player = dir < KEY_COUNT;
         let lane_idx = dir % KEY_COUNT;
@@ -42,6 +43,7 @@ impl PlayState {
             kind,
             low_priority,
             scoreable: is_player && kind_scoreable,
+            params,
         };
         let Some(sprite) = NoteSprite::from_data(data) else {
             return;
@@ -51,6 +53,7 @@ impl PlayState {
         let spawned_time = sprite.data.time_ms;
         let spawned_len = sprite.data.sustain_length_ms;
         let spawned_kind = sprite.data.kind.clone().unwrap_or_default();
+        let spawned_params = sprite.data.params_value();
         if is_player {
             if sprite.data.scoreable {
                 self.tallies.total_notes += 1;
@@ -69,6 +72,7 @@ impl PlayState {
                 .with_field("time", spawned_time)
                 .with_field("length", spawned_len)
                 .with_field("kind", spawned_kind)
+                .with_field("params", spawned_params)
                 .with_field("is_player", is_player),
         ));
     }
@@ -443,7 +447,7 @@ impl PlayState {
                 }
             };
             if should_miss {
-                let (miss_id, miss_dir, miss_time, sustain_len, miss_kind) = {
+                let (miss_id, miss_dir, miss_time, sustain_len, miss_kind, miss_params) = {
                     let note = &self.player_strumline.notes[idx];
                     (
                         note.data.id,
@@ -451,6 +455,7 @@ impl PlayState {
                         note.data.time_ms,
                         note.data.sustain_length_ms,
                         note.data.kind.clone(),
+                        note.data.params_value(),
                     )
                 };
                 let prev_combo = self.tallies.combo;
@@ -499,6 +504,7 @@ impl PlayState {
                         .with_field("time", miss_time)
                         .with_field("length", sustain_len)
                         .with_field("kind", miss_kind.unwrap_or_default())
+                        .with_field("params", miss_params)
                         .with_field("health_change", health_delta)
                         .with_field("score_change", score_delta)
                         .with_field("combo_before", prev_combo as i64)
@@ -560,6 +566,7 @@ impl PlayState {
         let note_id = note.data.id;
         let scoreable = note.data.scoreable;
         let note_kind = note.data.kind.clone();
+        let note_params = note.data.params_value();
         let rem = (hold_end_ms - self.conductor.song_position_ms).clamp(0.0, full_length_ms);
         let is_combo_break = match (&tier, &lazer_judgement) {
             (Some(t), _) => t.is_combo_break(),
@@ -669,6 +676,7 @@ impl PlayState {
             .with_field("time", strum_time_ms)
             .with_field("length", full_length_ms)
             .with_field("kind", note_kind.unwrap_or_default())
+            .with_field("params", note_params)
             .with_field(
                 "judgement",
                 tier.as_ref()

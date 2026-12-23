@@ -22,4 +22,4 @@ pub use spawn::{
     spawn_single_character, spawn_single_character_with_underlay,
 };
 pub(crate) use spawn::{ensure_actor_piece_capacity, ensure_actor_piece_capacity_world};
-pub use sync::{CharacterSyncState, sync_characters};
+pub use sync::{CharacterSyncState, sync_character_rt_cameras, sync_characters};

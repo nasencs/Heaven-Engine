@@ -158,6 +158,7 @@ fn insert_attachment_on_actor(
     all_frames: &[Vec<crate::animations::atlas_composite::CompositePiece>],
     bounds_min: [f32; 2],
     bounds_size: [f32; 2],
+    hide_placeholder: bool,
 ) -> usize {
     let _ = frames;
     let mut per_clip_anchors = HashMap::new();
@@ -184,9 +185,11 @@ fn insert_attachment_on_actor(
         cur_frame: 0,
         offset: [0.0, 0.0],
         angle_deg: 0.0,
+        scale: [1.0, 1.0],
         flip_x: false,
         alpha: 1.0,
         visible: true,
+        hide_placeholder,
         per_clip_anchors,
     };
     if let Some(existing) = actor
@@ -822,12 +825,70 @@ pub(super) fn handle_char_cmd(
                 },
             );
         }
+        ScriptCommand::SetCharIdleSuffix { target, suffix } => {
+            let next_suffix = suffix.clone();
+            apply_actor_patch(
+                target,
+                commands,
+                scripts,
+                pending_chars,
+                despawned_chars,
+                move |actor| {
+                    actor.bopper.idle_suffix = next_suffix.clone();
+                },
+            );
+        }
+        ScriptCommand::SetCharDanceAlternate { target, alternate } => {
+            let alternate = *alternate;
+            apply_actor_patch(
+                target,
+                commands,
+                scripts,
+                pending_chars,
+                despawned_chars,
+                move |actor| {
+                    actor.bopper.should_alternate = alternate;
+                },
+            );
+        }
+        ScriptCommand::SetAnimPaused { target, paused } => {
+            let paused = *paused;
+            let mut matched_actor = false;
+            for (ent, mut actor) in scripts.actors.iter_mut() {
+                if !despawned_chars.contains(&ent) && actor_matches_target(&actor, target) {
+                    actor.controller.paused = paused;
+                    matched_actor = true;
+                }
+            }
+            if !matched_actor {
+                let mut matched_prop = false;
+                for (_, vis, _, anim_opt, _, _) in scripts.props.iter_mut() {
+                    if vis.name.eq_ignore_ascii_case(target)
+                        && let Some(mut ctrl) = anim_opt
+                    {
+                        ctrl.paused = paused;
+                        matched_prop = true;
+                    }
+                }
+                if !matched_prop && let Some(&ent) = pending_spawned.get(target) {
+                    commands.queue(move |world: &mut World| {
+                        if let Some(mut ctrl) =
+                            world.get_mut::<crate::animations::AnimationController>(ent)
+                        {
+                            ctrl.paused = paused;
+                        }
+                    });
+                }
+            }
+        }
         ScriptCommand::AttachCharAtlas {
             target,
             attach_id,
             symbol_keyword,
             atlas_path,
+            hide_placeholder,
         } => {
+            let hide_placeholder = *hide_placeholder;
             let Some(dir) = resolve_atlas_dir(&scripts.mods, atlas_path) else {
                 warn!("char_attach_atlas({target}, {attach_id}): missing atlas '{atlas_path}'");
                 crate::core::missing_assets::report_unresolved(
@@ -872,6 +933,7 @@ pub(super) fn handle_char_cmd(
                         &all_frames,
                         bounds_min,
                         bounds_size,
+                        hide_placeholder,
                     );
                     ensure_actor_piece_capacity(&mut actor, needed, commands);
                     matched = true;
@@ -894,6 +956,7 @@ pub(super) fn handle_char_cmd(
                             &all_frames,
                             bounds_min,
                             bounds_size,
+                            hide_placeholder,
                         )
                     };
                     ensure_actor_piece_capacity_world(world, ent, needed);
@@ -923,9 +986,11 @@ pub(super) fn handle_char_cmd(
             attach_id,
             offset,
             angle_deg,
+            scale,
         } => {
             let off = *offset;
             let ang = *angle_deg;
+            let scale = *scale;
             apply_attachment_patch(
                 target,
                 attach_id,
@@ -936,6 +1001,9 @@ pub(super) fn handle_char_cmd(
                 move |att| {
                     att.offset = off;
                     att.angle_deg = ang;
+                    if let Some(scale) = scale {
+                        att.scale = scale;
+                    }
                 },
             );
         }

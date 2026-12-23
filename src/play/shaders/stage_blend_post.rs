@@ -23,7 +23,7 @@ use bevy::render::{
         binding_types::{sampler, texture_2d, uniform_buffer},
     },
     renderer::{RenderContext, RenderDevice, ViewQuery},
-    texture::{FallbackImage, GpuImage},
+    texture::{FallbackImage, FallbackImageZero, GpuImage},
     view::{
         ExtractedView, PostProcessBindGroupCache, PostProcessBindGroupCacheBuilder, ViewTarget,
     },
@@ -39,10 +39,8 @@ pub const MAX_STAGE_POST_OVERLAYS: usize = 4;
 ///
 /// OpenFL / Flash (`BlendMode.OVERLAY`, `BlendMode.HARDLIGHT`, `BlendMode.ADD`) evaluates these
 /// blend formulas directly on gamma-encoded sRGB `[0, 1]` channels rather than linear light.
-/// Consequently, the post-process shader converts the scene and overlay samples to sRGB, blends
-/// in sRGB, and converts back to linear light for output into a `TextureFormat::Rgba8UnormSrgb`
-/// render target (which performs hardware linear-to-sRGB encoding on write). Using a linear
-/// `Unorm` target or skipping the sRGB conversion would mis-encode gamma and break OpenFL parity.
+/// The cameras composite in sRGB (`core::render::compositing`), so the scene texture already
+/// holds sRGB values; the shader converts only the overlay texels (sampled as linear) to sRGB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum StagePostOverlayKind {
@@ -89,6 +87,8 @@ pub struct StageBlendPostUniform {
 #[extract_app(RenderApp)]
 pub struct StageBlendPostImages {
     pub ids: [Option<AssetId<Image>>; MAX_STAGE_POST_OVERLAYS],
+    /// What the stage draws above each overlay (`stage_blend_mask`); the blend skips it.
+    pub masks: [Option<AssetId<Image>>; MAX_STAGE_POST_OVERLAYS],
 }
 
 #[derive(Resource)]
@@ -134,6 +134,7 @@ struct StageBlendPostPipelineId(CachedRenderPipelineId);
 struct StageBlendPostBindGroups {
     buffer_id: Option<BufferId>,
     ids: [Option<AssetId<Image>>; MAX_STAGE_POST_OVERLAYS],
+    masks: [Option<AssetId<Image>>; MAX_STAGE_POST_OVERLAYS],
     cache: PostProcessBindGroupCache,
 }
 
@@ -190,6 +191,10 @@ fn init_stage_blend_post_pipeline(
                 tex_entry,
                 tex_entry,
                 sampler(SamplerBindingType::Filtering),
+                tex_entry,
+                tex_entry,
+                tex_entry,
+                tex_entry,
             ),
         ),
     );
@@ -211,10 +216,7 @@ fn init_stage_blend_post_pipeline(
         vertex: fullscreen_shader.to_vertex_state(),
         fragment: Some(FragmentState {
             shader,
-            // Base pipeline target uses `Rgba8UnormSrgb` (before `StageBlendPostSpecializer`
-            // specializes to `view.target_format`) so hardware sRGB write-encoding matches
-            // Bevy's 2D sRGB view target and `funkin_stage_blend_post.wesl`'s `srgb_to_linear`
-            // output, preserving OpenFL gamma-space overlay/hardlight/srgb_add parity.
+            // Placeholder format: `StageBlendPostSpecializer` sets `view.target_format`.
             targets: vec![Some(ColorTargetState {
                 format: TextureFormat::Rgba8UnormSrgb,
                 blend: None,
@@ -270,6 +272,7 @@ fn prepare_stage_blend_post_bind_groups(
     uniforms: Res<ComponentUniforms<StageBlendPostUniform>>,
     gpu_images: Res<RenderAssets<GpuImage>>,
     fallback: Res<FallbackImage>,
+    fallback_zero: Res<FallbackImageZero>,
     render_device: Res<RenderDevice>,
 ) {
     let Some(pipeline) = pipeline else {
@@ -319,6 +322,15 @@ fn prepare_stage_blend_post_bind_groups(
         let ov1 = resolve_view(ready_ids[1]);
         let ov2 = resolve_view(ready_ids[2]);
         let ov3 = resolve_view(ready_ids[3]);
+        // A mask that is not on the GPU yet covers nothing.
+        let mask_ids = images.map_or([None; MAX_STAGE_POST_OVERLAYS], |i| i.masks);
+        let ready_masks = mask_ids.map(|id| id.filter(|id| gpu_images.get(*id).is_some()));
+        let mask_view = |id_opt: Option<AssetId<Image>>| -> &TextureView {
+            id_opt
+                .and_then(|id| gpu_images.get(id))
+                .map_or(&fallback_zero.texture_view, |img| &img.texture_view)
+        };
+        let [m0, m1, m2, m3] = ready_masks.map(mask_view);
 
         let builder = PostProcessBindGroupCacheBuilder::new(|screen_tex: &TextureView| {
             (
@@ -335,15 +347,20 @@ fn prepare_stage_blend_post_bind_groups(
                         ov2,
                         ov3,
                         &pipeline.ov_sampler,
+                        m0,
+                        m1,
+                        m2,
+                        m3,
                     )),
                 ),
             )
         });
 
         if let Some(bg) = &mut existing {
-            if bg.buffer_id != cur_buffer_id || bg.ids != ready_ids {
+            if bg.buffer_id != cur_buffer_id || bg.ids != ready_ids || bg.masks != ready_masks {
                 bg.buffer_id = cur_buffer_id;
                 bg.ids = ready_ids;
+                bg.masks = ready_masks;
                 bg.cache = builder.generate_bind_groups(view_target);
             } else if bg.cache.should_update(view_target) {
                 bg.cache.update(view_target, builder);
@@ -352,6 +369,7 @@ fn prepare_stage_blend_post_bind_groups(
             commands.entity(entity).insert(StageBlendPostBindGroups {
                 buffer_id: cur_buffer_id,
                 ids: ready_ids,
+                masks: ready_masks,
                 cache: builder.generate_bind_groups(view_target),
             });
         }

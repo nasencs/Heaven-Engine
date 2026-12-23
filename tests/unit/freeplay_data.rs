@@ -35,6 +35,7 @@ fn chart(difficulty: &str, variation: &str, player: &str) -> FreeplayChart {
         opponent: "dad".to_string(),
         bpm: 100.0,
         rating_bonus: 0.0,
+        alt_instrumentals: Vec::new(),
     }
 }
 
@@ -314,6 +315,7 @@ fn freeplay_model_offers_base_difficulties_and_the_characters_chart() {
         color: String::new(),
         week_label: Default::default(),
         charts,
+        level_id: None,
     };
     // Darnell: Pico's by default, Boyfriend's through the `bf` variation.
     let darnell = entry(
@@ -364,4 +366,40 @@ fn freeplay_model_offers_base_difficulties_and_the_characters_chart() {
     model.character_id = "pico".to_string();
     assert_eq!(model.difficulty_list(&songs), ["easy", "hard", "erect"]);
     assert_eq!(model.song_rating(&darnell, "easy"), Some(9));
+}
+
+#[test]
+fn alternate_instrumentals_come_from_the_meta_and_replace_the_chart_own() {
+    let raw = r#"{"songName":"Obliterated","base":{"audio":{
+            "instrumental":{"inst":{"file":"Inst.ogg"}},
+            "altInstrumentals":{"legacy":{"inst":{"file":"Inst-legacy.ogg","offset":12}},
+                                "revox":{"inst":{"file":"Inst-revox.ogg","vol":0.5}}}}},
+        "difficulties":{"hard":{},"erect":{"audio":{"altInstrumentals":{}}}}}"#;
+    let charts = song_difficulty_charts("obliterated", raw).unwrap().charts;
+    let freeplay: Vec<FreeplayChart> = charts.iter().map(FreeplayChart::from_chart).collect();
+    let alts = |difficulty: &str| {
+        freeplay
+            .iter()
+            .find(|c| c.difficulty == difficulty)
+            .map(|c| c.alt_instrumentals.clone())
+    };
+    assert_eq!(
+        alts("hard"),
+        Some(vec!["legacy".to_string(), "revox".to_string()])
+    );
+    // A difficulty's own (empty) list replaces the song's.
+    assert_eq!(alts("erect"), Some(Vec::new()));
+
+    let mut audio = charts
+        .iter()
+        .find(|c| c.chart.difficulty == "hard")
+        .map(|c| c.chart.audio.clone())
+        .unwrap();
+    assert!(audio.use_alt_instrumental(""));
+    assert_eq!(audio.instrumental["inst"].file, "Inst.ogg");
+    assert!(!audio.use_alt_instrumental("missing"));
+    assert_eq!(audio.instrumental["inst"].file, "Inst.ogg");
+    assert!(audio.use_alt_instrumental("legacy"));
+    assert_eq!(audio.instrumental["inst"].file, "Inst-legacy.ogg");
+    assert_eq!(audio.instrumental["inst"].offset_ms, 12.0);
 }

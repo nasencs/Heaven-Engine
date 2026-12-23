@@ -1,5 +1,4 @@
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
-import bevy_render::color_operations::{linear_to_srgb, srgb_to_linear};
 
 struct RainCameraEffect {
     // (cam_left, cam_top, cam_right, cam_bottom)
@@ -77,9 +76,10 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 
     let sample_uv = clamp((wpos - origin) / span, vec2<f32>(0.001), vec2<f32>(0.999));
     let sampled = textureSampleLevel(screen_texture, texture_sampler, sample_uv, 0.0);
-    var srgb_rgb = linear_to_srgb(max(sampled.rgb, vec3<f32>(0.0)));
+    // The cameras composite in sRGB, so the screen texture holds sRGB values.
+    var srgb_rgb = sampled.rgb;
     srgb_rgb += add;
     srgb_rgb = mix(srgb_rgb, rain_color, 0.1 * rain_sum);
 
-    return vec4<f32>(srgb_to_linear(max(srgb_rgb, vec3<f32>(0.0))), sampled.a);
+    return vec4<f32>(clamp(srgb_rgb, vec3<f32>(0.0), vec3<f32>(1.0)), sampled.a);
 }

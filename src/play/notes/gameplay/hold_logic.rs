@@ -1,4 +1,4 @@
-use crate::scripting::{HookKind, ScriptEvent};
+use crate::scripting::{HookKind, ScriptEvent, ScriptValue};
 use crate::utils::constants::{
     COMBO_POPUP_THRESHOLD, HEALTH_GHOST_MISS_PENALTY, HEALTH_HOLD_BONUS_PER_SECOND,
     HEALTH_HOLD_DROP_PENALTY_MAX, HEALTH_HOLD_DROP_PENALTY_PER_SECOND, HEALTH_MAX, HEALTH_MIN,
@@ -79,6 +79,7 @@ impl PlayState {
                 rem,
                 scoreable,
                 note_kind,
+                note_params,
             ) = {
                 let note = &self.opponent_strumline.notes[idx];
                 (
@@ -92,6 +93,7 @@ impl PlayState {
                         .clamp(0.0, note.data.sustain_length_ms),
                     note.data.scoreable,
                     note.data.kind.clone(),
+                    note.data.params_value(),
                 )
             };
             let vocals_before = self.opponent_vocals_volume;
@@ -106,6 +108,7 @@ impl PlayState {
                     .with_field("time", strum_time_ms)
                     .with_field("length", full_length_ms)
                     .with_field("kind", note_kind.clone().unwrap_or_default())
+                    .with_field("params", note_params)
                     .with_field("is_hold", is_hold)
                     .with_field("started_hold", is_hold)
                     .with_field("vocals_before", vocals_before)
@@ -294,6 +297,7 @@ impl PlayState {
                         HookKind::HoldDrop,
                         ScriptEvent::new(HookKind::HoldDrop)
                             .with_field("id", hold.note_id as i64)
+                            .with_field("params", self.player_note_params(hold.note_idx))
                             .with_field("dir", hold.lane.index() as i64)
                             .with_field("remaining_ms", hold.remaining_ms)
                             .with_field("health_change", applied_health_delta)
@@ -324,6 +328,14 @@ impl PlayState {
         // apply the remaining sustain score penalty without extra health loss.
         let rem_sec = sustain_length_ms / MS_PER_SEC;
         self.song_score += SCORE_HOLD_DROP_PENALTY_PER_SECOND * rem_sec;
+    }
+
+    /// `e.params` of the player note at `note_idx` (an empty map when it is gone).
+    fn player_note_params(&self, note_idx: usize) -> ScriptValue {
+        self.player_strumline.notes.get(note_idx).map_or_else(
+            || ScriptValue::Map(Default::default()),
+            |n| n.data.params_value(),
+        )
     }
 
     fn break_combo(&mut self) {
@@ -466,6 +478,7 @@ impl PlayState {
             HookKind::HoldDrop,
             ScriptEvent::new(HookKind::HoldDrop)
                 .with_field("id", hold.note_id as i64)
+                .with_field("params", self.player_note_params(hold.note_idx))
                 .with_field("dir", hold.lane.index() as i64)
                 .with_field("remaining_ms", hold.remaining_ms)
                 .with_field("health_change", health_delta)
@@ -501,6 +514,7 @@ impl PlayState {
             .notes
             .get(hold.note_idx)
             .and_then(|n| n.data.kind.clone());
+        let note_params = self.player_note_params(hold.note_idx);
 
         if matches!(judgement, LazerJudgement::Miss) {
             let score_delta = self.apply_lazer_miss(HEALTH_MISS_BONUS);
@@ -520,6 +534,7 @@ impl PlayState {
                     .with_field("time", hold.end_ms)
                     .with_field("length", 0.0_f64)
                     .with_field("kind", note_kind.unwrap_or_default())
+                    .with_field("params", note_params)
                     .with_field("health_change", health_delta)
                     .with_field("score_change", score_delta)
                     .with_field("combo_before", prev_combo as i64)
@@ -584,6 +599,7 @@ impl PlayState {
                 .with_field("time", hold.end_ms)
                 .with_field("length", 0.0_f64)
                 .with_field("kind", note_kind.unwrap_or_default())
+                .with_field("params", note_params)
                 .with_field(
                     "judgement",
                     tier.as_ref()

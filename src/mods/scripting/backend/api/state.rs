@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use crate::play::hud::elements::HudElementVisibility;
-use crate::play::notes::data::ScrollVelocityTimeline;
+use crate::play::notes::data::{NoteParams, ScrollVelocityTimeline};
 
 use crate::utils::constants::{
     DEFAULT_BPM, DEFAULT_CAMERA_ZOOM, DEFAULT_DIFFICULTY, DEFAULT_VARIATION, HEALTH_STARTING,
@@ -24,6 +24,9 @@ pub struct ScriptNoteSnapshot {
     pub holding: bool,
     pub rem_ms: f64,
     pub alpha: f32,
+    /// The note's parameters by name (`params` in `notes()`).
+    #[serde(skip)]
+    pub params: Option<NoteParams>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -31,6 +34,8 @@ pub struct ScriptStateSnapshot {
     pub song_id: String,
     pub difficulty: String,
     pub variation: String,
+    /// Alternate instrumental playing (`""` for the chart's own).
+    pub instrumental: String,
     pub stage_id: String,
     pub bf_id: String,
     pub dad_id: String,
@@ -114,6 +119,8 @@ pub struct ScriptStateSnapshot {
     pub playlist_songs: Vec<String>,
     pub campaign_score: i32,
     pub hud_elements: HudElementVisibility,
+    /// `hud_element_alpha`: opacity of each element in `HudElement::ALL` order, popups excluded.
+    pub hud_element_alpha: [f32; 5],
     pub popups_visible: bool,
     pub player_noteskin: String,
     pub opponent_noteskin: String,
@@ -206,6 +213,7 @@ impl ScriptStateSnapshot {
             song_id: String::new(),
             difficulty: String::new(),
             variation: String::new(),
+            instrumental: String::new(),
             stage_id: String::new(),
             bf_id: String::new(),
             dad_id: String::new(),
@@ -279,6 +287,7 @@ impl ScriptStateSnapshot {
             playlist_songs: Vec::new(),
             campaign_score: 0,
             hud_elements: HudElementVisibility::default(),
+            hud_element_alpha: [1.0; 5],
             popups_visible: true,
             player_noteskin: String::new(),
             opponent_noteskin: String::new(),

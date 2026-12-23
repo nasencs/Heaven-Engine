@@ -1375,6 +1375,7 @@ fn state_with_player_note() -> PlayState {
         kind: None,
         low_priority: false,
         scoreable: true,
+        params: None,
     };
     state.player_strumline.notes = vec![NoteSprite::from_data(data).expect("lane 2")];
     state.player_strumline.next_note_index = 1;
@@ -1507,4 +1508,438 @@ fn countdown_skip_during_loading_waits_for_the_load_to_finish() {
     assert!(!state.skip_countdown);
     state.start_countdown();
     assert_eq!(state.phase, crate::play::types::PlayPhase::Countdown);
+}
+
+#[test]
+fn qt_port_apis_queue_their_commands_in_rhai_and_lua() {
+    use crate::scripting::ScriptValue;
+    use crate::ui::menu_shared::MenuReturnScreen;
+
+    let rhai = r##"
+fn on_create() {
+    add_note(1000, 5, 0, "multi", #{ cg5Sing: 1 });
+    char_attach_pose("dad", "lip", 1, 2, 0);
+    char_attach_pose("dad", "lip", 1, 2, 0, 1.06);
+    char_attach_pose("dad", "lip", 1, 2, 0, 2, 0.5);
+    play_snd("intro", "gameplay/intro", 1, false, 1, 1500);
+    set_hud_element_alpha("healthBar", 0.25);
+    log(`${hud_element_alpha("health_bar")}`);
+    set_hud_element_alpha("iconP2", 0, 0.5, "quadOut");
+    set_pause_music_suffix("-qt");
+    add_pause_credit("Arrangement: CheeseWithCake");
+    set_text_spans("kade", [["Score: 0", "#ffffff"], [" | Misses: 1", "#ff0000"]]);
+    log(get_text("kade"));
+    vibrate(0.1, 0.5);
+    popup("dodged");
+    exit_song("freeplay");
+}
+"##;
+    let lua = r##"
+function on_create()
+    add_note(1000, 5, 0, "multi", { cg5Sing = 1 })
+    char_attach_pose("dad", "lip", 1, 2, 0)
+    char_attach_pose("dad", "lip", 1, 2, 0, 1.06)
+    char_attach_pose("dad", "lip", 1, 2, 0, 2, 0.5)
+    play_snd("intro", "gameplay/intro", 1, false, 1, 1500)
+    set_hud_element_alpha("healthBar", 0.25)
+    log(tostring(hud_element_alpha("health_bar")))
+    set_hud_element_alpha("iconP2", 0, 0.5, "quadOut")
+    set_pause_music_suffix("-qt")
+    add_pause_credit("Arrangement: CheeseWithCake")
+    set_text_spans("kade", { { "Score: 0", "#ffffff" }, { " | Misses: 1", "#ff0000" } })
+    log(get_text("kade"))
+    vibrate(0.1, 0.5)
+    popup("dodged")
+    exit_song("freeplay")
+end
+"##;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let cmds = run_create(ext, code, ScriptStateSnapshot::default());
+        assert_eq!(logged(&cmds), ["0.25", "Score: 0 | Misses: 1"], "{ext}");
+
+        let params = cmds.iter().find_map(|c| match c {
+            ScriptCommand::AddNote { params, dir: 5, .. } => Some(params.clone()),
+            _ => None,
+        });
+        assert_eq!(
+            params.and_then(|p| p.get("cg5Sing").cloned()),
+            Some(ScriptValue::Int(1)),
+            "{ext}"
+        );
+        let scales: Vec<_> = cmds
+            .iter()
+            .filter_map(|c| match c {
+                ScriptCommand::SetCharAttachPose { scale, .. } => Some(*scale),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            scales,
+            [None, Some([1.06, 1.06]), Some([2.0, 0.5])],
+            "{ext}"
+        );
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            ScriptCommand::PlaySound { start_ms, .. } if *start_ms == 1500.0
+        )));
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            ScriptCommand::SetHudElementAlpha { element: HudElement::IconOpponent, alpha, duration_s, ease }
+                if *alpha == 0.0 && *duration_s == 0.5 && ease == "quadOut"
+        )));
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            ScriptCommand::SetPauseMusicSuffix(Some(s)) if s == "-qt"
+        )));
+        assert!(cmds.iter().any(
+            |c| matches!(c, ScriptCommand::AddPauseCredit(s) if s.starts_with("Arrangement"))
+        ));
+        let spans = cmds.iter().find_map(|c| match c {
+            ScriptCommand::SetTextSpans { spans, .. } => Some(spans.clone()),
+            _ => None,
+        });
+        assert_eq!(
+            spans,
+            Some(vec![
+                ("Score: 0".to_string(), [1.0; 4]),
+                (" | Misses: 1".to_string(), [1.0, 0.0, 0.0, 1.0]),
+            ]),
+            "{ext}"
+        );
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            ScriptCommand::Vibrate { duration_s, amplitude } if *duration_s == 0.1 && *amplitude == 0.5
+        )));
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            ScriptCommand::SpawnPopup { judgement, .. } if judgement == "dodged"
+        )));
+        assert!(
+            cmds.iter()
+                .any(|c| matches!(c, ScriptCommand::ExitSong(MenuReturnScreen::FreeplaySelect)))
+        );
+    }
+}
+
+#[test]
+fn qt_port_apis_reject_bad_arguments() {
+    for code in [
+        r#"fn on_create() { set_hud_element_alpha("popups", 0.5); }"#,
+        r#"fn on_create() { exit_song("options"); }"#,
+        r#"fn on_create() { set_text_spans("t", "plain"); }"#,
+        r#"fn on_create() { add_note(0, 0, 0, "", 5); }"#,
+    ] {
+        let (dir, mods) = temp_registry("rt-api-bad");
+        let mut host = ScriptHost::with_registry(mods.clone());
+        host.load_source("rhai", ScriptSource::inline("bad.rhai", "demo-bad", code))
+            .unwrap();
+        let mut store = ModStore::with_root(&dir);
+        let mut ctx = host.make_context(ScriptStateSnapshot::default(), &mods, &mut store);
+        let mut ev = ScriptEvent::new(HookKind::Create);
+        host.dispatch(&HookKind::Create, &mut ev, &mut ctx);
+        assert!(!host.runtime_errors.is_empty(), "{code}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn hud_element_alpha_fades_and_feeds_the_snapshot() {
+    use crate::utils::easing::EaseKind;
+
+    let mut state = PlayState::new(PlayStateParams::default());
+    let mut playlist = PlayStatePlaylist::default();
+    state.apply_state_script_command(
+        &ScriptCommand::SetHudElementAlpha {
+            element: HudElement::ScoreText,
+            alpha: 0.0,
+            duration_s: 1.0,
+            ease: "linear".to_string(),
+        },
+        &mut playlist,
+    );
+    state.hud_element_alpha.update(0.5);
+    let half = state.hud_element_alpha.get(HudElement::ScoreText).unwrap();
+    assert!((half - 0.5).abs() < 1e-4, "{half}");
+    state.hud_element_alpha.update(1.0);
+    assert_eq!(
+        state.hud_element_alpha.get(HudElement::ScoreText),
+        Some(0.0)
+    );
+    // The popups keep their own switch.
+    assert!(
+        !state
+            .hud_element_alpha
+            .set(HudElement::Popups, 0.0, 0.0, EaseKind::Linear)
+    );
+    // Survives a retry, like the visibility flags.
+    state.reset_song();
+    assert_eq!(state.snapshot_for_scripts(0.0).hud_element_alpha[2], 0.0);
+}
+
+#[test]
+fn pause_credits_and_music_suffix_come_from_scripts() {
+    let mut state = PlayState::new(PlayStateParams::default());
+    let mut playlist = PlayStatePlaylist::default();
+    for cmd in [
+        ScriptCommand::SetPauseMusicSuffix(Some("-qt".to_string())),
+        ScriptCommand::AddPauseCredit("Arrangement: CheeseWithCake".to_string()),
+        ScriptCommand::AddPauseCredit("Arrangement: CheeseWithCake".to_string()),
+    ] {
+        assert!(state.apply_state_script_command(&cmd, &mut playlist));
+    }
+    assert_eq!(state.pause_music_suffix.as_deref(), Some("-qt"));
+    assert_eq!(state.pause_credits, ["Arrangement: CheeseWithCake"]);
+}
+
+#[test]
+fn script_vibration_follows_the_haptics_preference() {
+    use crate::core::input::gamepad::{RumbleRequest, script_rumble_strength};
+    use crate::core::preferences::HapticsMode;
+
+    let req = RumbleRequest {
+        duration_s: 0.1,
+        amplitude: 0.5,
+    };
+    assert_eq!(
+        script_rumble_strength(HapticsMode::All, 1.0, req),
+        Some(0.5)
+    );
+    assert_eq!(
+        script_rumble_strength(HapticsMode::All, 4.0, req),
+        Some(1.0)
+    );
+    assert_eq!(
+        script_rumble_strength(HapticsMode::NotesOnly, 1.0, req),
+        None
+    );
+    assert_eq!(script_rumble_strength(HapticsMode::None, 1.0, req), None);
+    assert_eq!(script_rumble_strength(HapticsMode::All, 0.0, req), None);
+}
+
+#[test]
+fn progress_apis_read_the_save_in_rhai_and_lua() {
+    use std::sync::Arc;
+
+    use crate::core::save::{GameSave, ScoreRecord};
+    use crate::play::hud::judgement::Tallies;
+
+    let mut save = GameSave::default();
+    let clear = |score| ScoreRecord::new(score, &Tallies::default(), None);
+    save.record_song("blissful", "hard", clear(900));
+    save.record_song("blissful", "pico-easy", clear(10));
+    save.record_level("QTWeek", "normal", clear(5));
+    let scores = Arc::new(save.scores().clone());
+
+    let rhai = r##"
+fn on_create() {
+    log(`${song_beaten("blissful")}`);
+    log(`${song_beaten("blissful", "easy")}`);
+    log(`${song_beaten("blissful", ["easy"], "pico")}`);
+    log(`${song_beaten("blissful", (), "pico")}`);
+    log(`${level_beaten("QTWeek")}`);
+    log(`${level_beaten("QTWeek", ["hard"])}`);
+    let d = date();
+    log(`${d.month >= 1 && d.month <= 12 && d.day >= 1 && d.weekday < 7 && d.year > 2000}`);
+    load_song("blissful-2021", (), (), "legacy");
+}
+"##;
+    let lua = r##"
+function on_create()
+    log(tostring(song_beaten("blissful")))
+    log(tostring(song_beaten("blissful", "easy")))
+    log(tostring(song_beaten("blissful", { "easy" }, "pico")))
+    log(tostring(song_beaten("blissful", nil, "pico")))
+    log(tostring(level_beaten("QTWeek")))
+    log(tostring(level_beaten("QTWeek", { "hard" })))
+    local d = date()
+    log(tostring(d.month >= 1 and d.month <= 12 and d.day >= 1 and d.weekday < 7 and d.year > 2000))
+    load_song("blissful-2021", nil, nil, "legacy")
+end
+"##;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let (dir, mods) = temp_registry(&format!("progress-{ext}"));
+        let mut host = ScriptHost::with_registry(mods.clone());
+        host.set_save_scores(Arc::clone(&scores));
+        host.load_source(
+            ext,
+            ScriptSource::inline(format!("api.{ext}"), format!("demo-{ext}"), code),
+        )
+        .unwrap();
+        let mut store = ModStore::with_root(&dir);
+        let mut ctx = host.make_context(ScriptStateSnapshot::default(), &mods, &mut store);
+        let mut ev = ScriptEvent::new(HookKind::Create);
+        host.dispatch(&HookKind::Create, &mut ev, &mut ctx);
+        assert!(
+            host.runtime_errors.is_empty(),
+            "{ext}: {:?}",
+            host.runtime_errors
+        );
+        let ctx = host.finalize_context(ctx, &mut store);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(
+            logged(&ctx.commands),
+            ["true", "false", "true", "true", "true", "false", "true"],
+            "{ext}"
+        );
+        assert!(
+            ctx.commands.iter().any(|c| matches!(
+                c,
+                ScriptCommand::LoadSong {
+                    song_id,
+                    difficulty: None,
+                    variation: None,
+                    instrumental: Some(inst),
+                } if song_id == "blissful-2021" && inst == "legacy"
+            )),
+            "{ext}"
+        );
+    }
+}
+
+#[test]
+fn progress_apis_reject_bad_arguments() {
+    for code in [
+        r#"fn on_create() { song_beaten("a", 3); }"#,
+        r#"fn on_create() { level_beaten("a", [1]); }"#,
+    ] {
+        let (dir, mods) = temp_registry("progress-bad");
+        let mut host = ScriptHost::with_registry(mods.clone());
+        host.load_source("rhai", ScriptSource::inline("bad.rhai", "demo-bad", code))
+            .unwrap();
+        let mut store = ModStore::with_root(&dir);
+        let mut ctx = host.make_context(ScriptStateSnapshot::default(), &mods, &mut store);
+        let mut ev = ScriptEvent::new(HookKind::Create);
+        host.dispatch(&HookKind::Create, &mut ev, &mut ctx);
+        let _ = host.finalize_context(ctx, &mut store);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(!host.runtime_errors.is_empty(), "{code}");
+    }
+}
+
+#[test]
+fn mod_key_preferences_feed_key_checks_in_rhai_and_lua() {
+    let rhai = r##"
+fn on_create() {
+    let keys = mod_pref_key("dodge", "Dodge", "Dodge the saw", ["space"]);
+    log(`${keys[0]}|${keys[1]}`);
+    log(`${key_hit(mod_pref("dodge"))}`);
+    log(`${key_down(mod_pref("dodge"))}`);
+    log(`${key_hit(["D", ""])}`);
+    log(`${key_hit("Space")}`);
+    log(`${key_hit([])}`);
+}
+"##;
+    let lua = r##"
+function on_create()
+    local keys = mod_pref_key("dodge", "Dodge", "Dodge the saw", { "space" })
+    log(keys[1] .. "|" .. keys[2])
+    log(tostring(key_hit(mod_pref("dodge"))))
+    log(tostring(key_down(mod_pref("dodge"))))
+    log(tostring(key_hit({ "D", "" })))
+    log(tostring(key_hit("Space")))
+    log(tostring(key_hit({})))
+end
+"##;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let snapshot = ScriptStateSnapshot {
+            keys_hit: vec!["Space".to_string()],
+            ..ScriptStateSnapshot::default()
+        };
+        let cmds = run_create(ext, code, snapshot);
+        assert_eq!(
+            logged(&cmds),
+            ["Space|", "true", "false", "false", "true", "false"],
+            "{ext}"
+        );
+    }
+}
+
+#[test]
+fn mod_key_preferences_reject_a_default_that_is_not_key_names() {
+    for (ext, code) in [
+        (
+            "rhai",
+            "fn on_create() { mod_pref_key(\"dodge\", \"Dodge\", \"\", 32); }",
+        ),
+        (
+            "lua",
+            "function on_create() mod_pref_key(\"dodge\", \"Dodge\", \"\", 32) end",
+        ),
+    ] {
+        let (dir, mods) = temp_registry(&format!("mod-key-bad-{ext}"));
+        let mut host = ScriptHost::with_registry(mods.clone());
+        host.load_source(
+            ext,
+            ScriptSource::inline(format!("api.{ext}"), format!("demo-{ext}"), code),
+        )
+        .unwrap();
+        let mut store = ModStore::with_root(&dir);
+        let mut ctx = host.make_context(ScriptStateSnapshot::default(), &mods, &mut store);
+        let mut ev = ScriptEvent::new(HookKind::Create);
+        host.dispatch(&HookKind::Create, &mut ev, &mut ctx);
+        let _ = host.finalize_context(ctx, &mut store);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(
+            host.runtime_errors.iter().any(|e| e.contains("key name")),
+            "{ext}: {:?}",
+            host.runtime_errors
+        );
+    }
+}
+
+#[test]
+fn mod_enum_preferences_take_named_choices_in_rhai_and_lua() {
+    use crate::core::preferences::{ModPrefKind, UserPreferences};
+
+    let rhai = r##"
+fn on_create() {
+    let lang = mod_pref_enum("lang", "Language", "", [#{ id: "english", name: "English" }, #{ id: "spanish", name: "Spanish" }], "english");
+    log(lang);
+    mod_pref_register("saw", #{ type: "enum", options: ["default", #{ id: "disabled", name: "Off" }], default_value: "default" });
+}
+"##;
+    let lua = r##"
+function on_create()
+    local lang = mod_pref_enum("lang", "Language", "", { { id = "english", name = "English" }, { id = "spanish", name = "Spanish" } }, "english")
+    log(lang)
+    mod_pref_register("saw", { type = "enum", options = { "default", { id = "disabled", name = "Off" } }, default_value = "default" })
+end
+"##;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let (dir, mods) = temp_registry(&format!("mod-enum-{ext}"));
+        let prefs = UserPreferences::in_memory();
+        let mut host = ScriptHost::with_registry_and_preferences(mods.clone(), prefs.clone());
+        host.load_source(
+            ext,
+            ScriptSource::inline(format!("api.{ext}"), format!("demo-{ext}"), code),
+        )
+        .unwrap();
+        let mut store = ModStore::with_root(&dir);
+        let mut ctx = host.make_context(ScriptStateSnapshot::default(), &mods, &mut store);
+        let mut ev = ScriptEvent::new(HookKind::Create);
+        host.dispatch(&HookKind::Create, &mut ev, &mut ctx);
+        let ctx = host.finalize_context(ctx, &mut store);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(
+            host.runtime_errors.is_empty(),
+            "{ext}: {:?}",
+            host.runtime_errors
+        );
+        assert_eq!(logged(&ctx.commands), ["english"], "{ext}");
+        let kinds: Vec<ModPrefKind> = prefs.mod_pref_defs().into_iter().map(|d| d.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                ModPrefKind::Enum {
+                    options: vec!["english".into(), "spanish".into()],
+                    labels: vec!["English".into(), "Spanish".into()],
+                },
+                ModPrefKind::Enum {
+                    options: vec!["default".into(), "disabled".into()],
+                    labels: vec![String::new(), "Off".into()],
+                },
+            ],
+            "{ext}"
+        );
+    }
 }

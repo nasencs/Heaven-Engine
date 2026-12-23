@@ -44,6 +44,9 @@ fn api_diff(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValue, S
 fn api_variation(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValue, String> {
     Ok(ScriptValue::String(ctx.snapshot.variation.clone()))
 }
+fn api_instrumental(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValue, String> {
+    Ok(ScriptValue::String(ctx.snapshot.instrumental.clone()))
+}
 fn api_stage(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValue, String> {
     Ok(ScriptValue::String(ctx.snapshot.stage_id.clone()))
 }
@@ -187,23 +190,33 @@ fn has_ci(items: &[String], needle: &str) -> bool {
     !q.is_empty() && items.iter().any(|item| item.eq_ignore_ascii_case(q))
 }
 
+/// Whether `items` holds the key named by argument 0, or any of an array of names (such as a
+/// `mod_pref_key` binding; empty names are unbound slots).
+fn has_any_key(items: &[String], args: &[ScriptValue]) -> Result<bool, String> {
+    match arg(args, 0)? {
+        ScriptValue::List(names) => Ok(names
+            .iter()
+            .any(|name| name.as_str().is_some_and(|n| has_ci(items, n)))),
+        // Lua's empty table.
+        ScriptValue::Map(map) if map.is_empty() => Ok(false),
+        _ => Ok(has_ci(items, arg_str(args, 0)?)),
+    }
+}
+
 fn api_key_down(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
-    Ok(ScriptValue::Bool(has_ci(
+    Ok(ScriptValue::Bool(has_any_key(
         &ctx.snapshot.keys_down,
-        arg_str(args, 0)?,
-    )))
+        args,
+    )?))
 }
 fn api_key_hit(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
-    Ok(ScriptValue::Bool(has_ci(
+    Ok(ScriptValue::Bool(has_any_key(
         &ctx.snapshot.keys_hit,
-        arg_str(args, 0)?,
-    )))
+        args,
+    )?))
 }
 fn api_key_up(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
-    Ok(ScriptValue::Bool(has_ci(
-        &ctx.snapshot.keys_up,
-        arg_str(args, 0)?,
-    )))
+    Ok(ScriptValue::Bool(has_any_key(&ctx.snapshot.keys_up, args)?))
 }
 fn api_ctrl_down(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
     Ok(ScriptValue::Bool(has_ci(
@@ -311,6 +324,7 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["start_ms"], &[0], api_start_ms),
         ScriptApiEntry::new(&["diff"], &[0], api_diff),
         ScriptApiEntry::new(&["variation"], &[0], api_variation),
+        ScriptApiEntry::new(&["instrumental"], &[0], api_instrumental),
         ScriptApiEntry::new(&["stage"], &[0], api_stage),
         ScriptApiEntry::new(&["mod_id"], &[0], api_mod_id),
         ScriptApiEntry::new(&["script_id"], &[0], api_script_id),

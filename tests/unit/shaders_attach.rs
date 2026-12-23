@@ -64,13 +64,19 @@ fn shader_systems_have_disjoint_ecs_queries() {
         .insert_resource(ModRegistry::default())
         .init_resource::<StageShaderRuntime>()
         .init_resource::<PendingShaderCommands>()
+        .init_resource::<crate::play::shaders::stage_blend_mask::StageOverlayMasks>()
         .add_systems(
             Update,
             (
                 attach_stage_and_character_shaders,
                 update_stage_shaders,
+                crate::play::shaders::stage_blend_mask::sync_stage_overlay_masks,
                 sync_stage_blend_post,
             ),
+        )
+        .add_systems(
+            PostUpdate,
+            crate::play::shaders::stage_blend_mask::follow_stage_camera_with_masks,
         );
     app.update();
 }

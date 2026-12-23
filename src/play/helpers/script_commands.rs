@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::play::hud::judgement::Judgement;
 use crate::play::hud::popups::PopupEvent;
 use crate::scripting::{ScriptCommand, ScrollVelocityPoint, TweenProp};
@@ -218,6 +220,27 @@ impl PlayState {
                 }
                 // Icons also need their ECS `HealthIcon::visible` flag updated.
                 !matches!(element, HudElement::IconPlayer | HudElement::IconOpponent)
+            }
+            ScriptCommand::SetPauseMusicSuffix(suffix) => {
+                self.pause_music_suffix.clone_from(suffix);
+                true
+            }
+            ScriptCommand::AddPauseCredit(line) => {
+                if !self.pause_credits.contains(line) {
+                    self.pause_credits.push(line.clone());
+                }
+                true
+            }
+            ScriptCommand::SetHudElementAlpha {
+                element,
+                alpha,
+                duration_s,
+                ease,
+            } => {
+                let ease = EaseKind::from_name(ease, "").unwrap_or(EaseKind::Linear);
+                self.hud_element_alpha
+                    .set(*element, *alpha, *duration_s, ease);
+                true
             }
             ScriptCommand::SetIconVisible { side, visible } => {
                 use crate::play::hud::elements::icon_side_matches;
@@ -552,9 +575,11 @@ impl PlayState {
                 dir,
                 length_ms,
                 kind,
+                params,
             } => {
                 let kind_opt = (!kind.is_empty()).then(|| kind.clone());
-                self.add_dynamic_note(*time_ms, *dir, *length_ms, kind_opt);
+                let params = (!params.is_empty()).then(|| Arc::new(params.clone()));
+                self.add_dynamic_note(*time_ms, *dir, *length_ms, kind_opt, params);
                 true
             }
             ScriptCommand::KillNote { id } => {
@@ -777,10 +802,14 @@ impl PlayState {
                 true
             }
             ScriptCommand::SpawnPopup { judgement, combo } => {
+                // Another name shows the skin's image of that name (`ui.judgments.<name>`),
+                // like a `set_judgements` tier.
+                let base = parse_judgement(judgement);
+                let name = judgement.trim();
                 self.pending_popups.push(PopupEvent {
-                    judgement: parse_judgement(judgement),
+                    judgement: base,
                     combo: *combo,
-                    tier: None,
+                    tier: (base.is_none() && !name.is_empty()).then(|| name.to_string()),
                 });
                 true
             }
@@ -832,6 +861,10 @@ impl PlayState {
                 self.end_song(playlist);
                 true
             }
+            ScriptCommand::ExitSong(screen) => {
+                self.exit_song_request = Some(*screen);
+                true
+            }
             ScriptCommand::RestartSong => {
                 self.needs_reset = true;
                 true
@@ -880,6 +913,20 @@ impl PlayState {
                 self.script_prop_scales.insert(id.clone(), [1.0, 1.0]);
                 self.script_prop_angles.insert(id.clone(), 0.0);
                 self.script_prop_alphas.insert(id.clone(), color[3]);
+                self.script_prop_z.insert(id.clone(), *z);
+                self.script_prop_scrolls
+                    .insert(id.clone(), if *hud { [0.0, 0.0] } else { [1.0, 1.0] });
+                self.script_prop_flips.insert(id.clone(), [false, false]);
+                self.script_prop_vis.insert(id.clone(), true);
+                false
+            }
+            ScriptCommand::SpawnVideo {
+                id, pos, z, hud, ..
+            } => {
+                self.script_prop_positions.insert(id.clone(), *pos);
+                self.script_prop_scales.insert(id.clone(), [1.0, 1.0]);
+                self.script_prop_angles.insert(id.clone(), 0.0);
+                self.script_prop_alphas.insert(id.clone(), 1.0);
                 self.script_prop_z.insert(id.clone(), *z);
                 self.script_prop_scrolls
                     .insert(id.clone(), if *hud { [0.0, 0.0] } else { [1.0, 1.0] });

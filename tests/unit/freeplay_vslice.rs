@@ -304,6 +304,7 @@ fn list_song(id: &str, difficulties: &[&str]) -> crate::ui::main_menu::FreeplayS
         color: String::new(),
         week_label: Default::default(),
         charts: Vec::new(),
+        level_id: None,
     }
 }
 

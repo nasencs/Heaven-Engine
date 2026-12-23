@@ -1,5 +1,5 @@
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
-import bevy_render::color_operations::{linear_to_srgb, srgb_to_linear};
+import bevy_render::color_operations::linear_to_srgb;
 
 struct StageOverlaySlot {
     // (top_left_x, top_left_y, world_w, world_h)
@@ -26,6 +26,22 @@ struct StageBlendPostUniform {
 @group(0) @binding(5) var ov_tex2: texture_2d<f32>;
 @group(0) @binding(6) var ov_tex3: texture_2d<f32>;
 @group(0) @binding(7) var ov_sampler: sampler;
+// What the stage draws above each overlay; the overlay does not light it.
+@group(0) @binding(8) var mask_tex0: texture_2d<f32>;
+@group(0) @binding(9) var mask_tex1: texture_2d<f32>;
+@group(0) @binding(10) var mask_tex2: texture_2d<f32>;
+@group(0) @binding(11) var mask_tex3: texture_2d<f32>;
+
+fn sample_mask_slot(slot_idx: i32, uv: vec2<f32>) -> f32 {
+    if slot_idx == 0 {
+        return textureSampleLevel(mask_tex0, screen_sampler, uv, 0.0).a;
+    } else if slot_idx == 1 {
+        return textureSampleLevel(mask_tex1, screen_sampler, uv, 0.0).a;
+    } else if slot_idx == 2 {
+        return textureSampleLevel(mask_tex2, screen_sampler, uv, 0.0).a;
+    }
+    return textureSampleLevel(mask_tex3, screen_sampler, uv, 0.0).a;
+}
 
 fn sample_overlay_slot(slot_idx: i32, uv: vec2<f32>) -> vec4<f32> {
     if slot_idx == 0 {
@@ -53,7 +69,8 @@ fn apply_openfl_hardlight(bg: vec3<f32>, src: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let sampled = textureSampleLevel(screen_texture, screen_sampler, in.uv, 0.0);
-    var bg_srgb = clamp(linear_to_srgb(max(sampled.rgb, vec3<f32>(0.0))), vec3<f32>(0.0), vec3<f32>(1.0));
+    // The cameras composite in sRGB, so the screen texture holds sRGB values.
+    var bg_srgb = clamp(sampled.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
 
     let zoom = max(post.camera.z, 0.05);
     let screen_sz = max(post.screen.xy, vec2<f32>(1.0));
@@ -87,7 +104,8 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         }
 
         let tex_sample = sample_overlay_slot(i, ov_uv);
-        let eff_alpha = clamp(tex_sample.a * alpha, 0.0, 1.0);
+        let covered = clamp(sample_mask_slot(i, in.uv), 0.0, 1.0);
+        let eff_alpha = clamp(tex_sample.a * alpha * (1.0 - covered), 0.0, 1.0);
         if eff_alpha <= 0.0001 {
             continue;
         }
@@ -108,5 +126,5 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
-    return vec4<f32>(srgb_to_linear(max(bg_srgb, vec3<f32>(0.0))), sampled.a);
+    return vec4<f32>(bg_srgb, sampled.a);
 }

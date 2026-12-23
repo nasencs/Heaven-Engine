@@ -262,10 +262,7 @@ impl LuaEvent {
                 "canceled" | "cancelled" => {
                     Ok(Value::Boolean(shared_index.with_inner(|e| e.canceled)))
                 }
-                "kind" => {
-                    let name = shared_index.with_inner(|e| e.kind.canonical_name().to_string());
-                    Ok(Value::String(lua.create_string(&name)?))
-                }
+                "kind" => script_value_into_lua(lua, shared_index.with_inner(|e| e.kind_value())),
                 other => {
                     let val = shared_index.with_inner(|e| e.get_aliased(other).cloned());
                     match val {
@@ -362,8 +359,10 @@ pub(super) fn register_api_bindings(
     target: &Table,
     entries: &[ScriptApiEntry],
 ) -> mlua::Result<()> {
+    let clock = super::lua_budget::host_clock(lua);
     for entry in entries {
         let handler = entry.handler;
+        let clock = clock.clone();
         let arities = entry.arities;
         let canonical_name = entry.names.first().copied().unwrap_or("<api>");
 
@@ -391,7 +390,9 @@ pub(super) fn register_api_bindings(
                 )));
             }
 
-            let out = try_with_ctx(|ctx| handler(ctx, &converted))
+            // Engine work does not count against the script's time budget.
+            let out = clock
+                .paused(|| try_with_ctx(|ctx| handler(ctx, &converted)))
                 .map_err(mlua::Error::runtime)?
                 .map_err(mlua::Error::runtime)?;
             script_value_into_lua(lua, out)

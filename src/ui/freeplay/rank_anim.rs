@@ -256,12 +256,6 @@ pub(crate) fn covering_zoom(zoom: f32, shake: Vec2) -> f32 {
     zoom.max(1.0 / (1.0 - margin))
 }
 
-/// Alpha that makes an ADD sprite, blended here in linear light, look like Flixel's `alpha`,
-/// which is applied to sRGB values. Without it a fading flash stays bright for too long.
-pub(crate) fn linear_add_alpha(alpha: f32) -> f32 {
-    alpha.clamp(0.0, 1.0).powf(2.2)
-}
-
 /// `ScoringRank.getRankingFreeplayColor`.
 pub(crate) fn rank_freeplay_color(rank: ClearRank) -> Color {
     let rgb = match rank {

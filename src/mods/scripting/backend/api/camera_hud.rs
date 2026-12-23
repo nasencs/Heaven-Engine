@@ -374,6 +374,58 @@ fn api_hud_element_visible(
     Ok(ScriptValue::Null)
 }
 
+/// Index of a non-popup element in `ScriptStateSnapshot::hud_element_alpha`.
+fn hud_alpha_slot(name: &str) -> Result<(HudElement, usize), String> {
+    let element = parse_hud_element(name)?;
+    HudElement::ALL[..5]
+        .iter()
+        .position(|e| *e == element)
+        .map(|i| (element, i))
+        .ok_or_else(|| "the popups have no alpha of their own (use popups_vis)".to_string())
+}
+
+fn api_hud_element_alpha(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let (_, i) = hud_alpha_slot(arg_str(args, 0)?)?;
+    Ok(ScriptValue::Float(f64::from(
+        ctx.snapshot.hud_element_alpha[i],
+    )))
+}
+
+fn api_set_hud_element_alpha(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let (element, i) = hud_alpha_slot(arg_str(args, 0)?)?;
+    let alpha = arg_f32(args, 1)?;
+    if !alpha.is_finite() {
+        return Err("set_hud_element_alpha: alpha must be a number".to_string());
+    }
+    let duration_s = if args.len() >= 3 {
+        arg_f64(args, 2)?.max(0.0)
+    } else {
+        0.0
+    };
+    let ease = if args.len() >= 4 {
+        arg_str(args, 3)?.to_string()
+    } else {
+        "linear".to_string()
+    };
+    if duration_s <= 0.0 {
+        // Later reads in the same hook see the new value.
+        ctx.snapshot.hud_element_alpha[i] = alpha.clamp(0.0, 1.0);
+    }
+    ctx.commands.push(ScriptCommand::SetHudElementAlpha {
+        element,
+        alpha,
+        duration_s,
+        ease,
+    });
+    Ok(ScriptValue::Null)
+}
+
 fn api_icon_scale(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
     ctx.commands.push(ScriptCommand::SetIconScale {
         side: arg_str(args, 0)?.to_string(),
@@ -562,6 +614,12 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["icon_visible"], &[2], api_icon_visible),
         ScriptApiEntry::new(&["icon_scale"], &[2], api_icon_scale),
         ScriptApiEntry::new(&["hud_element_visible"], &[1, 2], api_hud_element_visible),
+        ScriptApiEntry::new(&["hud_element_alpha"], &[1], api_hud_element_alpha),
+        ScriptApiEntry::new(
+            &["set_hud_element_alpha"],
+            &[2, 3, 4],
+            api_set_hud_element_alpha,
+        ),
         ScriptApiEntry::new(&["icon_bop"], &[2, 4], api_icon_bop),
         ScriptApiEntry::new(&["popup"], &[1, 2], api_popup),
         ScriptApiEntry::new(&["popups_vis"], &[1], api_popups_vis),

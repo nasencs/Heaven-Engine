@@ -91,7 +91,7 @@ pub struct GlslUniform {
 pub struct ConvertedShader {
     pub wesl: String,
     pub uniforms: Vec<GlslUniform>,
-    /// The second `sampler2D`, bound to the texture set with `shader_tex`.
+    /// The second `sampler2D`, bound to the texture set with `set_shader_tex`.
     pub aux_sampler: Option<String>,
 }
 
@@ -204,7 +204,7 @@ fn rewrite_samples(
                 return Err(GlslError::Unsupported {
                     line: line_no,
                     message: format!(
-                        "sampler '{name}': only '{MAIN_SAMPLER}' and one more texture (set with shader_tex) are supported"
+                        "sampler '{name}': only '{MAIN_SAMPLER}' and one more texture (set with set_shader_tex) are supported"
                     ),
                 });
             } else {
@@ -565,21 +565,28 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     }
     var lin_col = vec4<f32>(heaven_srgb_to_linear(straight), clamp(out_srgb.a, 0.0, 1.0));
     lin_col = heaven_sprite_functions::get_final_color(lin_col, instance_index);
+
+@if(TONEMAP_IN_SHADER)
+    lin_col = heaven_tonemapping::tone_mapping(lin_col, heaven_view.color_grading);
+
+@if(SRGB_OUTPUT) {
+    // sRGB compositing: encode, then premultiply for the Multiply and Screen blend states.
+    var out_col = vec4<f32>(heaven_out_linear_to_srgb(max(lin_col.rgb, vec3<f32>(0.0))), lin_col.a);
+    if heaven_fx.flags.z == 2u || heaven_fx.flags.z == 3u {
+        out_col = vec4<f32>(out_col.rgb * out_col.a, out_col.a);
+    }
+    return out_col;
+} @else {
     // Multiply and Screen blend states expect premultiplied colour.
     if heaven_fx.flags.z == 2u || heaven_fx.flags.z == 3u {
         lin_col = vec4<f32>(lin_col.rgb * lin_col.a, lin_col.a);
     }
 
-@if(TONEMAP_IN_SHADER)
-    lin_col = heaven_tonemapping::tone_mapping(lin_col, heaven_view.color_grading);
-
-@if(SRGB_OUTPUT)
-    lin_col = vec4<f32>(heaven_out_linear_to_srgb(lin_col.rgb), lin_col.a);
-
 @if(OKLAB_OUTPUT)
     lin_col = vec4<f32>(heaven_linear_rgb_to_oklab(lin_col.rgb), lin_col.a);
 
     return lin_col;
+}
 }
 ";
 
@@ -628,9 +635,6 @@ struct HeavenSpriteUniform {
 /// Fullscreen post-process WESL wrapper matching `stage_blend_post.rs` /
 /// `funkin_rain_post.wesl` bindings and OpenFL's premultiplied sRGB round-trip.
 const POST_WRAPPER_HEADER: &str = r"import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
-import bevy_render::color_operations::{
-    linear_to_srgb as heaven_linear_to_srgb, srgb_to_linear as heaven_srgb_to_linear,
-};
 
 struct CustomCameraPostUniform {
     time_and_res: vec4<f32>,
@@ -657,13 +661,11 @@ fn heaven_frag_coord() -> vec4<f32> { return heaven_post_position; }
 fn heaven_alpha() -> f32 { return 1.0; }
 fn heaven_time() -> f32 { return heaven_fx.time_and_res.x; }
 
-// OpenFL samples sRGB, premultiplied texels.
-fn heaven_premultiplied_srgb(lin: vec4<f32>) -> vec4<f32> {
-    let srgb = heaven_linear_to_srgb(max(lin.rgb, vec3<f32>(0.0)));
-    return vec4<f32>(srgb * lin.a, lin.a);
-}
+// OpenFL samples sRGB, premultiplied texels. The cameras composite in sRGB
+// (`CompositingSpace::Srgb`), so the screen texture already holds sRGB values.
 fn heaven_tex(uv: vec2<f32>) -> vec4<f32> {
-    return heaven_premultiplied_srgb(textureSampleLevel(screen_texture, texture_sampler, uv, 0.0));
+    let srgb = textureSampleLevel(screen_texture, texture_sampler, uv, 0.0);
+    return vec4<f32>(srgb.rgb * srgb.a, srgb.a);
 }
 fn heaven_aux(uv: vec2<f32>) -> vec4<f32> {
     return heaven_tex(uv);
@@ -685,13 +687,13 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     heaven_init_uniforms();
     heaven_frag_color = vec4<f32>(0.0);
     heaven_user_main();
-    // Back from OpenFL's premultiplied sRGB to the render target's linear colour.
+    // Back from OpenFL's premultiplied sRGB to the render target's straight sRGB colour.
     let out_srgb = heaven_frag_color;
     var straight = vec3<f32>(0.0);
     if out_srgb.a > 0.0 {
         straight = clamp(out_srgb.rgb / out_srgb.a, vec3<f32>(0.0), vec3<f32>(1.0));
     }
-    return vec4<f32>(heaven_srgb_to_linear(straight), clamp(out_srgb.a, 0.0, 1.0));
+    return vec4<f32>(straight, clamp(out_srgb.a, 0.0, 1.0));
 }
 ";
 

@@ -484,6 +484,10 @@ fn api_notes(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValue, 
         m.insert("holding".to_string(), ScriptValue::Bool(n.holding));
         m.insert("rem_ms".to_string(), ScriptValue::Float(n.rem_ms));
         m.insert("alpha".to_string(), ScriptValue::Float(f64::from(n.alpha)));
+        m.insert(
+            "params".to_string(),
+            ScriptValue::Map(n.params.as_deref().cloned().unwrap_or_default()),
+        );
         out.push(ScriptValue::Map(m));
     }
     Ok(ScriptValue::List(out))

@@ -96,3 +96,47 @@ fn rhai_suffix_keeps_the_inner_line_and_reports_the_outer_one() {
     assert!(message.contains("onUpdate"), "{message}");
     assert!(!message.contains("(line 9"), "{message}");
 }
+
+#[test]
+fn a_prop_z_no_camera_draws_is_reported() {
+    use crate::mods::ModRegistry;
+    use crate::mods::scripting::api::{ScriptCommand, ScriptStateSnapshot};
+    use crate::mods::scripting::events::{HookKind, ScriptEvent};
+    use crate::mods::scripting::{ScriptHost, ScriptSource};
+    use crate::mods::store::ModStore;
+
+    let dir = std::env::temp_dir().join(format!("heaven-prop-z-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mods = ModRegistry::discover(dir.clone(), dir.join("mods-missing"));
+    let mut host = ScriptHost::with_registry(mods.clone());
+    let code = r##"fn on_create() {
+        spawn_rect("seen", 10, 10, "#000000", 0, 0, 999);
+        spawn_hud_rect("cover", 10, 10, "#000000", 0, 0, 99999);
+        prop_z("seen", -1500);
+    }"##;
+    host.load_source(
+        "rhai",
+        ScriptSource::inline("z.rhai".to_string(), "demo".to_string(), code.to_string()),
+    )
+    .unwrap();
+    let mut store = ModStore::with_root(&dir);
+    let mut ctx = host.make_context(ScriptStateSnapshot::default(), &mods, &mut store);
+    let mut ev = ScriptEvent::new(HookKind::Create);
+    host.dispatch(&HookKind::Create, &mut ev, &mut ctx);
+    let ctx = host.finalize_context(ctx, &mut store);
+    let warned: Vec<&str> = ctx
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            ScriptCommand::Log { message, .. } if message.contains("will not be drawn") => {
+                Some(message.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(warned.len(), 2, "{warned:?}");
+    assert!(warned[0].contains("'cover'") && warned[0].contains("99999"));
+    assert!(warned[1].contains("'seen'") && warned[1].contains("-1500"));
+}

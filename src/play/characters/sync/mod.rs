@@ -1,4 +1,4 @@
-mod render;
+pub(crate) mod render;
 mod trail;
 mod underlay;
 
@@ -10,7 +10,7 @@ use crate::play::types::PlayPhase;
 use crate::utils::conductor::advance_step_range;
 use crate::utils::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
-use super::behavior::CharacterActor;
+use super::behavior::{CharacterActor, CompositeRtCamera};
 use super::spawn::{CharacterPartVisual, CharacterTrailVisual, CompositeAffine2d};
 use render::{ensure_pixel_sampler, sync_actor_visuals};
 use underlay::{ParentMirrorState, capture_mirror_state, role_index, sync_underlay_actors};
@@ -154,5 +154,27 @@ pub fn sync_characters(
             &mut parts,
             &mut trails,
         );
+    }
+}
+
+/// Turns off the offscreen camera of a character drawn through a render target (an Animate
+/// atlas with a shader) while the character is hidden. Left running with nothing to draw, it
+/// tinted the whole stage with the shader's colour (QT hidden by `char_visible` in Blissful
+/// Erect). Runs only while the song is not paused, after `sync_pause_power_mode` has turned
+/// every render-target camera back on.
+pub fn sync_character_rt_cameras(
+    actors: Query<&CharacterActor>,
+    mut cameras: Query<&mut Camera, With<CompositeRtCamera>>,
+) {
+    for actor in &actors {
+        let Some(rt) = actor.composite_rt.as_ref() else {
+            continue;
+        };
+        let visible = actor.slot.visible && actor.mod_visible;
+        if let Ok(mut camera) = cameras.get_mut(rt.camera_entity)
+            && camera.is_active != visible
+        {
+            camera.is_active = visible;
+        }
     }
 }

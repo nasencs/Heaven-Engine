@@ -171,3 +171,190 @@ fn list_song_replays_reads_hrp_files_newest_first() {
     assert!(list_song_replays(Some(&store), "missing-song").is_empty());
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn instrumental_choices_are_named_like_vslice() {
+    use crate::scripting::value::ScriptValue;
+    use crate::ui::menu_scripts::InstrumentalChoice;
+
+    assert_eq!(InstrumentalChoice::of_id("").name, "Default");
+    assert_eq!(InstrumentalChoice::of_id("pico").name, "Pico");
+    assert_eq!(InstrumentalChoice::of_id("bf MIX").name, "Bf Mix");
+
+    let mut named = std::collections::BTreeMap::new();
+    named.insert("id".to_string(), ScriptValue::from("legacy"));
+    named.insert("name".to_string(), ScriptValue::from("OLD"));
+    let list = ScriptValue::List(vec![
+        ScriptValue::from(""),
+        ScriptValue::Map(named),
+        ScriptValue::Int(3),
+        ScriptValue::from(""),
+    ]);
+    let choices = InstrumentalChoice::list_from_script(&list);
+    let pairs: Vec<(&str, &str)> = choices
+        .iter()
+        .map(|c| (c.id.as_str(), c.name.as_str()))
+        .collect();
+    // The number is skipped and the repeated id kept once.
+    assert_eq!(pairs, [("", "Default"), ("legacy", "OLD")]);
+}
+
+#[test]
+fn freeplay_scripts_choose_instrumentals_and_redirect_the_launch() {
+    use crate::ui::menu_scripts::{FreeplayPick, MenuScriptRuntime, ScriptSongLaunch};
+
+    let rhai = r##"
+        fn on_freeplay_instrumentals(e) {
+            if e.song == "obliterated" && e.level == "QTWeek" {
+                e.instrumentals = ["", #{ id: "legacy", name: "LEGACY" }, "revox mix"];
+                set_freeplay_text("instrumental", "VOICE TRACK");
+            }
+        }
+        fn on_freeplay_confirm(e) {
+            if e.instrumental == "legacy" {
+                e.cancel();
+                load_song(e.song, e.difficulty, "legacy");
+            }
+        }
+    "##;
+    let lua = r#"
+        function on_freeplay_instrumentals(e)
+            if e.song == "obliterated" and e.level == "QTWeek" then
+                e.instrumentals = { "", { id = "legacy", name = "LEGACY" }, "revox mix" }
+                set_freeplay_text("instrumental", "VOICE TRACK")
+            end
+        end
+        function on_freeplay_confirm(e)
+            if e.instrumental == "legacy" then
+                e:cancel()
+                load_song(e.song, e.difficulty, "legacy")
+            end
+        end
+    "#;
+    let mods = empty_registry();
+    for (ext, src) in [("rhai", rhai), ("lua", lua)] {
+        let mut host = ScriptHost::with_default_backends();
+        host.load_source(
+            ext,
+            ScriptSource::inline(format!("inst.{ext}"), "test", src),
+        )
+        .expect("script should compile");
+        let mut runtime = MenuScriptRuntime::with_host(host);
+        let mut store = ModStore::default();
+        let mut look = MenuScriptLook::default();
+        let pick = |song_id: &'static str, level: &'static str| FreeplayPick {
+            song_id,
+            difficulty: "hard",
+            variation: "default",
+            character: "bf",
+            level,
+            random: false,
+        };
+
+        let generation = look.generation;
+        let choices = runtime.dispatch_freeplay_instrumentals(
+            &mods,
+            &mut store,
+            &mut look,
+            &pick("obliterated", "QTWeek"),
+            &[],
+        );
+        let pairs: Vec<(&str, &str)> = choices
+            .iter()
+            .map(|c| (c.id.as_str(), c.name.as_str()))
+            .collect();
+        assert_eq!(
+            pairs,
+            [
+                ("", "Default"),
+                ("legacy", "LEGACY"),
+                ("revox mix", "Revox Mix")
+            ],
+            "{ext}"
+        );
+        assert_eq!(
+            look.freeplay_text("instrumental"),
+            Some("VOICE TRACK"),
+            "{ext}"
+        );
+        // The selector's label is read live: the Freeplay screen is not rebuilt for it.
+        assert_eq!(look.generation, generation, "{ext}");
+
+        // Untouched by scripts: the chart's own instrumental, then its alternates.
+        let choices = runtime.dispatch_freeplay_instrumentals(
+            &mods,
+            &mut store,
+            &mut look,
+            &pick("blissful", ""),
+            &["pico".to_string()],
+        );
+        let ids: Vec<&str> = choices.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["", "pico"], "{ext}");
+
+        let canceled = runtime.dispatch_freeplay_confirm(
+            &mods,
+            &mut store,
+            &mut look,
+            &pick("obliterated", "QTWeek"),
+            "",
+        );
+        assert!(!canceled, "{ext}");
+        assert_eq!(look.take_requested_launch(), None, "{ext}");
+
+        let canceled = runtime.dispatch_freeplay_confirm(
+            &mods,
+            &mut store,
+            &mut look,
+            &pick("obliterated", "QTWeek"),
+            "legacy",
+        );
+        assert!(canceled, "{ext}");
+        assert_eq!(
+            look.take_requested_launch(),
+            Some(ScriptSongLaunch {
+                song_id: "obliterated".to_string(),
+                difficulty: Some("hard".to_string()),
+                variation: Some("legacy".to_string()),
+                instrumental: String::new(),
+            }),
+            "{ext}"
+        );
+    }
+}
+
+#[test]
+fn scripts_replace_freeplay_ratings_per_song_or_chart() {
+    let mut look = MenuScriptLook::default();
+    let set = |look: &mut MenuScriptLook, slot: &str, text: &str| {
+        look.apply(&crate::scripting::api::ScriptCommand::SetFreeplayText {
+            slot: slot.to_string(),
+            text: text.to_string(),
+        })
+    };
+    let generation = look.generation;
+    assert!(set(&mut look, "rating:obliterated:erect", "??"));
+    assert!(set(&mut look, "rating:blissful", "!!"));
+    assert_eq!(
+        look.freeplay_rating_text("obliterated", "erect"),
+        Some("??")
+    );
+    assert_eq!(look.freeplay_rating_text("obliterated", "hard"), None);
+    assert_eq!(
+        look.freeplay_rating_text("blissful", "pico-hard"),
+        Some("!!")
+    );
+    assert!(set(&mut look, "card:2", "COLLAB"));
+    assert_eq!(look.freeplay_text("card:2"), Some("COLLAB"));
+    assert_eq!(
+        look.generation, generation,
+        "ratings and card texts update live"
+    );
+    assert!(set(&mut look, "rating:blissful", ""));
+    assert_eq!(look.freeplay_rating_text("blissful", "hard"), None);
+    // Other slots still rebuild the screen, only when they change.
+    assert!(set(&mut look, "title", "QT"));
+    let after_title = look.generation;
+    assert_ne!(after_title, generation);
+    assert!(set(&mut look, "title", "QT"));
+    assert_eq!(look.generation, after_title);
+}

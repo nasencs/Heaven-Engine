@@ -36,6 +36,8 @@ pub struct PendingSongLaunch {
     pub song_id: String,
     pub difficulty: String,
     pub variation: String,
+    /// Alternate instrumental id (`audio.altInstrumentals`); empty for the chart's own.
+    pub instrumental: String,
     pub story_mode: bool,
     pub playlist_songs: Vec<String>,
     /// Level name for the results screen (story mode).

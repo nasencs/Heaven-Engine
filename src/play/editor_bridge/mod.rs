@@ -286,6 +286,7 @@ pub fn patch_notes_in_memory(
                     kind: p.kind.clone(),
                     low_priority: false,
                     scoreable: true,
+                    params: None,
                 })
             })
             .collect();
@@ -947,6 +948,7 @@ pub fn handle_menu_request(
                 song_id: song_id.clone(),
                 difficulty: difficulty.clone(),
                 variation: variation.clone(),
+                instrumental: String::new(),
                 story_mode: false,
                 playlist_songs: Vec::new(),
                 level_title: None,

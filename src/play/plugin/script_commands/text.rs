@@ -48,6 +48,50 @@ fn resolve_text_font(raw_font: &str, mods: &ModRegistry, asset_server: &AssetSer
     asset_server.load::<Font>(asset_path).into()
 }
 
+/// A coloured part of a script text (`set_text_spans`), a `TextSpan` child of its `Text2d`.
+#[derive(Component)]
+pub(crate) struct ScriptTextSpan;
+
+/// Replaces the coloured parts of the script text `ent` with `spans` (none: plain text again).
+/// The parts use the text's font and size at the time of the call.
+fn replace_text_spans(world: &mut World, ent: Entity, spans: &[(String, [f32; 4])]) {
+    let old: Vec<Entity> = world
+        .get::<Children>(ent)
+        .map(|children| {
+            children
+                .iter()
+                .filter(|child| world.get::<ScriptTextSpan>(*child).is_some())
+                .collect()
+        })
+        .unwrap_or_default();
+    for child in old {
+        world.despawn(child);
+    }
+    let Some(font) = world.get::<TextFont>(ent).cloned() else {
+        return;
+    };
+    if let Some(mut txt) = world.get_mut::<DynamicScriptText>(ent) {
+        txt.has_spans = !spans.is_empty();
+    }
+    if spans.is_empty() {
+        return;
+    }
+    if let Some(mut t2d) = world.get_mut::<Text2d>(ent) {
+        t2d.clear();
+    }
+    for (text, c) in spans {
+        let child = world
+            .spawn((
+                TextSpan::new(text.clone()),
+                font.clone(),
+                TextColor(Color::srgba(c[0], c[1], c[2], c[3])),
+                ScriptTextSpan,
+            ))
+            .id();
+        world.entity_mut(ent).add_child(child);
+    }
+}
+
 pub(crate) fn handle_text_cmd(
     cmd: &ScriptCommand,
     commands: &mut Commands,
@@ -101,6 +145,7 @@ pub(crate) fn handle_text_cmd(
                     scroll_factor: if *hud { [0.0, 0.0] } else { [1.0, 1.0] },
                     z_layer: *z,
                     visible: true,
+                    has_spans: false,
                 },
             ));
             if *hud {
@@ -110,9 +155,13 @@ pub(crate) fn handle_text_cmd(
         }
         ScriptCommand::SetText { id, text } => {
             let mut matched = false;
-            for (_, txt, mut t2d, _, _, _, _) in texts.iter_mut() {
+            for (ent, txt, mut t2d, _, _, _, _) in texts.iter_mut() {
                 if txt.id == *id {
                     **t2d = text.clone();
+                    if txt.has_spans {
+                        commands
+                            .queue(move |world: &mut World| replace_text_spans(world, ent, &[]));
+                    }
                     matched = true;
                 }
             }
@@ -122,7 +171,19 @@ pub(crate) fn handle_text_cmd(
                     if let Some(mut t2d) = world.get_mut::<Text2d>(ent) {
                         **t2d = next_text;
                     }
+                    replace_text_spans(world, ent, &[]);
                 });
+            }
+        }
+        ScriptCommand::SetTextSpans { id, spans } => {
+            let target = texts
+                .iter()
+                .find(|(_, txt, ..)| txt.id == *id)
+                .map(|(ent, ..)| ent)
+                .or_else(|| pending_texts.get(id).copied());
+            if let Some(ent) = target {
+                let spans = spans.clone();
+                commands.queue(move |world: &mut World| replace_text_spans(world, ent, &spans));
             }
         }
         ScriptCommand::SetTextStyle {

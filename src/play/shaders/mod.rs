@@ -3,6 +3,7 @@ pub mod defs;
 pub mod glsl;
 pub mod material;
 pub mod rain_post;
+pub mod stage_blend_mask;
 pub mod stage_blend_post;
 pub mod systems;
 
@@ -84,7 +85,15 @@ fn cleanup_stage_shaders_when_exited(
     managed: Query<Entity, With<ManagedSpriteShader>>,
     overlays: Query<Entity, With<stage_blend_post::StagePostOverlayProp>>,
     cameras: ExitShaderCamerasQuery,
+    mask_cameras: Query<Entity, With<stage_blend_mask::StageOverlayMaskCamera>>,
+    mut masks: ResMut<stage_blend_mask::StageOverlayMasks>,
 ) {
+    for entity in &mask_cameras {
+        commands.entity(entity).despawn();
+    }
+    if !mask_cameras.is_empty() {
+        *masks = stage_blend_mask::StageOverlayMasks::default();
+    }
     if !runtime.attached
         && runtime.rain_spec.is_none()
         && runtime.stage_id.is_empty()
@@ -124,7 +133,8 @@ fn cleanup_stage_shaders_when_exited(
 impl Plugin for FunkinShadersPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PendingShaderCommands>()
-            .init_resource::<StageShaderRuntime>();
+            .init_resource::<StageShaderRuntime>()
+            .init_resource::<stage_blend_mask::StageOverlayMasks>();
 
         if !self.enabled {
             app.add_systems(
@@ -156,6 +166,7 @@ impl Plugin for FunkinShadersPlugin {
                     attach_stage_and_character_shaders,
                     ApplyDeferred,
                     update_stage_shaders,
+                    stage_blend_mask::sync_stage_overlay_masks,
                     sync_stage_blend_post,
                 )
                     .chain()
@@ -165,6 +176,11 @@ impl Plugin for FunkinShadersPlugin {
                     .run_if(crate::play::plugin::play_not_paused),
                 cleanup_stage_shaders_when_exited.run_if(not(crate::ui::in_play_scene)),
             ),
+        )
+        .add_systems(
+            PostUpdate,
+            stage_blend_mask::follow_stage_camera_with_masks
+                .before(bevy::transform::TransformSystems::Propagate),
         );
     }
 }

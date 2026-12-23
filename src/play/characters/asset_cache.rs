@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use crate::animations::animate_atlas::AnimateAtlas;
-use crate::animations::atlas_composite::build_composite_clip;
+use crate::animations::atlas_composite::{build_composite_clip, character_frame_label_missing};
 use crate::animations::base::BaseAnimationData;
 use crate::animations::{AnimationController, AtlasSettings, PackerAtlas, SparrowAtlas};
 use crate::core::render::texture_quality::{TextureLoad, load_texture};
@@ -394,6 +394,13 @@ pub(super) fn load_composite_anim(
     else {
         return;
     };
+    if character_frame_label_missing(&atlas, anim) {
+        warn!(
+            "character animation '{}': no frame label '{}' in {rel_path}; it is not added",
+            anim.name, anim.prefix
+        );
+        return;
+    }
     let Some(clip) = build_composite_clip(&atlas, &indices, anim) else {
         return;
     };

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use crate::scripting::api::{ScriptCommand, ScrollVelocityPoint};
 use crate::scripting::value::ScriptValue;
 
@@ -736,6 +738,11 @@ fn api_add_note(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptV
         dir: arg_usize(args, 1)?,
         length_ms: arg_f64(args, 2)?.max(0.0),
         kind: arg_str(args, 3)?.to_string(),
+        params: match args.get(4) {
+            None | Some(ScriptValue::Null) => BTreeMap::new(),
+            Some(ScriptValue::Map(map)) => map.clone(),
+            Some(_) => return Err("add_note: params must be a map".to_string()),
+        },
     });
     Ok(ScriptValue::Null)
 }
@@ -783,6 +790,12 @@ fn api_play_snd(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptV
     } else {
         1.0
     };
+    let start_ms = if args.len() >= 6 {
+        let ms = arg_f64(args, 5)?;
+        if ms.is_finite() { ms.max(0.0) } else { 0.0 }
+    } else {
+        0.0
+    };
     ctx.snapshot.sound_volumes.insert(tag.clone(), volume);
     // Playing from the call on, so `snd_playing` right after `play_snd` is true.
     if !ctx.snapshot.active_sounds.contains(&tag) {
@@ -794,6 +807,7 @@ fn api_play_snd(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptV
         volume,
         looped,
         pitch,
+        start_ms,
     });
     Ok(ScriptValue::Null)
 }
@@ -847,6 +861,25 @@ fn api_snd_playing(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Scri
 
 fn api_end_song(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValue, String> {
     ctx.commands.push(ScriptCommand::EndSong);
+    Ok(ScriptValue::Null)
+}
+fn api_exit_song(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    use crate::ui::menu_shared::MenuReturnScreen;
+    let screen = if args.is_empty() {
+        MenuReturnScreen::Root
+    } else {
+        match arg_str(args, 0)?.trim().to_ascii_lowercase().as_str() {
+            "" | "main" | "main_menu" | "root" => MenuReturnScreen::Root,
+            "story" | "story_mode" => MenuReturnScreen::StorySelect,
+            "freeplay" => MenuReturnScreen::FreeplaySelect,
+            other => {
+                return Err(format!(
+                    "exit_song: unknown menu '{other}' (expected main, story or freeplay)"
+                ));
+            }
+        }
+    };
+    ctx.commands.push(ScriptCommand::ExitSong(screen));
     Ok(ScriptValue::Null)
 }
 fn api_restart_song(ctx: &mut ScriptContext, _: &[ScriptValue]) -> Result<ScriptValue, String> {
@@ -938,7 +971,12 @@ fn api_set_campaign_score(
 
 fn api_load_song(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
     let song_id = arg_str(args, 0)?.to_string();
-    let difficulty = if args.len() >= 2 {
+    // A missing or `nil` argument keeps its default, so later ones can still be given.
+    let given = |idx: usize| {
+        args.get(idx)
+            .is_some_and(|v| !matches!(v, ScriptValue::Null))
+    };
+    let difficulty = if given(1) {
         let raw = arg_str(args, 1)?;
         let id = crate::play::song::difficulty::canonical_difficulty(raw)
             .ok_or_else(|| crate::play::song::difficulty::unsupported_difficulty_message(raw))?;
@@ -946,8 +984,13 @@ fn api_load_song(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Script
     } else {
         None
     };
-    let variation = if args.len() >= 3 {
+    let variation = if given(2) {
         Some(arg_str(args, 2)?.to_string())
+    } else {
+        None
+    };
+    let instrumental = if given(3) {
+        Some(arg_str(args, 3)?.trim().to_string())
     } else {
         None
     };
@@ -955,6 +998,7 @@ fn api_load_song(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Script
         song_id,
         difficulty,
         variation,
+        instrumental,
     });
     Ok(ScriptValue::Null)
 }
@@ -1038,11 +1082,11 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["vocals_vol"], &[1], api_vocals_vol),
         ScriptApiEntry::new(&["p_vocal_vol"], &[1], api_p_vocal_vol),
         ScriptApiEntry::new(&["o_vocal_vol"], &[1], api_o_vocal_vol),
-        ScriptApiEntry::new(&["add_note"], &[4], api_add_note),
+        ScriptApiEntry::new(&["add_note"], &[4, 5], api_add_note),
         ScriptApiEntry::new(&["trigger_event"], &[2], api_trigger_event),
         ScriptApiEntry::new(&["sfx"], &[1, 2], api_sfx),
         ScriptApiEntry::new(&["preload_snd"], &[1], api_preload_snd),
-        ScriptApiEntry::new(&["play_snd"], &[2, 3, 4, 5], api_play_snd),
+        ScriptApiEntry::new(&["play_snd"], &[2, 3, 4, 5, 6], api_play_snd),
         ScriptApiEntry::new(&["stop_snd"], &[1], api_stop_snd),
         ScriptApiEntry::new(&["pause_snd"], &[1], api_pause_snd),
         ScriptApiEntry::new(&["resume_snd"], &[1], api_resume_snd),
@@ -1051,6 +1095,7 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["snd_playing"], &[1], api_snd_playing),
         ScriptApiEntry::new(&["end_song"], &[0], api_end_song),
         ScriptApiEntry::new(&["restart_song"], &[0], api_restart_song),
+        ScriptApiEntry::new(&["exit_song"], &[0, 1], api_exit_song),
         ScriptApiEntry::new(&["pause_song"], &[0], api_pause_song),
         ScriptApiEntry::new(&["resume_song"], &[0], api_resume_song),
         ScriptApiEntry::new(&["seek"], &[1], api_seek),
@@ -1062,21 +1107,75 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["set_playlist"], &[1], api_set_playlist),
         ScriptApiEntry::new(&["campaign_score"], &[0], api_campaign_score),
         ScriptApiEntry::new(&["set_campaign_score"], &[1], api_set_campaign_score),
-        ScriptApiEntry::new(&["load_song"], &[1, 2, 3], api_load_song),
+        ScriptApiEntry::new(&["load_song"], &[1, 2, 3, 4], api_load_song),
+        ScriptApiEntry::new(
+            &["set_pause_music_suffix"],
+            &[1],
+            api_set_pause_music_suffix,
+        ),
+        ScriptApiEntry::new(&["add_pause_credit"], &[1], api_add_pause_credit),
+        ScriptApiEntry::new(&["vibrate"], &[1, 2], api_vibrate),
         ScriptApiEntry::new(
             &["set_gameover_suffix"],
             &[1, 2, 3],
             api_set_gameover_suffix,
         ),
-        ScriptApiEntry::new(&["set_gameover_quote"], &[1], api_set_gameover_quote),
+        ScriptApiEntry::new(&["set_gameover_quote"], &[1, 2, 3], api_set_gameover_quote),
         ScriptApiEntry::new(&["set_gameover_char"], &[1], api_set_gameover_char),
         ScriptApiEntry::new(&["set_gameover_bg"], &[1], api_set_gameover_bg),
         ScriptApiEntry::new(&["set_gameover_music"], &[1, 2], api_set_gameover_music),
         ScriptApiEntry::new(&["set_gameover_sound"], &[1], api_set_gameover_sound),
         ScriptApiEntry::new(&["set_gameover_flash"], &[1, 2], api_set_gameover_flash),
         ScriptApiEntry::new(&["set_gameover_can_exit"], &[1], api_set_gameover_can_exit),
+        ScriptApiEntry::new(
+            &["set_gameover_can_retry"],
+            &[1],
+            api_set_gameover_can_retry,
+        ),
+        ScriptApiEntry::new(&["set_gameover_follow"], &[1], api_set_gameover_follow),
         ScriptApiEntry::new(&["swap_stage"], &[1], api_swap_stage),
     ]
+}
+
+fn api_vibrate(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    let duration_s = arg_f32(args, 0)?;
+    let amplitude = if args.len() >= 2 {
+        arg_f32(args, 1)?
+    } else {
+        1.0
+    };
+    if !duration_s.is_finite() || !amplitude.is_finite() {
+        return Err("vibrate: duration and amplitude must be numbers".to_string());
+    }
+    ctx.commands.push(ScriptCommand::Vibrate {
+        duration_s: duration_s.max(0.0),
+        amplitude: amplitude.clamp(0.0, 1.0),
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_pause_music_suffix(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let suffix = match args.first() {
+        None | Some(ScriptValue::Null) => None,
+        Some(_) => Some(arg_str(args, 0)?.trim().to_string()),
+    };
+    ctx.commands
+        .push(ScriptCommand::SetPauseMusicSuffix(suffix));
+    Ok(ScriptValue::Null)
+}
+
+fn api_add_pause_credit(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let line = arg_str(args, 0)?.trim().to_string();
+    if !line.is_empty() {
+        ctx.commands.push(ScriptCommand::AddPauseCredit(line));
+    }
+    Ok(ScriptValue::Null)
 }
 
 fn api_set_gameover_suffix(
@@ -1109,8 +1208,25 @@ fn api_set_gameover_quote(
     ctx: &mut ScriptContext,
     args: &[ScriptValue],
 ) -> Result<ScriptValue, String> {
-    ctx.commands
-        .push(ScriptCommand::SetGameOverQuote(optional_arg(args, 0)?));
+    let path = optional_arg(args, 0)?;
+    let subtitles = if args.len() >= 2 {
+        optional_arg(args, 1)?
+    } else {
+        None
+    };
+    let delay_s = if args.len() >= 3 {
+        arg_f64(args, 2)?
+    } else {
+        0.0
+    };
+    if !delay_s.is_finite() || delay_s < 0.0 {
+        return Err("expected a delay of zero or more seconds for argument 3".to_string());
+    }
+    ctx.commands.push(ScriptCommand::SetGameOverQuote {
+        path,
+        subtitles,
+        delay_s,
+    });
     Ok(ScriptValue::Null)
 }
 
@@ -1188,6 +1304,24 @@ fn api_set_gameover_can_exit(
 ) -> Result<ScriptValue, String> {
     ctx.commands
         .push(ScriptCommand::SetGameOverCanExit(arg_bool(args, 0)?));
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_gameover_can_retry(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands
+        .push(ScriptCommand::SetGameOverCanRetry(arg_bool(args, 0)?));
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_gameover_follow(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands
+        .push(ScriptCommand::SetGameOverFollow(arg_bool(args, 0)?));
     Ok(ScriptValue::Null)
 }
 

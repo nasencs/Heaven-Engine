@@ -180,15 +180,18 @@ fn parse_mod_pref_def(
                 .max(0.01),
         },
         Some("enum" | "choice" | "select") => {
-            let options = map
+            let (options, labels) = match map
                 .get("options")
                 .or_else(|| map.get("values"))
                 .and_then(ScriptValue::as_list)
-                .map(|list| list.iter().map(ScriptValue::to_display_string).collect())
-                .unwrap_or_default();
-            ModPrefKind::Enum { options }
+            {
+                Some(list) => enum_options(list)?,
+                None => (Vec::new(), Vec::new()),
+            };
+            ModPrefKind::Enum { options, labels }
         }
         Some("string" | "str" | "text") => ModPrefKind::String,
+        Some("key") => ModPrefKind::Key,
         Some(other) => return Err(format!("unsupported mod preference type '{other}'")),
         None => match &default_sv {
             ScriptValue::Bool(_) => ModPrefKind::Bool,
@@ -332,14 +335,43 @@ fn api_mod_pref_percentage(
         .unwrap_or(ScriptValue::Int(default_val)))
 }
 
+/// An enum preference's choices: plain values, or `{id, name}` maps whose `name` is what the
+/// Options menu shows. Returns the values and their labels (empty when none is named).
+fn enum_options(list: &[ScriptValue]) -> Result<(Vec<String>, Vec<String>), String> {
+    let mut options = Vec::with_capacity(list.len());
+    let mut labels = Vec::with_capacity(list.len());
+    for item in list {
+        match item {
+            ScriptValue::Map(choice) => {
+                let id = choice
+                    .get("id")
+                    .and_then(ScriptValue::as_str)
+                    .ok_or("an enum choice map needs a string `id`")?;
+                options.push(id.to_string());
+                labels.push(
+                    choice
+                        .get("name")
+                        .map(ScriptValue::to_display_string)
+                        .unwrap_or_default(),
+                );
+            }
+            other => {
+                options.push(other.to_display_string());
+                labels.push(String::new());
+            }
+        }
+    }
+    if labels.iter().all(String::is_empty) {
+        labels.clear();
+    }
+    Ok((options, labels))
+}
+
 fn api_mod_pref_enum(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
     let key = arg_str(args, 0)?;
     let label = arg_str(args, 1)?;
     let description = arg_str(args, 2)?;
-    let options: Vec<String> = arg_list(args, 3)?
-        .iter()
-        .map(ScriptValue::to_display_string)
-        .collect();
+    let (options, labels) = enum_options(arg_list(args, 3)?)?;
     let default_val = arg_str(args, 4)?;
     let mod_id = current_mod_ns(ctx).to_string();
     ctx.preferences.register_mod_pref(ModPrefDef {
@@ -347,7 +379,7 @@ fn api_mod_pref_enum(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Sc
         key: key.to_string(),
         label: label.to_string(),
         description: description.to_string(),
-        kind: ModPrefKind::Enum { options },
+        kind: ModPrefKind::Enum { options, labels },
         default_value: json!(default_val),
     });
     Ok(ctx
@@ -355,6 +387,43 @@ fn api_mod_pref_enum(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Sc
         .get_mod_pref(&mod_id, key)
         .map(|v| ScriptValue::from_json(&v))
         .unwrap_or_else(|| ScriptValue::String(default_val.to_string())))
+}
+
+fn api_mod_pref_key(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    let key = arg_str(args, 0)?;
+    let label = arg_str(args, 1)?;
+    let description = arg_str(args, 2)?;
+    let default_json = match arg(args, 3)? {
+        ScriptValue::String(name) => json!(name),
+        ScriptValue::List(items) => json!(
+            items
+                .iter()
+                .map(|item| item.as_str().map(str::to_string).ok_or_else(|| {
+                    format!("expected key names in argument 4, got {}", item.type_name())
+                }))
+                .collect::<Result<Vec<_>, _>>()?
+        ),
+        other => {
+            return Err(format!(
+                "expected a key name or an array of them for argument 4, got {}",
+                other.type_name()
+            ));
+        }
+    };
+    let mod_id = current_mod_ns(ctx).to_string();
+    ctx.preferences.register_mod_pref(ModPrefDef {
+        mod_id: mod_id.clone(),
+        key: key.to_string(),
+        label: label.to_string(),
+        description: description.to_string(),
+        kind: ModPrefKind::Key,
+        default_value: default_json,
+    });
+    Ok(ctx
+        .preferences
+        .get_mod_pref(&mod_id, key)
+        .map(|v| ScriptValue::from_json(&v))
+        .unwrap_or(ScriptValue::Null))
 }
 
 fn api_mod_pref_get(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
@@ -511,6 +580,7 @@ pub(super) fn api_entries() -> &'static [ScriptApiEntry] {
         ScriptApiEntry::new(&["mod_pref_number"], &[7], api_mod_pref_number),
         ScriptApiEntry::new(&["mod_pref_percentage"], &[4], api_mod_pref_percentage),
         ScriptApiEntry::new(&["mod_pref_enum"], &[5], api_mod_pref_enum),
+        ScriptApiEntry::new(&["mod_pref_key"], &[4], api_mod_pref_key),
         ScriptApiEntry::new(&["mod_pref"], &[1, 2], api_mod_pref_get),
         ScriptApiEntry::new(&["mod_pref_saved"], &[1, 2], api_mod_pref_get_saved),
         ScriptApiEntry::new(&["mod_pref_set"], &[2, 3, 4], api_mod_pref_set),

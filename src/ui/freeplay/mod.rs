@@ -6,6 +6,7 @@
 //! or a script (`set_freeplay_view`) can require one.
 
 pub(crate) mod genesis;
+pub(crate) mod inst_select;
 pub(crate) mod model;
 pub(crate) mod pico_card;
 pub(crate) mod rank_anim;
@@ -49,6 +50,7 @@ impl Plugin for FreeplayPlugin {
                     vslice::sync_vslice_transition,
                     pico_card::animate_pico_card,
                     transition::apply_vslice_movers,
+                    inst_select::draw_instrumental_select,
                 )
                     .chain()
                     .after(crate::ui::main_menu::tick_main_menu_system),

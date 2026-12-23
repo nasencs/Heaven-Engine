@@ -26,9 +26,9 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "song",
-        signature: "song() / song_len() / diff() / stage()",
+        signature: "song() / song_len() / diff() / stage() / instrumental()",
         category: "song",
-        summary: "Song metadata and length in ms",
+        summary: "Song metadata and length in ms; instrumental() is the alternate instrumental playing (\"\" for the chart's own)",
     },
     ScriptApiDoc {
         name: "bpm",
@@ -74,9 +74,15 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "flow",
-        signature: "end_song() / restart_song() / pause_song() / resume_song() / seek(ms) / countdown(act) / load_song(id)",
+        signature: "end_song() / restart_song() / pause_song() / resume_song() / seek(ms) / countdown(act) / load_song(id[, difficulty[, variation[, instrumental]]]) / exit_song([menu])",
         category: "gameplay",
-        summary: "Song transport, countdown and playlist transitions",
+        summary: "Song transport, countdown, playlist transitions (load_song also starts a song from the menus, with an alternate instrumental) and leaving for a menu (main, story, freeplay)",
+    },
+    ScriptApiDoc {
+        name: "pause_screen",
+        signature: "set_pause_music_suffix(suffix) / add_pause_credit(text)",
+        category: "gameplay",
+        summary: "Pause music breakfast<suffix> (V-Slice PauseSubState.musicSuffix) and extra credit lines under the artist",
     },
     ScriptApiDoc {
         name: "playlist",
@@ -104,9 +110,9 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "hud_elements",
-        signature: "hud_element_visible(name) / hud_element_visible(name, b)",
+        signature: "hud_element_visible(name) / hud_element_visible(name, b) / hud_element_alpha(name) / set_hud_element_alpha(name, alpha[, s, ease])",
         category: "hud",
-        summary: "Show or hide one HUD element: healthBar, healthBarBG, scoreText, iconP1, iconP2, comboPopUps",
+        summary: "Show, hide or fade one HUD element: healthBar, healthBarBG, scoreText, iconP1, iconP2, comboPopUps (no alpha)",
     },
     ScriptApiDoc {
         name: "noteskins",
@@ -136,13 +142,19 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
         name: "popups",
         signature: "popup(judge, combo) / popups_vis(b) / popups_off(x, y)",
         category: "hud",
-        summary: "Judgement and combo popup control",
+        summary: "Judgement and combo popup control; popup() also shows any image the popup skin names in ui.judgments",
     },
     ScriptApiDoc {
         name: "char",
         signature: "play_anim(t, name[, force]) / play_anim_frame(t, name, frame[, force]) / dance(t[, force]) / char_pos(t) / char_flip(t, x, y) / swap_char(role, id)",
         category: "character",
         summary: "Character animations, transform and runtime swap",
+    },
+    ScriptApiDoc {
+        name: "char_dance",
+        signature: "set_idle_suffix(t, suffix) / set_dance_alternate(t, alternate | nil) / pause_anim(t) / resume_anim(t)",
+        category: "character",
+        summary: "Dance animation suffix without touching sing animations (V-Slice idleSuffix), danceLeft/danceRight alternation (shouldAlternate; nil picks it from the animations), and holding a character's or prop's animation on its frame until resumed or another plays",
     },
     ScriptApiDoc {
         name: "preload_char",
@@ -152,9 +164,9 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "notes",
-        signature: "notes() / add_note(t, dir, len, kind) / kill_note(id) / set_note(id, map)",
+        signature: "notes() / add_note(t, dir, len, kind[, params]) / kill_note(id) / set_note(id, map)",
         category: "notes",
-        summary: "Active note inspection and mutation (set_note fields: time, dir, len, kind, scoreable, alpha)",
+        summary: "Active note inspection and mutation (set_note fields: time, dir, len, kind, scoreable, alpha); params are the note's V-Slice parameters by name",
     },
     ScriptApiDoc {
         name: "strums",
@@ -175,6 +187,12 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
         summary: "Dynamic world/HUD props and velocity; `pixel` forces nearest sampling for spawn_sparrow / spawn_atlas",
     },
     ScriptApiDoc {
+        name: "video_props",
+        signature: "spawn_video / spawn_hud_video(id, path, x, y, z) / resume_video(id) / pause_video(id) / seek_video(id, ms)",
+        category: "props",
+        summary: "A video file (path, or with .mp4/.mkv) as a 1280x720 prop centred on x, y, paused on its first frame; prop functions work on it; picture only (ffmpeg), held while the game is paused; on_video_end(e.id) when it ends",
+    },
+    ScriptApiDoc {
         name: "prop_idle_suffix",
         signature: "prop_idle_suffix(id, suffix)",
         category: "props",
@@ -182,9 +200,9 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "spawn_text",
-        signature: "spawn_text(id, s, x, y, sz, hex) / spawn_hud_text(...) / set_text(id, s) / text_style(id, sz, hex)",
+        signature: "spawn_text(id, s, x, y, sz, hex) / spawn_hud_text(...) / set_text(id, s) / set_text_spans(id, [[s, hex], ...]) / text_style(id, sz, hex)",
         category: "text",
-        summary: "World and HUD dynamic text",
+        summary: "World and HUD dynamic text, optionally in coloured parts",
     },
     ScriptApiDoc {
         name: "subtitles",
@@ -200,9 +218,21 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "audio",
-        signature: "play_snd(tag, path[, vol, loop, pitch]) / stop_snd(tag) / pause_snd(tag) / snd_vol(tag, v)",
+        signature: "play_snd(tag, path[, vol, loop, pitch, start_ms]) / stop_snd(tag) / pause_snd(tag) / snd_vol(tag, v)",
         category: "audio",
         summary: "Tagged audio channel playback and control",
+    },
+    ScriptApiDoc {
+        name: "vibrate",
+        signature: "vibrate(s[, amplitude])",
+        category: "input",
+        summary: "Rumble the active controller (haptics preference \"All\" only)",
+    },
+    ScriptApiDoc {
+        name: "char_attach",
+        signature: "char_attach_atlas(t, id, symbol, path[, hide_placeholder]) / char_attach_frame(t, id, frame) / char_attach_pose(t, id, x, y, angle[, scale | sx, sy]) / char_attach_style(t, id, flip_x, alpha) / char_attach_vis(t, id, b)",
+        category: "character",
+        summary: "Animate atlases drawn inside a character's symbol (lip-sync, tails): frame, pose and scale about the centre, style, visibility; hide_placeholder hides what the symbol draws itself",
     },
     ScriptApiDoc {
         name: "audio_fx",
@@ -220,7 +250,7 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
         name: "input",
         signature: "key_down(k) / key_hit(k) / ctrl_down(c) / ctrl_hit(c) / screen_size() / screenshot([name])",
         category: "input",
-        summary: "Keyboard, control, window and capture API",
+        summary: "Keyboard, control, window and capture API; key_down/key_hit/key_up also take an array of key names (true if any matches), such as a mod_pref_key binding",
     },
     ScriptApiDoc {
         name: "vfs",
@@ -236,9 +266,9 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "preferences",
-        signature: "pref(k) / pref_saved(k) / pref_override(k, v) / pref_set(k, v[, save]) / pref_clear_override(k) / mod_pref_register(k, def) / mod_pref(k) / mod_pref_set(k, v[, save])",
+        signature: "pref(k) / pref_saved(k) / pref_override(k, v) / pref_set(k, v[, save]) / pref_clear_override(k) / mod_pref_register(k, def) / mod_pref_key(k, label, desc, default) / mod_pref(k) / mod_pref_set(k, v[, save])",
         category: "preferences",
-        summary: "V-Slice user preferences, session overrides, and mod custom settings",
+        summary: "V-Slice user preferences, session overrides, and mod custom settings; mod_pref_key declares a key binding (a key name or [primary, alternate]) the player rebinds under Options > Controls, read back as a two-name array for key_hit",
     },
     ScriptApiDoc {
         name: "math",
@@ -254,9 +284,9 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "set_shader",
-        signature: "set_shader(t, path) / shader_val(t, k, v) / shader_vec(...) / set_blend(t, m) / clear_shader(t)",
+        signature: "set_shader(t, path) / set_shader_val(t, k, v) / set_shader_vec(...) / set_shader_tex(t, path) / set_blend(t, m) / clear_shader(t) / copy_shader(from, to)",
         category: "shader",
-        summary: "Custom WGSL/WESL or OpenFL GLSL (.frag) shaders, blend modes and presets; GLSL uniforms are set by name with shader_val/shader_vec",
+        summary: "Custom WGSL/WESL or OpenFL GLSL (.frag) shaders, blend modes and presets; GLSL uniforms are set by name with set_shader_val/set_shader_vec; copy_shader gives a target the built-in shader another has now",
     },
     ScriptApiDoc {
         name: "sprite_filters",
@@ -308,7 +338,7 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "cam_shader",
-        signature: "set_cam_shader(cam, path) / cam_shader_val(cam, key, v) / cam_shader_vec(cam, key, x, y[, z, w]) / clear_cam_shader([cam])",
+        signature: "set_cam_shader(cam, path) / set_cam_shader_val(cam, key, v) / set_cam_shader_vec(cam, key, x, y[, z, w]) / clear_cam_shader([cam])",
         category: "shader",
         summary: "Fullscreen WGSL/WESL or OpenFL GLSL (.frag) post-process shaders on game, hud, overlay, or named sub-cameras",
     },
@@ -332,9 +362,9 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "gameover_config",
-        signature: "set_gameover_suffix(music[, sfx[, anim]]) / set_gameover_music(music[, confirm]) / set_gameover_sound(sfx) / set_gameover_quote(path) / set_gameover_char(char_id) / set_gameover_bg(hex) / set_gameover_flash(hex[, dur]) / set_gameover_can_exit(bool)",
+        signature: "set_gameover_suffix(music[, sfx[, anim]]) / set_gameover_music(music[, confirm]) / set_gameover_sound(sfx) / set_gameover_quote(path[, subtitles[, delay_s]]) / set_gameover_char(char_id) / set_gameover_bg(hex) / set_gameover_flash(hex[, dur]) / set_gameover_can_exit(bool) / set_gameover_can_retry(bool) / set_gameover_follow(bool)",
         category: "gameplay",
-        summary: "Customize the Game Over screen: music/loss-sound/animation suffixes, explicit audio, a one-death quote, a replacement character, background color, flash, and whether the player can exit",
+        summary: "Customize the Game Over screen: music/loss-sound/animation suffixes, explicit audio, a one-death quote with optional subtitles and delay, a replacement character, background color, flash, whether the player can exit or retry, and whether the screen or scripts move the camera; on_game_over_confirm picks the confirm animation (e.anim) and fade delay (e.delay) or cancels the retry",
     },
     ScriptApiDoc {
         name: "set_strum_alpha",
@@ -344,9 +374,21 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "freeplay_modding",
-        signature: "set_freeplay_locked(song_id, locked) / set_freeplay_order(song_id, priority) / set_freeplay_view(view) / set_freeplay_style(style_id) / set_freeplay_bg(path) / set_freeplay_backing_color(hex) / set_freeplay_hidden(song_id, hidden) / set_freeplay_text(slot, text) / spawn_freeplay_sprite(tag, path[, x, y[, scale[, z]]])",
+        signature: "set_freeplay_locked(song_id, locked) / set_freeplay_order(song_id, priority) / set_story_level_order(level_id, priority) / set_freeplay_view(view) / set_freeplay_style(style_id) / set_freeplay_bg(path) / set_freeplay_backing_color(hex) / set_freeplay_hidden(song_id, hidden) / set_freeplay_text(slot, text) / spawn_freeplay_sprite(tag, path[, x, y[, scale[, z]]])",
         category: "menu",
-        summary: "Lock/unlock, hide, or reorder songs in Freeplay; choose view ('vslice'/'genesis'), style, background image, backing color, header/capsule texts ('title', 'ost', 'hint', 'capsule:<song_id>'), and custom sprites (empty path removes)",
+        summary: "Lock/unlock, hide, or reorder songs in Freeplay; choose view ('vslice'/'genesis'), style, background image, backing color, texts ('title', 'ost', 'hint', 'capsule:<song_id>', live 'rating:<song_id>[:<difficulty>]', 'card:1'..'card:3', 'instrumental'), and custom sprites (empty path removes)",
+    },
+    ScriptApiDoc {
+        name: "progress",
+        signature: "song_beaten(song[, difficulties[, variation]]) / level_beaten(level[, difficulties[, variation]])",
+        category: "menu",
+        summary: "V-Slice Save.hasBeatenSong / hasBeatenLevel: whether the save has a positive score on any of the difficulties (easy, normal and hard when nil or left out), in menus and songs",
+    },
+    ScriptApiDoc {
+        name: "date",
+        signature: "date()",
+        category: "system",
+        summary: "Local date and time: {year, month (1-12), day, hour, minute, second, weekday (0 = Sunday)}",
     },
     ScriptApiDoc {
         name: "title_modding",
@@ -356,9 +398,9 @@ pub const SCRIPT_API_CATALOG: &[ScriptApiDoc] = &[
     },
     ScriptApiDoc {
         name: "story_level_overrides",
-        signature: "set_story_level_songs(level_id, songs) / set_story_level_title(level_id, path) / set_story_level_bg(level_id, hex) / set_story_level_name(level_id, name) / set_story_level_prop(level_id, index, asset_path) / set_story_level_variations(level_id, variations) / set_story_selector_arrows(level_id, atlas_path, idle_prefix, toggle_prefix) / set_story_variation_nametag(level_id, variation, asset_path, scale_x, scale_y, off_x, off_y) / story_variation()",
+        signature: "set_story_level_songs(level_id, songs) / set_story_level_tracks(level_id, names) / set_story_level_title(level_id, path) / set_story_level_bg(level_id, hex) / set_story_level_name(level_id, name) / set_story_level_prop(level_id, index, asset_path) / set_story_level_variations(level_id, variations) / set_story_selector_arrows(level_id, atlas_path, idle_prefix, toggle_prefix) / set_story_variation_nametag(level_id, variation, asset_path, scale_x, scale_y, off_x, off_y) / story_variation()",
         category: "menu",
-        summary: "Dynamically override a Story Mode week's song playlist, title image, background hex color, display name, prop asset paths, selectable variations (cycled with Q/E), custom variation selector arrows, or custom variation nametags; story_variation() returns the selected variation",
+        summary: "Dynamically override a Story Mode week's song playlist, the names listed under TRACKS, title image, background hex color, display name, prop asset paths, selectable variations (cycled with Q/E), custom variation selector arrows, or custom variation nametags; story_variation() returns the selected variation",
     },
     ScriptApiDoc {
         name: "prop_clip",
@@ -393,16 +435,19 @@ pub fn generate_lua_definitions() -> String {
          ---@field name? string Event name (`on_event`).\n\
          ---@field value? any Event payload (`on_event`).\n\
          ---@field lane? integer Note lane 0..3 (`on_hit`, `on_opp_hit`, `on_miss`).\n\
-         ---@field direction? integer Alias of `lane`.\n\
+         ---@field dir? integer Alias of `lane`.\n\
          ---@field kind? string Note kind (`on_hit`, `on_opp_hit`, `on_miss`).\n\
-         ---@field rating? string Judgement name (`on_hit`).\n\
+         ---@field judgement? string Judgement name (`on_hit`).\n\
+         ---@field params? table<string, any> V-Slice note parameters by name (`on_hit`, `on_opp_hit`, `on_miss`, `on_hold_drop`).\n\
          ---@field state? string Active menu screen (`on_state_change_end`, `on_menu_update`, `on_freeplay_*`).\n\
-         ---@field level? string Story level id (`on_story_change`).\n\
+         ---@field level? string Story level id (`on_story_change`), or the one the Freeplay song is listed under (`on_freeplay_*`).\n\
          ---@field difficulty? string Selected difficulty (`on_story_change`, `on_state_change_end`, `on_freeplay_*`).\n\
          ---@field song? string Selected song id (`on_freeplay_select`, `on_freeplay_confirm`, `on_freeplay_close`).\n\
          ---@field variation? string Selected chart variation (`on_freeplay_select`, `on_freeplay_confirm`, `on_freeplay_close`).\n\
          ---@field character? string Active playable character id (`on_freeplay_*`).\n\
-         ---@field random? boolean Whether the Random capsule is selected (`on_freeplay_select`, `on_freeplay_confirm`).\n\n\
+         ---@field random? boolean Whether the Random capsule is selected (`on_freeplay_select`, `on_freeplay_confirm`).\n\
+         ---@field instrumentals? (string|table)[] Instrumentals to choose from: ids (`\"\"` the chart's own) or `{id, name}`; assign a new array (`on_freeplay_instrumentals`).\n\
+         ---@field instrumental? string Alternate instrumental chosen, `\"\"` for the chart's own (`on_freeplay_confirm`).\n\n\
          -- ============================================================================\n\
          -- Canonical Hooks (implement any of these in your script)\n\
          -- ============================================================================\n\
@@ -415,7 +460,7 @@ pub fn generate_lua_definitions() -> String {
          -- function on_beat(e) end            -- e.beat\n\
          -- function on_step(e) end            -- e.step\n\
          -- function on_measure(e) end         -- e.measure\n\
-         -- function on_hit(e) end             -- e.lane, e.kind, e.rating\n\
+         -- function on_hit(e) end             -- e.lane, e.kind, e.judgement\n\
          -- function on_opp_hit(e) end         -- e.lane, e.kind\n\
          -- function on_miss(e) end            -- e.lane, e.kind\n\
          -- function on_ghost_miss(e) end\n\
@@ -424,13 +469,16 @@ pub fn generate_lua_definitions() -> String {
          -- function on_pause() end\n\
          -- function on_resume() end\n\
          -- function on_game_over() end\n\
+         -- function on_game_over_confirm(e) end -- cancelable; e.anim, e.delay (writable)\n\
          -- function on_retry() end\n\
+         -- function on_video_end(e) end       -- e.id (spawn_video)\n\
          -- function on_state_change_end(e) end -- global menu scripts\n\
          -- function on_menu_update(e) end      -- global menu scripts\n\
          -- function on_story_change(e) end     -- global menu scripts\n\
          -- function on_freeplay_open(e) end    -- global menu scripts (e.character)\n\
          -- function on_freeplay_select(e) end  -- global menu scripts (e.song, e.difficulty, e.variation, e.character, e.random)\n\
-         -- function on_freeplay_confirm(e) end -- cancelable (return false or e.cancel())\n\
+         -- function on_freeplay_instrumentals(e) end -- global menu scripts (replace e.instrumentals)\n\
+         -- function on_freeplay_confirm(e) end -- cancelable (return false or e.cancel()); e.instrumental\n\
          -- function on_freeplay_close(e) end   -- global menu scripts\n\n\
          -- ============================================================================\n\
          -- API Reference Overview (from SCRIPT_API_CATALOG)\n\

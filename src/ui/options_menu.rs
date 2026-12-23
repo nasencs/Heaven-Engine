@@ -10,13 +10,13 @@ use bevy::sprite::Anchor;
 use bevy::text::{Justify, TextBounds};
 
 use crate::core::preferences::UserPreferences;
-use crate::core::preferences::registry::{DeviceCapabilities, SettingCategory};
+use crate::core::preferences::registry::DeviceCapabilities;
 use crate::mods::ModRegistry;
 use crate::utils::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
 use super::genesis_style::{ACCENT_CYAN, flx, rect_tl, vcr_font, vcr_text};
 use super::main_menu::{
-    MainMenuState, MainMenuSubScreen, OptionsItem, display_options_items_for_caps,
+    MainMenuState, MainMenuSubScreen, OptionsItem, OptionsTab, display_options_items_for_caps,
 };
 use super::menu_shared::{ActiveScene, AppScene};
 
@@ -75,15 +75,43 @@ fn tab_width(label: &str) -> f32 {
     label.chars().count() as f32 * TAB_FONT * VCR_ADVANCE + TAB_PAD * 2.0
 }
 
-/// Categories that have at least one row, in `SettingCategory::ALL` order.
-fn categories(items: &[OptionsItem]) -> Vec<SettingCategory> {
-    let mut out: Vec<SettingCategory> = Vec::new();
+/// Tabs that have at least one row, in `SettingCategory::ALL` order (one per mod under Mods).
+fn tabs(items: &[OptionsItem]) -> Vec<OptionsTab<'_>> {
+    let mut out: Vec<OptionsTab<'_>> = Vec::new();
     for item in items {
-        if !out.contains(&item.category) {
-            out.push(item.category);
+        if !out.contains(&item.tab()) {
+            out.push(item.tab());
         }
     }
     out
+}
+
+/// A tab's title: the category, or for a mod's tab the mod's title from its manifest.
+fn tab_label(tab: OptionsTab<'_>, mods: &ModRegistry) -> String {
+    match tab.mod_id {
+        Some(id) => mods
+            .mods
+            .iter()
+            .find(|m| m.manifest.id == id)
+            .map(|m| m.manifest.title.trim())
+            .filter(|title| !title.is_empty())
+            .unwrap_or(id)
+            .to_string(),
+        None => tab.category.label().to_string(),
+    }
+}
+
+/// The line shown above the panel on a mod's tab: its title and version.
+fn mod_tab_footer(tab: OptionsTab<'_>, mods: &ModRegistry) -> Option<String> {
+    let id = tab.mod_id?;
+    let manifest = &mods.mods.iter().find(|m| m.manifest.id == id)?.manifest;
+    let title = tab_label(tab, mods);
+    let version = manifest.version.trim();
+    Some(if version.is_empty() {
+        title
+    } else {
+        format!("{title} v{}", version.trim_start_matches(['v', 'V']))
+    })
 }
 
 /// First visible row of a category list of `len` rows so `selected` stays on screen.
@@ -143,6 +171,7 @@ fn draw_options_system(
     let caps = assets.device_caps.as_deref().copied().unwrap_or_default();
     let items = display_options_items_for_caps(
         menu.rebinding_key,
+        menu.rebinding_mod_key.as_ref(),
         &app_scene,
         assets.prefs.as_deref(),
         caps,
@@ -151,21 +180,25 @@ fn draw_options_system(
         return;
     }
     let selected = menu.options_idx.min(items.len() - 1);
-    let cats = categories(&items);
-    let active_cat = items[selected].category;
+    let cats = tabs(&items);
+    let active_cat = items[selected].tab();
     let active_tab = cats.iter().position(|c| *c == active_cat).unwrap_or(0);
+    let labels: Vec<String> = cats
+        .iter()
+        .map(|tab| tab_label(*tab, &assets.mods))
+        .collect();
 
     // Tab row scrolls so the active tab stays inside the nav bar.
     let tabs_left = PANEL_X + 10.0 + NAV_BUTTON + 10.0;
     let tabs_right = PANEL_X + PANEL_W - 10.0 - NAV_BUTTON - 10.0;
     let mut tab_x = Vec::with_capacity(cats.len());
     let mut cursor = 0.0;
-    for cat in &cats {
+    for label in &labels {
         tab_x.push(cursor);
-        cursor += tab_width(cat.label()) + TAB_GAP;
+        cursor += tab_width(label) + TAB_GAP;
     }
     let active_start = tab_x[active_tab];
-    let active_end = active_start + tab_width(cats[active_tab].label());
+    let active_end = active_start + tab_width(&labels[active_tab]);
     let viewport = tabs_right - tabs_left;
     let mut target_scroll = view.tab_scroll;
     if active_start < target_scroll {
@@ -200,9 +233,9 @@ fn draw_options_system(
 
     // Tabs.
     let tab_y = PANEL_Y + (NAV_H - TAB_H) * 0.5;
-    for (i, cat) in cats.iter().enumerate() {
+    for (i, label) in labels.iter().enumerate() {
         let x = tabs_left + tab_x[i] - view.tab_scroll;
-        let w = tab_width(cat.label());
+        let w = tab_width(label);
         if x < tabs_left - 0.5 || x + w > tabs_right + 0.5 {
             continue;
         }
@@ -223,7 +256,7 @@ fn draw_options_system(
         commands.spawn((
             vcr_text(
                 &font,
-                cat.label().to_uppercase(),
+                label.to_uppercase(),
                 TAB_FONT,
                 Color::WHITE,
                 Anchor::CENTER,
@@ -235,11 +268,27 @@ fn draw_options_system(
         ));
     }
 
+    if let Some(footer) = mod_tab_footer(active_cat, &assets.mods) {
+        commands.spawn((
+            vcr_text(
+                &font,
+                footer,
+                16.0,
+                Color::srgba(1.0, 1.0, 1.0, 0.8),
+                Anchor::BOTTOM_LEFT,
+                Justify::Left,
+                flx(PANEL_X, PANEL_Y - 6.0, Z_TEXT),
+            ),
+            OptionsEntity,
+            OptionsDynamic,
+        ));
+    }
+
     // Option cards of the active category.
     let rows: Vec<(usize, &OptionsItem)> = items
         .iter()
         .enumerate()
-        .filter(|(_, item)| item.category == active_cat)
+        .filter(|(_, item)| item.tab() == active_cat)
         .collect();
     let list_x = PANEL_X + LIST_PAD;
     let list_w = PANEL_W - SIDEBAR_W - LIST_PAD * 2.0;
@@ -331,7 +380,7 @@ fn draw_options_system(
     commands.spawn((
         vcr_text(
             &font,
-            item.category.label().to_uppercase(),
+            labels[active_tab].to_uppercase(),
             18.0,
             Color::srgba(1.0, 1.0, 1.0, 0.5),
             Anchor::CENTER,

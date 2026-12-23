@@ -109,6 +109,10 @@ pub enum ShaderScriptCommand {
     ClearShader {
         target: String,
     },
+    CopyShader {
+        from: String,
+        to: String,
+    },
     SetCamShader {
         camera: String,
         path: String,

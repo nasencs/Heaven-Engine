@@ -33,6 +33,8 @@ pub struct DynamicScriptText {
     pub scroll_factor: [f32; 2],
     pub z_layer: f32,
     pub visible: bool,
+    /// Drawn as coloured `TextSpan` children (`set_text_spans`).
+    pub has_spans: bool,
 }
 
 #[derive(Component)]

@@ -11,6 +11,7 @@ pub mod menus;
 pub mod modchart;
 pub mod notes;
 pub mod preferences;
+pub mod progress;
 pub mod scoring;
 pub mod shaders;
 pub mod stage;
@@ -22,7 +23,7 @@ pub use audio_fx::{AudioFxCommand, AudioTarget};
 pub use bindings::{ScriptApiEntry, ScriptApiFn, collect_api_entries, find_api_entry};
 pub use commands::{
     LogLevel, ScriptCommand, ScriptJudgementTier, ScriptPopupStyle, ScriptPropAnimKind,
-    ScrollVelocityPoint,
+    ScrollVelocityPoint, VideoControl,
 };
 pub use context::{
     MAX_CUSTOM_HOOK_DEPTH, NewTimerRequest, ScriptContext, parse_hex_rgba, script_clamp,

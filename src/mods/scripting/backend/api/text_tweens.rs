@@ -68,6 +68,41 @@ fn api_set_text(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptV
     Ok(ScriptValue::Null)
 }
 
+fn api_set_text_spans(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let id = arg_str(args, 0)?;
+    let ScriptValue::List(items) = arg(args, 1)? else {
+        return Err("set_text_spans: expected a list of [text, color] pairs".to_string());
+    };
+    let mut spans = Vec::with_capacity(items.len());
+    for item in items {
+        let ScriptValue::List(pair) = item else {
+            return Err("set_text_spans: each part must be [text, color]".to_string());
+        };
+        let text = pair
+            .first()
+            .map(ScriptValue::to_display_string)
+            .unwrap_or_default();
+        let color = match pair.get(1) {
+            Some(ScriptValue::String(hex)) => parse_hex_rgba(hex),
+            None | Some(ScriptValue::Null) => [1.0; 4],
+            Some(_) => {
+                return Err("set_text_spans: a part's color must be a hex string".to_string());
+            }
+        };
+        spans.push((text, color));
+    }
+    let joined: String = spans.iter().map(|(text, _)| text.as_str()).collect();
+    ctx.snapshot.texts.insert(id.to_string(), joined);
+    ctx.commands.push(ScriptCommand::SetTextSpans {
+        id: id.to_string(),
+        spans,
+    });
+    Ok(ScriptValue::Null)
+}
+
 fn api_get_text(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
     Ok(ScriptValue::String(
         ctx.snapshot
@@ -415,6 +450,7 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["spawn_text"], &[6, 8], api_world_text),
         ScriptApiEntry::new(&["spawn_hud_text"], &[6, 8], api_hud_text),
         ScriptApiEntry::new(&["set_text"], &[2], api_set_text),
+        ScriptApiEntry::new(&["set_text_spans"], &[2], api_set_text_spans),
         ScriptApiEntry::new(&["get_text"], &[1], api_get_text),
         ScriptApiEntry::new(&["text_style"], &[3, 4], api_text_style),
         ScriptApiEntry::new(&["text_font"], &[2], api_text_font),

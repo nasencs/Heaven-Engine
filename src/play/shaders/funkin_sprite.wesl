@@ -473,29 +473,37 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         lin_col.a = select(0.0, max(pre_building_a - fx.time_and_extra.y, 0.0), pre_building_a > 0.0);
     }
 
+@if(TONEMAP_IN_SHADER)
+    lin_col = tonemapping::tone_mapping(lin_col, view.color_grading);
+
+@if(SRGB_OUTPUT) {
+    // sRGB compositing (OpenFL): the blend states work on the encoded colour, so encode first.
+    // Multiply (2u), Screen (3u) and AddSrgb (4u) take premultiplied source RGB; AddSrgb is then
+    // a plain add of the sRGB colour scaled by its alpha, as in Flixel.
+    var out_col = vec4<f32>(out_linear_to_srgb(max(lin_col.rgb, vec3<f32>(0.0))), lin_col.a);
+    if fx.flags.z == 2u || fx.flags.z == 3u || fx.flags.z == 4u {
+        out_col = vec4<f32>(out_col.rgb * out_col.a, out_col.a);
+    }
+    return out_col;
+} @else {
     // Multiply (2u) and Screen (3u) hardware blend states expect premultiplied source RGB
     // so transparent pixels (alpha == 0) leave the destination unchanged.
     if fx.flags.z == 2u || fx.flags.z == 3u {
         lin_col = vec4<f32>(lin_col.rgb * lin_col.a, lin_col.a);
     }
 
-    // AddSrgb (4u): the alpha scales the sRGB colour, as Flixel's additive blend does.
+    // AddSrgb (4u) on a linear target: the light to add so that the sum of the sRGB values
+    // over `filter_6` comes out.
     if fx.flags.z == 4u {
         let scaled = linear_to_srgb(max(lin_col.rgb, vec3<f32>(0.0))) * lin_col.a;
-        // Light to add so that the sum of the sRGB values comes out.
         let under = fx.filter_6.xyz;
         let lit = min(under + scaled, vec3<f32>(1.0));
         lin_col = vec4<f32>(srgb_to_linear(lit) - srgb_to_linear(under), lin_col.a);
     }
 
-@if(TONEMAP_IN_SHADER)
-    lin_col = tonemapping::tone_mapping(lin_col, view.color_grading);
-
-@if(SRGB_OUTPUT)
-    lin_col = vec4<f32>(out_linear_to_srgb(lin_col.rgb), lin_col.a);
-
 @if(OKLAB_OUTPUT)
     lin_col = vec4<f32>(linear_rgb_to_oklab(lin_col.rgb), lin_col.a);
 
     return lin_col;
+}
 }

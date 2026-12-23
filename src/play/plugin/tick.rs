@@ -197,7 +197,7 @@ pub(super) fn tick_play_state(
     }
     let auto_pause_enabled = preferences
         .as_deref()
-        .is_none_or(|p| p.snapshot().auto_pause);
+        .is_some_and(|p| p.snapshot().auto_pause);
     for ev in focus_events.read() {
         let kind = if ev.focused {
             HookKind::FocusGained
@@ -238,11 +238,13 @@ pub(super) fn tick_play_state(
 
     if let Some((song_id, diff_opt, var_opt)) = hud_texts.pending_reload.request.take() {
         let silent = std::mem::take(&mut hud_texts.pending_reload.silent_transition);
+        let instrumental = hud_texts.pending_reload.instrumental.take();
         execute_song_reload(
             &mut commands,
             song_id,
             diff_opt,
             var_opt,
+            instrumental,
             &mut state,
             &mut playlist,
             &mut selection,
@@ -403,11 +405,13 @@ pub(super) fn tick_play_state(
 
     if let Some((song_id, diff_opt, var_opt)) = hud_texts.pending_reload.request.take() {
         let silent = std::mem::take(&mut hud_texts.pending_reload.silent_transition);
+        let instrumental = hud_texts.pending_reload.instrumental.take();
         execute_song_reload(
             &mut commands,
             song_id,
             diff_opt,
             var_opt,
+            instrumental,
             &mut state,
             &mut playlist,
             &mut selection,

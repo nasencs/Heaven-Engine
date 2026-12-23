@@ -144,7 +144,9 @@ pub const SCRIPT_DIR_CHARACTERS: &str = "scripts/characters";
 pub const SCRIPT_DIR_NOTEKINDS: &str = "scripts/notekinds";
 pub const SCRIPT_DIR_EVENTS: &str = "scripts/events";
 pub const RHAI_MAX_OPERATIONS: u64 = 1_000_000;
+/// Time one Lua hook, callback or script load may spend running Lua (engine functions it calls
+/// do not count) before the watchdog stops it. See `scripting::backend::lua_budget`.
+pub const LUA_MAX_CALL_MS: u64 = 250;
+/// How often the Lua watchdog thread looks at running calls.
+pub const LUA_WATCHDOG_POLL_MS: u64 = 25;
 pub const RHAI_MAX_CALL_LEVELS: usize = 64;
-pub const RHAI_MAX_ARRAY_SIZE: usize = 65_536;
-pub const RHAI_MAX_MAP_SIZE: usize = 32_768;
-pub const RHAI_MAX_STRING_SIZE: usize = 1_048_576;

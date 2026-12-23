@@ -16,7 +16,7 @@ pub use api::{
     AudioFxCommand, AudioTarget, LogLevel, PropertyTween, SCRIPT_API_CATALOG, ScriptApiDoc,
     ScriptApiEntry, ScriptApiFn, ScriptCommand, ScriptContext, ScriptMutableState,
     ScriptNoteSnapshot, ScriptPropAnimKind, ScriptStateSnapshot, ScrollVelocityPoint, TweenProp,
-    TweenTarget, collect_api_entries,
+    TweenTarget, VideoControl, collect_api_entries,
 };
 #[allow(unused_imports)]
 pub use backend::{

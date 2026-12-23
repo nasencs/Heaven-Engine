@@ -664,6 +664,7 @@ fn story_mode_advances_through_week_playlist() {
                 song_id: "bopeebo".to_string(),
                 difficulty: "hard".to_string(),
                 variation: "default".to_string(),
+                instrumental: String::new(),
                 story_mode: true,
                 playlist_songs: vec![
                     "bopeebo".to_string(),
@@ -832,6 +833,7 @@ fn freeplay_song_end_with_skip_results_returns_to_freeplay_select() {
                 song_id: "bopeebo".to_string(),
                 difficulty: "hard".to_string(),
                 variation: "default".to_string(),
+                instrumental: String::new(),
                 story_mode: false,
                 playlist_songs: Vec::new(),
                 level_title: None,
@@ -884,6 +886,7 @@ fn freeplay_song_end_opens_results() {
                 song_id: "bopeebo".to_string(),
                 difficulty: "hard".to_string(),
                 variation: "default".to_string(),
+                instrumental: String::new(),
                 story_mode: false,
                 playlist_songs: Vec::new(),
                 level_title: None,
@@ -931,6 +934,7 @@ fn a_finished_freeplay_song_is_saved_and_shows_new_highscore() {
                 song_id: "bopeebo".to_string(),
                 difficulty: "hard".to_string(),
                 variation: "default".to_string(),
+                instrumental: String::new(),
                 story_mode: false,
                 playlist_songs: Vec::new(),
                 level_title: None,
@@ -1195,6 +1199,7 @@ fn a_song_launched_from_the_menu_keeps_the_middlescroll_preference() {
                 song_id: "bopeebo".to_string(),
                 difficulty: "hard".to_string(),
                 variation: "default".to_string(),
+                instrumental: String::new(),
                 story_mode: false,
                 playlist_songs: vec!["bopeebo".to_string()],
                 level_title: None,
@@ -1221,6 +1226,7 @@ fn a_story_level_score_is_saved_after_its_last_song_unless_assisted() {
                 song_id: "bopeebo".to_string(),
                 difficulty: "hard".to_string(),
                 variation: "default".to_string(),
+                instrumental: String::new(),
                 story_mode: true,
                 playlist_songs: vec!["bopeebo".to_string(), "fresh".to_string()],
                 level_title: Some("Daddy Dearest".to_string()),
@@ -1290,6 +1296,7 @@ fn botplay_practice_chosen_rates_and_replays_do_not_save_scores() {
                 song_id: "bopeebo".to_string(),
                 difficulty: "hard".to_string(),
                 variation: "default".to_string(),
+                instrumental: String::new(),
                 story_mode: false,
                 playlist_songs: Vec::new(),
                 level_title: None,
@@ -1365,6 +1372,7 @@ fn a_finished_song_writes_a_replay_with_every_key_but_pause() {
                 song_id: "bopeebo".to_string(),
                 difficulty: "hard".to_string(),
                 variation: "default".to_string(),
+                instrumental: String::new(),
                 story_mode: false,
                 playlist_songs: Vec::new(),
                 level_title: None,
@@ -1440,6 +1448,7 @@ fn a_finished_song_writes_a_replay_with_every_key_but_pause() {
                 song_id: "bopeebo".to_string(),
                 difficulty: "hard".to_string(),
                 variation: "default".to_string(),
+                instrumental: String::new(),
                 story_mode: false,
                 playlist_songs: Vec::new(),
                 level_title: None,
@@ -1495,4 +1504,78 @@ fn leaving_a_song_waits_for_the_stickers_to_cover_it() {
         assert!(covering(&app), "the stickers come off over the menu");
         assert!(!app.world().resource::<AppScene>().exit_to_menu_requested);
     });
+}
+
+#[test]
+fn a_launch_with_an_instrumental_the_chart_lacks_plays_its_own() {
+    run_on_audio_thread(|| {
+        let (mut app, _) = build_portable_test_app(ActiveScene::Play);
+        app.world_mut().resource_mut::<AppScene>().pending_launch =
+            Some(crate::ui::menu_shared::PendingSongLaunch {
+                song_id: "bopeebo".to_string(),
+                difficulty: "hard".to_string(),
+                variation: "default".to_string(),
+                instrumental: "legacy".to_string(),
+                story_mode: false,
+                playlist_songs: Vec::new(),
+                level_title: None,
+                level_id: None,
+                replay: None,
+            });
+        app.update();
+        let state = app.world().resource::<PlayState>();
+        assert_eq!(state.chart.song_id, "bopeebo");
+        assert_eq!(state.current_instrumental, "");
+        assert_eq!(state.chart.audio.instrumental["inst"].file, "Inst.ogg");
+        assert_eq!(
+            app.world()
+                .resource::<crate::play::song::SongSelection>()
+                .instrumental,
+            ""
+        );
+    });
+}
+
+#[test]
+fn popups_on_screen_go_away_on_game_over() {
+    use crate::play::hud::popups::{PopupKind, PopupVisual};
+    use crate::play::types::PlayPhase;
+    use crate::utils::easing::EaseKind;
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    let mut state = PlayState::new(PlayStateParams::default());
+    state.is_in_countdown = false;
+    state.starting_song = false;
+    state.phase = PlayPhase::GameOver;
+    app.insert_resource(state);
+    app.add_systems(Update, sync_popups);
+    let popup = app
+        .world_mut()
+        .spawn((
+            PopupVisual {
+                kind: PopupKind::Rating(0),
+                active: true,
+                vx: 0.0,
+                vy: 0.0,
+                accel_y: 0.0,
+                age_s: 0.0,
+                delay_s: 1.0,
+                fade_s: 0.2,
+                base_alpha: 1.0,
+                is_pixel: false,
+                base_scale: 1.0,
+                pulse_scale: 1.0,
+                pulse_s: 0.0,
+                pulse_ease: EaseKind::Linear,
+            },
+            Sprite::default(),
+            Transform::default(),
+            Visibility::Visible,
+        ))
+        .id();
+    app.update();
+    let world = app.world();
+    assert!(!world.get::<PopupVisual>(popup).unwrap().active);
+    assert_eq!(world.get::<Visibility>(popup), Some(&Visibility::Hidden));
 }

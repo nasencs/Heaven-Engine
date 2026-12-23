@@ -163,8 +163,8 @@ impl RhaiEvent {
         self.with_inner(|e| e.canceled)
     }
 
-    pub fn kind_name(&mut self) -> String {
-        self.with_inner(|e| e.kind.canonical_name().to_string())
+    pub fn kind_value(&mut self) -> Dynamic {
+        script_value_into_rhai(self.with_inner(|e| e.kind_value()))
     }
 
     pub fn has(&mut self, key: &str) -> bool {
@@ -194,7 +194,10 @@ pub(super) fn register_event_type(engine: &mut Engine) {
     engine.register_fn("is_canceled", RhaiEvent::is_canceled);
     engine.register_get("canceled", RhaiEvent::is_canceled);
     engine.register_get("cancelled", RhaiEvent::is_canceled);
-    engine.register_get("kind", RhaiEvent::kind_name);
+    engine.register_get("kind", RhaiEvent::kind_value);
+    engine.register_set("kind", |ev: &mut RhaiEvent, val: Dynamic| {
+        ev.set("kind", val)
+    });
     engine.register_fn("has", RhaiEvent::has);
     engine.register_fn("get", RhaiEvent::get);
     engine.register_fn("set", RhaiEvent::set);

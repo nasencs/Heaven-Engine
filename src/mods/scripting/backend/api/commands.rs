@@ -1,5 +1,8 @@
+use std::collections::BTreeMap;
+
 use crate::animations::BaseAnimationData;
 use crate::play::hud::subtitles::{SubtitleConfigPatch, SubtitleCue};
+use crate::scripting::value::ScriptValue;
 
 use super::audio_fx::AudioFxCommand;
 use super::tweens::TweenProp;
@@ -10,6 +13,14 @@ pub enum ScriptPropAnimKind {
     Rect,
     Sparrow,
     Atlas,
+}
+
+/// What a script does to a video prop (`resume_video`, `pause_video`, `seek_video`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VideoControl {
+    Resume,
+    Pause,
+    Seek { time_ms: f64 },
 }
 
 #[derive(Debug, Clone)]
@@ -69,6 +80,13 @@ pub enum ScriptCommand {
     SetScoreText(Option<String>),
     SetHudVisible(bool),
     /// Shows or hides one HUD element without touching the rest of the HUD.
+    /// `set_hud_element_alpha`: fade one HUD element (never the popups).
+    SetHudElementAlpha {
+        element: crate::play::hud::elements::HudElement,
+        alpha: f32,
+        duration_s: f64,
+        ease: String,
+    },
     SetHudElementVisible {
         element: crate::play::hud::elements::HudElement,
         visible: bool,
@@ -280,6 +298,18 @@ pub enum ScriptCommand {
         z: f32,
         hud: bool,
     },
+    /// `spawn_video` / `spawn_hud_video`: a prop showing a video, paused on its first frame.
+    SpawnVideo {
+        id: String,
+        path: String,
+        pos: [f32; 2],
+        z: f32,
+        hud: bool,
+    },
+    ControlVideo {
+        id: String,
+        control: VideoControl,
+    },
     SpawnAnimatedProp {
         id: String,
         path: String,
@@ -353,6 +383,11 @@ pub enum ScriptCommand {
     SetText {
         id: String,
         text: String,
+    },
+    /// `set_text_spans`: the text as coloured parts (text, RGBA); replaces `set_text`'s text.
+    SetTextSpans {
+        id: String,
+        spans: Vec<(String, [f32; 4])>,
     },
     SetTextStyle {
         id: String,
@@ -489,6 +524,8 @@ pub enum ScriptCommand {
         volume: f32,
         looped: bool,
         pitch: f32,
+        /// Where the sound starts, in milliseconds.
+        start_ms: f64,
     },
     StopSound(String),
     /// Audio effects, buses and pan (see `api::audio_fx`).
@@ -525,10 +562,14 @@ pub enum ScriptCommand {
         songs: Option<Vec<String>>,
         score: Option<i32>,
     },
+    /// Plays a song: in a song, switches to it; on the menus, starts it like a Freeplay pick.
     LoadSong {
         song_id: String,
         difficulty: Option<String>,
         variation: Option<String>,
+        /// Alternate instrumental id (`""` for the chart's own); `None` keeps the current one
+        /// when the song stays the same.
+        instrumental: Option<String>,
     },
     SetAudioVolumes {
         inst: Option<f32>,
@@ -541,6 +582,8 @@ pub enum ScriptCommand {
         dir: usize,
         length_ms: f64,
         kind: String,
+        /// Note parameters by name (`e.params` in the note hooks); empty when not given.
+        params: BTreeMap<String, ScriptValue>,
     },
     TriggerSongEvent {
         name: String,
@@ -610,6 +653,11 @@ pub enum ScriptCommand {
     ClearShader {
         target: String,
     },
+    /// Gives `to` the built-in sprite shader `from` has now (or none, when it has none).
+    CopyShader {
+        from: String,
+        to: String,
+    },
     SpawnChar {
         id: String,
         char_id: String,
@@ -625,6 +673,24 @@ pub enum ScriptCommand {
     SetCharAnimSuffix {
         target: String,
         suffix: String,
+    },
+    /// V-Slice `Bopper.idleSuffix` alone: the dance (`idle<suffix>`, `danceLeft<suffix>`) changes,
+    /// the sing animations keep their suffix.
+    SetCharIdleSuffix {
+        target: String,
+        suffix: String,
+    },
+    /// V-Slice `Bopper.shouldAlternate`: `Some(true)` dances `danceLeft`/`danceRight`, `Some(false)`
+    /// plays `idle`, `None` picks from whether the character has `danceLeft`.
+    SetCharDanceAlternate {
+        target: String,
+        alternate: Option<bool>,
+    },
+    /// Holds (or releases) the current animation of a character or prop on its frame, like
+    /// Flixel's `animation.curAnim.pause()`; playing another animation releases it.
+    SetAnimPaused {
+        target: String,
+        paused: bool,
     },
     /// V-Slice `Bopper.idleSuffix` for a stage or script prop: its beat dance plays
     /// `idle<suffix>` / `danceLeft<suffix>` / `danceRight<suffix>`.
@@ -675,6 +741,7 @@ pub enum ScriptCommand {
         attach_id: String,
         symbol_keyword: String,
         atlas_path: String,
+        hide_placeholder: bool,
     },
     SetCharAttachFrame {
         target: String,
@@ -686,6 +753,8 @@ pub enum ScriptCommand {
         attach_id: String,
         offset: [f32; 2],
         angle_deg: f32,
+        /// `None` keeps the current scale.
+        scale: Option<[f32; 2]>,
     },
     SetCharAttachStyle {
         target: String,
@@ -733,6 +802,8 @@ pub enum ScriptCommand {
         fade_in: bool,
     },
     EndSong,
+    /// `exit_song`: leave the song for the main menu (`root`), Story Mode or Freeplay.
+    ExitSong(crate::ui::menu_shared::MenuReturnScreen),
     RestartSong,
     PauseSong,
     StartDialogue(String),
@@ -818,7 +889,20 @@ pub enum ScriptCommand {
         sfx: String,
         anim: String,
     },
-    SetGameOverQuote(Option<String>),
+    /// `set_pause_music_suffix`: `None` goes back to the player character's suffix.
+    SetPauseMusicSuffix(Option<String>),
+    AddPauseCredit(String),
+    /// `vibrate`: rumble the active controller (`hapticsMode` "All" only).
+    Vibrate {
+        duration_s: f32,
+        amplitude: f32,
+    },
+    /// `set_gameover_quote(path[, subtitles[, delay_s]])`: next death's quote (`None` clears it).
+    SetGameOverQuote {
+        path: Option<String>,
+        subtitles: Option<String>,
+        delay_s: f64,
+    },
     SetGameOverChar(Option<String>),
     SetGameOverBg([f32; 4]),
     SetGameOverMusic {
@@ -831,6 +915,11 @@ pub enum ScriptCommand {
         duration_s: f32,
     },
     SetGameOverCanExit(bool),
+    /// `set_gameover_can_retry(bool)`: whether confirming retries.
+    SetGameOverCanRetry(bool),
+    /// `set_gameover_follow(bool)`: whether the Game Over moves the camera to the dying
+    /// character (false leaves it to scripts).
+    SetGameOverFollow(bool),
     // Menu & UI modding
     SetFreeplayLocked {
         song_id: String,
@@ -838,6 +927,11 @@ pub enum ScriptCommand {
     },
     SetFreeplayOrder {
         song_id: String,
+        priority: i32,
+    },
+    /// Story Mode sort priority of a level (lower first, default `0`; ties keep the usual order).
+    SetStoryLevelOrder {
+        level_id: String,
         priority: i32,
     },
     SetFreeplayView(String),
@@ -868,6 +962,10 @@ pub enum ScriptCommand {
     SetStoryLevelSongs {
         level_id: String,
         songs: Vec<String>,
+    },
+    SetStoryLevelTracks {
+        level_id: String,
+        tracks: Vec<String>,
     },
     SetStoryLevelTitle {
         level_id: String,

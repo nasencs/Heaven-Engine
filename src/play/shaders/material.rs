@@ -183,7 +183,7 @@ pub struct FunkinSpriteMaterial {
     pub config: SpriteShaderConfig,
     #[reflect(ignore)]
     pub custom_shader: Option<Handle<Shader>>,
-    /// Uniform layout of a custom shader converted from GLSL: `shader_val`/`shader_vec` set
+    /// Uniform layout of a custom shader converted from GLSL: `set_shader_val`/`set_shader_vec` set
     /// its uniforms by name.
     #[reflect(ignore)]
     pub glsl: Option<std::sync::Arc<super::glsl::ConvertedShader>>,

@@ -34,6 +34,9 @@ pub struct CompositePiece {
 /// Captured symbol-instance placement inside a composite frame, matched by symbol keyword.
 #[derive(Debug, Clone, Copy)]
 pub struct SymbolAnchor {
+    /// First piece drawn by the anchoring symbol itself; with `after_piece_idx` it spans
+    /// the placeholder's own drawing.
+    pub first_piece_idx: usize,
     pub after_piece_idx: usize,
     pub matrix: [f32; 6],
     pub color: [f32; 4],
@@ -67,6 +70,22 @@ pub struct FlxAnimateTransformParams {
     pub zoom: f32,
 }
 
+/// Whether a character animation names a frame label the atlas does not have. In V-Slice
+/// flixel-animate's `addByFrameLabel` then adds no animation (so playing it does nothing),
+/// where [`build_composite_clip`] would fall back to a symbol or the whole timeline, which
+/// props rely on. Symbol animations are not checked.
+pub fn character_frame_label_missing(atlas: &AnimateAtlas, anim: &BaseAnimationData) -> bool {
+    if anim.anim_type.eq_ignore_ascii_case("symbol") {
+        return false;
+    }
+    let query = if anim.prefix.is_empty() {
+        &anim.name
+    } else {
+        &anim.prefix
+    };
+    atlas.find_frame_label_indices(query).is_empty()
+}
+
 pub fn build_composite_clip(
     atlas: &AnimateAtlas,
     indices: &HashMap<String, usize>,
@@ -86,14 +105,16 @@ pub fn build_composite_clip(
         return None;
     }
     if !anim.frame_indices.is_empty() {
+        if anim.frame_indices.iter().all(|&idx| idx >= frames.len()) {
+            return None;
+        }
+        // flixel-animate's `Layer.getFrameAtIndex`: an index past the timeline draws nothing,
+        // so the clip keeps its length and is empty on those frames.
         frames = anim
             .frame_indices
             .iter()
-            .filter_map(|&idx| frames.get(idx).cloned())
+            .map(|&idx| frames.get(idx).cloned().unwrap_or_default())
             .collect();
-    }
-    if frames.is_empty() {
-        return None;
     }
     let fps = if anim.frame_rate > 0.0 {
         anim.frame_rate
@@ -530,7 +551,8 @@ pub fn collect_symbol_anchors(
 }
 
 /// Transforms a piece from an attached child `AnimateAtlas` into parent symbol space,
-/// matching `flixel-animate`'s `FlxSpriteElement` positioning, rotation, `flipX`, and `offset`.
+/// matching `flixel-animate`'s `FlxSpriteElement` positioning, rotation, `flipX`, `scale` (about
+/// the attachment's centre, like Flixel's default origin) and `offset`.
 #[allow(clippy::too_many_arguments)]
 pub fn build_attached_piece(
     src_piece: &CompositePiece,
@@ -541,6 +563,7 @@ pub fn build_attached_piece(
     anchor_color: [f32; 4],
     offset: [f32; 2],
     angle_deg: f32,
+    scale: [f32; 2],
     flip_x: bool,
     alpha: f32,
 ) -> CompositePiece {
@@ -551,6 +574,9 @@ pub fn build_attached_piece(
         m = mul_affine([-1.0, 0.0, 0.0, 1.0, lw, 0.0], m);
     }
     m = mul_affine([1.0, 0.0, 0.0, 1.0, -lw * 0.5, -lh * 0.5], m);
+    if scale != [1.0, 1.0] {
+        m = mul_affine([scale[0], 0.0, 0.0, scale[1], 0.0, 0.0], m);
+    }
     let total_rad = angle_deg.to_radians() + anchor_mx[1].atan2(anchor_mx[0]);
     if total_rad.abs() > 1e-6 {
         let (sin_r, cos_r) = total_rad.sin_cos();
@@ -604,6 +630,13 @@ pub(crate) fn resolve_child_tick(
         return (first_frame < dur).then_some(first_frame);
     }
     let max_idx = dur - 1;
+    let is_play_once =
+        loop_mode.eq_ignore_ascii_case("PO") || loop_mode.eq_ignore_ascii_case("playonce");
+    if last_frame < 0 && !is_play_once {
+        // flixel-animate's `SymbolInstance.getFrameIndex`: a loop starts at the first frame
+        // and wraps over the whole symbol, not only from the first frame to its end.
+        return Some((first_frame + rel_tick) % dur);
+    }
     let start = first_frame.min(max_idx);
     let end = if last_frame >= 0 && (last_frame as usize) >= start {
         (last_frame as usize).min(max_idx)
@@ -611,7 +644,7 @@ pub(crate) fn resolve_child_tick(
         max_idx
     };
     let span = end.saturating_sub(start).saturating_add(1).max(1);
-    if loop_mode.eq_ignore_ascii_case("PO") || loop_mode.eq_ignore_ascii_case("playonce") {
+    if is_play_once {
         Some((start + rel_tick).min(end))
     } else {
         Some(start + (rel_tick % span))
@@ -806,6 +839,7 @@ fn collect_tick(
                 push_sprite_piece(atlas, indices, name, combined, elem_color, out);
             }
             if let Some(sym) = &elem.symbol_name {
+                let first_piece_idx = out.len();
                 if let Some(sub_layers) = find_symbol_layers(atlas, sym) {
                     let dur = layers_duration(sub_layers);
                     let child_tick = symbol_overrides
@@ -855,6 +889,7 @@ fn collect_tick(
                     && sym.to_ascii_lowercase().contains(kw)
                 {
                     anchors.push(SymbolAnchor {
+                        first_piece_idx,
                         after_piece_idx: out.len(),
                         matrix: combined,
                         color: elem_color,

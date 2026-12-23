@@ -189,6 +189,7 @@ pub(super) fn handle_hud_audio_cmd(
             volume,
             looped,
             pitch,
+            start_ms,
         } => {
             for (ent, tagged) in &hud_texts.tagged_sounds {
                 if tagged.tag == *tag {
@@ -204,6 +205,7 @@ pub(super) fn handle_hud_audio_cmd(
                 *volume,
                 *looped,
                 *pitch,
+                *start_ms,
                 audio_res.fx.sound_route(tag),
                 &audio_res.audio_sources,
                 &mut audio_res.pcm_sfx,
@@ -258,9 +260,11 @@ pub(super) fn handle_hud_audio_cmd(
             song_id,
             difficulty,
             variation,
+            instrumental,
         } => {
             hud_texts.pending_reload.request =
                 Some((song_id.clone(), difficulty.clone(), variation.clone()));
+            hud_texts.pending_reload.instrumental = instrumental.clone();
         }
         _ => {}
     }

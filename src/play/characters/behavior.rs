@@ -23,9 +23,13 @@ pub struct SymbolAtlasAttachment {
     pub cur_frame: usize,
     pub offset: [f32; 2],
     pub angle_deg: f32,
+    /// `char_attach_pose` scale, about the attachment's centre.
+    pub scale: [f32; 2],
     pub flip_x: bool,
     pub alpha: f32,
     pub visible: bool,
+    /// Hides what the placeholder symbol draws itself (V-Slice scripts hide it by hand).
+    pub hide_placeholder: bool,
     pub per_clip_anchors: HashMap<String, Vec<Vec<SymbolAnchor>>>,
 }
 
@@ -307,6 +311,7 @@ impl CharacterActor {
         self.sing_role = self.role;
         self.default_sing_suffix.clear();
         self.bopper.idle_suffix.clear();
+        self.bopper.should_alternate = None;
         self.bopper.dance_every = self.data.dance_every;
         self.bopper.can_play_other_anims = true;
         self.hold_timer = 0.0;
@@ -667,6 +672,14 @@ impl CharacterActor {
         };
         self.hold_timer = 0.0;
         if let Some(resolved) = self.controller.resolve_name(&raw_name) {
+            // V-Slice `playSingAnimation` goes through `playAnimation`: an animation played with
+            // `ignoreOther` (a forced `play_anim`, combo/drop) is not cut by notes; only the
+            // same animation restarts.
+            if !self.bopper.can_play_other_anims
+                && self.controller.current_name() != Some(resolved.as_str())
+            {
+                return;
+            }
             self.controller.play(&resolved, true, false, 0);
         }
     }

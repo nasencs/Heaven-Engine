@@ -233,7 +233,7 @@ fn run(sc: Scenario) -> Report {
     let dynamic_inserts = 200;
     let t = Instant::now();
     for i in 0..dynamic_inserts {
-        state.add_dynamic_note(5_000.0 + i as f64 * 7.0, i % KEY_COUNT, 0.0, None);
+        state.add_dynamic_note(5_000.0 + i as f64 * 7.0, i % KEY_COUNT, 0.0, None, None);
     }
     let dynamic_insert_total = t.elapsed();
 

@@ -1,14 +1,35 @@
 use std::collections::BTreeMap;
 
 use crate::animations::BaseAnimationData;
-use crate::scripting::api::{ScriptCommand, ScriptPropAnimKind, TweenProp, parse_hex_rgba};
+use crate::scripting::api::{
+    LogLevel, ScriptCommand, ScriptPropAnimKind, TweenProp, VideoControl, parse_hex_rgba,
+};
 use crate::scripting::value::ScriptValue;
 
 use super::super::bindings::{
-    ScriptApiEntry, arg_bool, arg_f32, arg_list, arg_map, arg_str, val_f64, val_usize,
+    ScriptApiEntry, arg_bool, arg_f32, arg_f64, arg_list, arg_map, arg_str, val_f64, val_usize,
     vec2_bool_list, vec2_f32_list,
 };
 use super::super::context::ScriptContext;
+
+/// The z range the game's cameras draw: Bevy's 2D orthographic projection keeps z from -1000
+/// to 1000 in front of a camera at z 0, and clips anything beyond.
+const DRAWN_Z_LIMIT: f32 = 1000.0;
+
+/// Warns the script's author when a prop's z puts it where no camera draws it, which is
+/// otherwise silent (a V-Slice `zIndex` such as 99999 used as a z, for example).
+fn warn_if_z_not_drawn(ctx: &mut ScriptContext, id: &str, z: f32) {
+    if z.abs() <= DRAWN_Z_LIMIT {
+        return;
+    }
+    ctx.commands.push(ScriptCommand::Log {
+        level: LogLevel::Warn,
+        mod_id: ctx.current_mod_id.clone(),
+        message: format!(
+            "prop '{id}' has z {z}, outside the drawn range -{DRAWN_Z_LIMIT}..{DRAWN_Z_LIMIT}: it will not be drawn"
+        ),
+    });
+}
 
 fn record_prop_defaults(
     ctx: &mut ScriptContext,
@@ -18,6 +39,7 @@ fn record_prop_defaults(
     z: f32,
     hud: bool,
 ) {
+    warn_if_z_not_drawn(ctx, id, z);
     ctx.snapshot.prop_positions.insert(id.to_string(), pos);
     ctx.snapshot.prop_scales.insert(id.to_string(), [1.0, 1.0]);
     ctx.snapshot.prop_angles.insert(id.to_string(), 0.0);
@@ -95,6 +117,70 @@ fn api_spawn_sprite(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Scr
         false,
     );
     Ok(ScriptValue::Null)
+}
+
+/// `spawn_video(id, path, x, y, z)` / `spawn_hud_video(...)`: a prop showing a video file
+/// (decoded to 1280x720), centred on `x, y` and paused on its first frame.
+fn push_spawn_video(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+    hud: bool,
+) -> Result<ScriptValue, String> {
+    let id = arg_str(args, 0)?;
+    let path = arg_str(args, 1)?.trim();
+    if path.is_empty() {
+        return Err("expected a video path for argument 2".to_string());
+    }
+    let pos = [arg_f32(args, 2)?, arg_f32(args, 3)?];
+    let z = arg_f32(args, 4)?;
+    record_prop_defaults(ctx, id, pos, 1.0, z, hud);
+    ctx.commands.push(ScriptCommand::SpawnVideo {
+        id: id.to_string(),
+        path: path.to_string(),
+        pos,
+        z,
+        hud,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_spawn_video(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    push_spawn_video(ctx, args, false)
+}
+
+fn api_spawn_hud_video(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    push_spawn_video(ctx, args, true)
+}
+
+fn push_video_control(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+    control: VideoControl,
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::ControlVideo {
+        id: arg_str(args, 0)?.to_string(),
+        control,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_resume_video(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    push_video_control(ctx, args, VideoControl::Resume)
+}
+
+fn api_pause_video(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    push_video_control(ctx, args, VideoControl::Pause)
+}
+
+fn api_seek_video(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    let time_ms = arg_f64(args, 1)?;
+    if !time_ms.is_finite() {
+        return Err("expected a finite time in milliseconds for argument 2".to_string());
+    }
+    push_video_control(ctx, args, VideoControl::Seek { time_ms })
 }
 
 fn api_spawn_hud_sprite(
@@ -428,6 +514,7 @@ fn api_get_prop_z(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Scrip
 fn api_prop_z(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
     let id = arg_str(args, 0)?;
     let z = arg_f32(args, 1)?;
+    warn_if_z_not_drawn(ctx, id, z);
     ctx.snapshot.prop_z.insert(id.to_string(), z);
     ctx.commands.push(ScriptCommand::SetPropZ {
         id: id.to_string(),
@@ -762,6 +849,11 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["spawn_rect_tl"], &[7], api_spawn_rect_tl),
         ScriptApiEntry::new(&["spawn_sparrow"], &[6, 7, 8], api_spawn_sparrow),
         ScriptApiEntry::new(&["spawn_atlas"], &[6, 7, 8], api_spawn_atlas),
+        ScriptApiEntry::new(&["spawn_video"], &[5], api_spawn_video),
+        ScriptApiEntry::new(&["spawn_hud_video"], &[5], api_spawn_hud_video),
+        ScriptApiEntry::new(&["resume_video"], &[1], api_resume_video),
+        ScriptApiEntry::new(&["pause_video"], &[1], api_pause_video),
+        ScriptApiEntry::new(&["seek_video"], &[2], api_seek_video),
         ScriptApiEntry::new(&["despawn"], &[1], api_despawn),
         ScriptApiEntry::new(&["add_anim"], &[2], api_add_anim),
         ScriptApiEntry::new(&["prop_exists"], &[1], api_prop_exists),

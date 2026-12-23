@@ -124,6 +124,19 @@ fn lazer_scoring_preference_defaults_false_and_supports_aliases() {
 }
 
 #[test]
+fn pause_on_unfocus_defaults_off_and_keeps_a_saved_choice() {
+    let prefs = UserPreferences::in_memory();
+    assert!(!prefs.snapshot().auto_pause);
+    assert_eq!(prefs.get("autoPause"), Some(json!(false)));
+
+    assert_eq!(
+        prefs.set_override("pauseOnUnfocus", json!(true)).unwrap(),
+        json!(true)
+    );
+    assert!(prefs.snapshot().auto_pause);
+}
+
+#[test]
 fn vslice_preferences_json_round_trips_with_unknown_fields() {
     let raw = r#"{
         "version": "2.1.1",
@@ -260,4 +273,94 @@ fn audio_buffer_and_latency_compensation_preferences() {
         serde_json::from_value(json!({ "audioBufferMs": 13 })).unwrap();
     data.sanitize();
     assert_eq!(data.audio_buffer_ms, 0);
+}
+
+#[test]
+fn mod_key_preferences_keep_two_slots_and_rebind_like_note_keys() {
+    use bevy::prelude::KeyCode;
+
+    let prefs = UserPreferences::in_memory();
+    let def = |default_value| ModPrefDef {
+        mod_id: "qt-rewired".to_string(),
+        key: "dodge".to_string(),
+        label: "Dodge".to_string(),
+        description: String::new(),
+        kind: ModPrefKind::Key,
+        default_value,
+    };
+    // A single name, any case, becomes the primary slot under its canonical name.
+    prefs.register_mod_pref(def(json!("space")));
+    assert_eq!(
+        prefs.get_mod_pref("qt-rewired", "dodge"),
+        Some(json!(["Space", ""]))
+    );
+    assert!(prefs.is_mod_key_pref("qt-rewired", "dodge"));
+
+    prefs.set_mod_pref_key("qt-rewired", "dodge", 1, Some(KeyCode::KeyD));
+    assert_eq!(
+        prefs.get_mod_pref_saved("qt-rewired", "dodge"),
+        Some(json!(["Space", "D"]))
+    );
+    // Binding a key already in the other slot moves it.
+    prefs.set_mod_pref_key("qt-rewired", "dodge", 0, Some(KeyCode::KeyD));
+    assert_eq!(
+        prefs.get_mod_pref("qt-rewired", "dodge"),
+        Some(json!(["D", ""]))
+    );
+    prefs.set_mod_pref_key("qt-rewired", "dodge", 1, Some(KeyCode::ArrowUp));
+    prefs.set_mod_pref_key("qt-rewired", "dodge", 1, None);
+    assert_eq!(
+        prefs.get_mod_pref("qt-rewired", "dodge"),
+        Some(json!(["D", ""]))
+    );
+    // Steps leave a binding alone; slots past the alternate are ignored.
+    prefs.step_mod_pref("qt-rewired", "dodge", 1);
+    prefs.set_mod_pref_key("qt-rewired", "dodge", 2, Some(KeyCode::KeyQ));
+    assert_eq!(
+        prefs.get_mod_pref("qt-rewired", "dodge"),
+        Some(json!(["D", ""]))
+    );
+
+    // Unknown names are unbound slots; values that are not names fall back to the default.
+    let bound = def(json!(["Space", "NotAKey"]));
+    assert_eq!(
+        bound.sanitize_value(&json!(["q", "nope"])),
+        json!(["Q", ""])
+    );
+    assert_eq!(bound.sanitize_value(&json!(32)), json!(["Space", ""]));
+    assert_eq!(bound.format_display(&json!(["Space", ""])), "SPACE / ---");
+
+    // Only key preferences are rebound.
+    prefs.register_mod_pref(ModPrefDef {
+        kind: ModPrefKind::String,
+        key: "lang".to_string(),
+        ..def(json!("english"))
+    });
+    prefs.set_mod_pref_key("qt-rewired", "lang", 0, Some(KeyCode::KeyQ));
+    assert!(!prefs.is_mod_key_pref("qt-rewired", "lang"));
+    assert_eq!(
+        prefs.get_mod_pref("qt-rewired", "lang"),
+        Some(json!("english"))
+    );
+}
+
+#[test]
+fn mod_enum_preferences_show_their_choice_names() {
+    let def = ModPrefDef {
+        mod_id: "qt-rewired".to_string(),
+        key: "lang".to_string(),
+        label: "Language".to_string(),
+        description: String::new(),
+        kind: ModPrefKind::Enum {
+            options: vec!["english".into(), "spanish".into()],
+            labels: vec!["English".into(), String::new()],
+        },
+        default_value: json!("english"),
+    };
+    assert_eq!(def.format_display(&json!("english")), "English");
+    assert_eq!(def.format_display(&json!("ENGLISH")), "English");
+    // A choice without a name shows its value.
+    assert_eq!(def.format_display(&json!("spanish")), "spanish");
+    // The stored value stays the id.
+    assert_eq!(def.sanitize_value(&json!("English")), json!("english"));
 }

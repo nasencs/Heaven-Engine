@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use bevy::prelude::KeyCode;
 
@@ -33,6 +33,9 @@ pub struct ResolvedAudioConfig {
     pub needs_voices: bool,
     pub multi_vocal: bool,
     pub instrumental: HashMap<String, AudioTrackSpec>,
+    /// Alternate instrumentals by id (`audio.altInstrumentals`, V-Slice's
+    /// `playData.characters.altInstrumentals`), each with its own stems like `instrumental`.
+    pub alt_instrumentals: BTreeMap<String, HashMap<String, AudioTrackSpec>>,
     pub player_vocal: Option<AudioTrackSpec>,
     pub opponent_vocal: Option<AudioTrackSpec>,
     pub spectator_vocal: Option<AudioTrackSpec>,
@@ -49,10 +52,31 @@ impl Default for ResolvedAudioConfig {
             needs_voices: true,
             multi_vocal: false,
             instrumental,
+            alt_instrumentals: BTreeMap::new(),
             player_vocal: None,
             opponent_vocal: None,
             spectator_vocal: None,
             shared_vocal_file: "Voices.ogg".to_string(),
+        }
+    }
+}
+
+impl ResolvedAudioConfig {
+    /// Plays alternate instrumental `id` instead of the chart's own; `""` keeps the chart's own.
+    /// Returns `false` (and keeps it) when the chart has no such instrumental.
+    pub fn use_alt_instrumental(&mut self, id: &str) -> bool {
+        if id.is_empty() {
+            return true;
+        }
+        match self.alt_instrumentals.get(id) {
+            Some(stems) => {
+                self.instrumental = stems.clone();
+                true
+            }
+            None => {
+                bevy::log::warn!("alternate instrumental '{id}' not found; using the chart's own");
+                false
+            }
         }
     }
 }
@@ -125,6 +149,10 @@ pub struct GameOverConfig {
     /// Line played once the first death animation ends, with the music lowered; used by the
     /// next Game Over only.
     pub quote: Option<String>,
+    /// Subtitles (`.srt`/`.lrc`) shown while the quote plays.
+    pub quote_subtitles: Option<String>,
+    /// Seconds after the death loop starts before the quote plays.
+    pub quote_delay_s: f64,
     /// Character shown instead of the player.
     pub character: Option<String>,
     /// Backdrop colour behind the dying character.
@@ -132,6 +160,10 @@ pub struct GameOverConfig {
     pub flash_color: Option<[f32; 4]>,
     pub flash_duration: f32,
     pub can_exit: bool,
+    /// Confirming retries (scripts turn it off to hold the screen).
+    pub can_retry: bool,
+    /// The screen moves the camera to the dying character; scripts move it when off.
+    pub camera_follow: bool,
 }
 
 impl Default for GameOverConfig {
@@ -144,11 +176,15 @@ impl Default for GameOverConfig {
             confirm_music_path: None,
             death_sfx: None,
             quote: None,
+            quote_subtitles: None,
+            quote_delay_s: 0.0,
             character: None,
             bg_color: [0.0, 0.0, 0.0, 1.0],
             flash_color: None,
             flash_duration: 0.25,
             can_exit: true,
+            can_retry: true,
+            camera_follow: true,
         }
     }
 }

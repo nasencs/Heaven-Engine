@@ -35,7 +35,7 @@ use crate::ui::script_errors::{
 use super::camera::hud::sync_hud_camera;
 use super::characters::{
     CharacterActor, CharacterRole, CharacterSyncState, apply_composite_affine_transforms,
-    sync_characters,
+    sync_character_rt_cameras, sync_characters,
 };
 use super::hot_reload::{HotReloadState, hot_reload_assets_system};
 use super::hud::countdown::sync_countdown;
@@ -116,6 +116,9 @@ pub(super) struct AudioTickParams<'w, 's> {
 #[derive(Resource, Default)]
 pub(crate) struct PendingSongReload {
     pub(crate) request: Option<(String, Option<String>, Option<String>)>,
+    /// Alternate instrumental of the requested song; `None` keeps the current one for the same
+    /// song (and the chart's own for another).
+    pub(crate) instrumental: Option<String>,
     pub(crate) silent_transition: bool,
 }
 
@@ -356,6 +359,7 @@ impl Plugin for PlayPlugin {
                     sync_abot_visualizer_audio,
                     sync_script_texts,
                     sync_characters,
+                    sync_character_rt_cameras,
                     sync_arrow_visuals,
                     super::notes::render::modchart_holds::sync_modchart_holds,
                     sync_note_effects,
@@ -511,6 +515,7 @@ fn manage_play_scene_transitions(
             launch.song_id,
             Some(launch.difficulty),
             Some(launch.variation),
+            Some(launch.instrumental),
             &mut state,
             &mut playlist,
             &mut selection,
@@ -541,6 +546,15 @@ fn manage_play_scene_transitions(
             None => results.replay_player.stop(),
         }
         return;
+    }
+
+    // `exit_song`: back to a menu, as the pause menu's "Exit to Menu" does. A song launched
+    // from the command line has no menu to go back to, so it plays on.
+    if let Some(screen) = state.exit_song_request.take()
+        && !app_scene.started_from_cli
+    {
+        app_scene.return_screen = screen;
+        app_scene.exit_to_menu_requested = true;
     }
 
     if state.phase == super::types::PlayPhase::Ended {
@@ -674,6 +688,7 @@ fn manage_play_scene_transitions(
         *audio_res.sync = AudioSyncState::default();
         hud_texts.preloaded_icons.0.clear();
         hud_texts.pending_reload.request = None;
+        hud_texts.pending_reload.instrumental = None;
         hud_texts.pending_reload.silent_transition = false;
         hud_texts.pending_seek.0 = None;
         if let Some(tr) = scripts.preload.as_deref_mut() {

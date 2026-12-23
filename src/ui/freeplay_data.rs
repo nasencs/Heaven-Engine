@@ -40,6 +40,8 @@ pub(crate) struct FreeplayChart {
     pub(crate) bpm: f64,
     /// The modder's `ratingBonus`, added to the computed rating (see [`song_ratings`]).
     pub(crate) rating_bonus: f64,
+    /// Ids of the chart's alternate instrumentals (`audio.altInstrumentals`), sorted.
+    pub(crate) alt_instrumentals: Vec<String>,
 }
 
 impl FreeplayChart {
@@ -64,6 +66,7 @@ impl FreeplayChart {
                 .unwrap_or_else(|| DEFAULT_PLAYABLE_CHARACTER.to_string()),
             bpm: chart.bpm,
             rating_bonus: entry.rating_bonus,
+            alt_instrumentals: chart.audio.alt_instrumentals.keys().cloned().collect(),
         }
     }
 }

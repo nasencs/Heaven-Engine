@@ -385,7 +385,7 @@ impl Default for PreferencesData {
             debug_display_bg_opacity: 55,
             haptics_mode: HapticsMode::All,
             haptics_intensity_multiplier: 1.0,
-            auto_pause: true,
+            auto_pause: false,
             auto_fullscreen: false,
             global_offset: 0,
             audio_visual_offset: 0,
@@ -542,11 +542,52 @@ fn coerce_str(val: &Value, key: &str) -> Result<String, String> {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ModPrefKind {
     Bool,
-    Int { min: i64, max: i64, step: i64 },
-    Float { min: f64, max: f64, step: f64 },
-    Percentage { min: i64, max: i64, step: i64 },
-    Enum { options: Vec<String> },
+    Int {
+        min: i64,
+        max: i64,
+        step: i64,
+    },
+    Float {
+        min: f64,
+        max: f64,
+        step: f64,
+    },
+    Percentage {
+        min: i64,
+        max: i64,
+        step: i64,
+    },
+    /// `options` are the stored values; `labels`, when given, what the Options menu shows for
+    /// each (V-Slice enum preferences map a shown name to a value).
+    Enum {
+        options: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        labels: Vec<String>,
+    },
     String,
+    /// A key binding: two slots (primary, alternate) of key names (`"Space"`, `"A"`), `""`
+    /// when unbound. Rebound in the Options menu, read by scripts with `key_hit` & co.
+    Key,
+}
+
+/// Slots of a [`ModPrefKind::Key`] preference: primary and alternate, like note keybinds.
+pub const MOD_KEY_SLOTS: usize = 2;
+
+/// The key names of a [`ModPrefKind::Key`] value: a name or an array of names, each a key
+/// [`crate::input::parse_keycode`] knows (others become unbound), padded to [`MOD_KEY_SLOTS`].
+pub fn mod_key_names(val: &Value) -> Option<[String; MOD_KEY_SLOTS]> {
+    let names: Vec<&str> = match val {
+        Value::String(name) => vec![name.as_str()],
+        Value::Array(items) => items.iter().map(|v| v.as_str()).collect::<Option<_>>()?,
+        _ => return None,
+    };
+    let mut out: [String; MOD_KEY_SLOTS] = Default::default();
+    for (slot, name) in out.iter_mut().zip(names) {
+        *slot = crate::input::parse_keycode(name)
+            .map(crate::input::primary_keycode_name)
+            .unwrap_or_default();
+    }
+    Some(out)
 }
 
 /// Metadata for a custom preference registered by a mod (surfaced in the Options UI & scripting API).
@@ -599,7 +640,7 @@ impl ModPrefDef {
                     .unwrap_or_else(|| self.default_value.as_f64().unwrap_or(lo));
                 json!(parsed.clamp(lo, hi))
             }
-            ModPrefKind::Enum { options } => {
+            ModPrefKind::Enum { options, .. } => {
                 if options.is_empty() {
                     return val.clone();
                 }
@@ -617,6 +658,9 @@ impl ModPrefDef {
                     })
                 )
             }
+            ModPrefKind::Key => mod_key_names(val)
+                .or_else(|| mod_key_names(&self.default_value))
+                .map_or_else(|| json!(["", ""]), |names| json!(names)),
         }
     }
 
@@ -634,10 +678,33 @@ impl ModPrefDef {
             }
             ModPrefKind::Int { .. } => val.as_i64().unwrap_or(0).to_string(),
             ModPrefKind::Float { .. } => format!("{:.2}", val.as_f64().unwrap_or(0.0)),
-            ModPrefKind::Enum { .. } | ModPrefKind::String => val
+            ModPrefKind::Enum { options, labels } => {
+                let shown = val.as_str().and_then(|v| {
+                    let idx = options.iter().position(|o| o.eq_ignore_ascii_case(v))?;
+                    labels.get(idx).filter(|label| !label.is_empty())
+                });
+                shown.cloned().unwrap_or_else(|| {
+                    val.as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| val.to_string())
+                })
+            }
+            ModPrefKind::String => val
                 .as_str()
                 .map(str::to_string)
                 .unwrap_or_else(|| val.to_string()),
+            ModPrefKind::Key => mod_key_names(val)
+                .unwrap_or_default()
+                .iter()
+                .map(|name| {
+                    if name.is_empty() {
+                        "---".to_string()
+                    } else {
+                        name.to_ascii_uppercase()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" / "),
         }
     }
 }
@@ -1111,7 +1178,7 @@ impl UserPreferences {
                 let rounded = ((cur_f + delta) * 100.0).round() / 100.0;
                 json!(rounded.clamp(*min, *max))
             }
-            ModPrefKind::Enum { options } => {
+            ModPrefKind::Enum { options, .. } => {
                 if options.is_empty() {
                     cur
                 } else {
@@ -1128,9 +1195,61 @@ impl UserPreferences {
                     json!(options[next_idx])
                 }
             }
-            ModPrefKind::String => cur,
+            // Rebound in the Options menu (`set_mod_pref_key`), not stepped.
+            ModPrefKind::String | ModPrefKind::Key => cur,
         };
         self.set_mod_pref_saved(&def.mod_id, &def.key, next);
+    }
+
+    /// Binds slot `slot` (0 primary, 1 alternate) of a [`ModPrefKind::Key`] preference to
+    /// `key`, or unbinds it with `None`, and saves it. Other preferences are left alone.
+    pub fn set_mod_pref_key(
+        &self,
+        mod_id: &str,
+        key: &str,
+        slot: usize,
+        new_key: Option<bevy::prelude::KeyCode>,
+    ) {
+        let ns = normalize_mod_ns(mod_id);
+        let is_key = self
+            .inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .find_mod_def(&ns, key)
+            .is_some_and(|d| d.kind == ModPrefKind::Key);
+        if !is_key || slot >= MOD_KEY_SLOTS {
+            return;
+        }
+        let mut names = self
+            .get_mod_pref(&ns, key)
+            .as_ref()
+            .and_then(mod_key_names)
+            .unwrap_or_default();
+        let name = new_key
+            .map(crate::input::primary_keycode_name)
+            .unwrap_or_default();
+        // One key in one slot: binding it here takes it out of the other.
+        if !name.is_empty() {
+            for other in names.iter_mut() {
+                if *other == name {
+                    other.clear();
+                }
+            }
+        }
+        if let Some(target) = names.get_mut(slot) {
+            *target = name;
+        }
+        self.set_mod_pref_saved(&ns, key, json!(names));
+    }
+
+    /// Whether `mod_id`'s preference `key` is a [`ModPrefKind::Key`] binding.
+    pub fn is_mod_key_pref(&self, mod_id: &str, key: &str) -> bool {
+        let ns = normalize_mod_ns(mod_id);
+        self.inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .find_mod_def(&ns, key)
+            .is_some_and(|d| d.kind == ModPrefKind::Key)
     }
 
     pub fn set_note_keybind(&self, lane: usize, slot: usize, key: Option<bevy::prelude::KeyCode>) {

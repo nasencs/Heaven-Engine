@@ -85,6 +85,8 @@ pub(super) struct AudioMetaLayer {
     pub(super) needs_voices: Option<bool>,
     pub(super) multi_vocal: Option<bool>,
     pub(super) instrumental: Option<HashMap<String, TrackSpecRaw>>,
+    /// Alternate instrumentals by id, each shaped like `instrumental`.
+    pub(super) alt_instrumentals: Option<HashMap<String, HashMap<String, TrackSpecRaw>>>,
     pub(super) vocals: Option<VocalsMetaRaw>,
 }
 
@@ -174,9 +176,62 @@ pub(super) struct RawChartNote {
     #[serde(default)]
     pub(super) l: f64,
     #[serde(default)]
-    pub(super) p: String,
+    pub(super) p: RawNoteP,
     #[serde(default)]
     pub(super) k: Option<String>,
+}
+
+/// A note's `p`: the side in the engine's chart format (`"pl"` / `"op"`), or V-Slice's note
+/// parameters (`[{"n": name, "v": value}]`), whose side comes from `d` instead.
+#[derive(Debug, Default)]
+pub(super) enum RawNoteP {
+    /// No `p`: a V-Slice note without parameters.
+    #[default]
+    Absent,
+    Side(String),
+    Params(Vec<RawNoteParam>),
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct RawNoteParam {
+    pub(super) n: String,
+    #[serde(default)]
+    pub(super) v: serde_json::Value,
+}
+
+impl<'de> Deserialize<'de> for RawNoteP {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct PVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for PVisitor {
+            type Value = RawNoteP;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a side (\"pl\" / \"op\") or a list of note parameters")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(RawNoteP::Side(v.to_string()))
+            }
+
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(RawNoteP::Absent)
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut params = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+                while let Some(param) = seq.next_element::<RawNoteParam>()? {
+                    params.push(param);
+                }
+                Ok(RawNoteP::Params(params))
+            }
+        }
+
+        deserializer.deserialize_any(PVisitor)
+    }
 }
 
 pub(super) fn merge_metadata(
@@ -337,6 +392,19 @@ fn apply_audio(
         current.instrumental = inst
             .iter()
             .map(|(k, v)| (k.clone(), AudioTrackSpec::from(v.clone())))
+            .collect();
+    }
+    if let Some(alts) = &a.alt_instrumentals {
+        current.alt_instrumentals = alts
+            .iter()
+            .filter(|(id, _)| !id.trim().is_empty())
+            .map(|(id, stems)| {
+                let stems = stems
+                    .iter()
+                    .map(|(k, v)| (k.clone(), AudioTrackSpec::from(v.clone())))
+                    .collect();
+                (id.trim().to_string(), stems)
+            })
             .collect();
     }
     if let Some(vocals) = &a.vocals {

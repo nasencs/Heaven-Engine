@@ -7,14 +7,17 @@
 //! What the scripts change is kept in [`MenuScriptLook`], which the menu screens draw from.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bevy::prelude::*;
 
 use crate::core::preferences::UserPreferences;
+use crate::core::save::{GameSave, SavedScores};
 use crate::mods::{ModRegistry, ModStore, ScriptScope};
 use crate::scripting::ScriptHost;
 use crate::scripting::api::{LogLevel, ScriptCommand, ScriptStateSnapshot};
 use crate::scripting::events::{HookKind, ScriptEvent};
+use crate::scripting::value::ScriptValue;
 
 use super::main_menu::{MainMenuState, MainMenuSubScreen};
 use super::menu_shared::{ActiveScene, AppScene};
@@ -23,15 +26,130 @@ use super::menu_shared::{ActiveScene, AppScene};
 pub(crate) const DEFAULT_WATERMARK: &str = "Heaven Engine (Friday Night Funkin')";
 
 /// Menu hooks; a script needs one of them to run on menu screens.
-const MENU_HOOKS: [HookKind; 7] = [
+const MENU_HOOKS: [HookKind; 8] = [
     HookKind::StateChangeEnd,
     HookKind::MenuUpdate,
     HookKind::StorySelectionChange,
     HookKind::FreeplayOpen,
     HookKind::FreeplaySelect,
+    HookKind::FreeplayInstrumentals,
     HookKind::FreeplayConfirm,
     HookKind::FreeplayClose,
 ];
+
+/// Label of the Freeplay instrumental selector unless a script replaces it
+/// (`set_freeplay_text("instrumental", …)`).
+pub(crate) const DEFAULT_INSTRUMENTAL_LABEL: &str = "INSTRUMENTAL";
+
+/// A song a menu script asked to play with `load_song`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptSongLaunch {
+    pub song_id: String,
+    pub difficulty: Option<String>,
+    pub variation: Option<String>,
+    /// Alternate instrumental id; empty for the chart's own.
+    pub instrumental: String,
+}
+
+/// One choice of the Freeplay instrumental selector.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstrumentalChoice {
+    /// Alternate instrumental id; empty for the chart's own.
+    pub id: String,
+    /// What the selector shows.
+    pub name: String,
+}
+
+impl InstrumentalChoice {
+    /// A choice named like V-Slice's `CapsuleOptionsMenu`: the id in title case, `Default`
+    /// for the chart's own.
+    pub fn of_id(id: &str) -> Self {
+        let name = if id.is_empty() {
+            "Default".to_string()
+        } else {
+            id.split(' ')
+                .map(|word| {
+                    let mut chars = word.chars();
+                    chars.next().map_or_else(String::new, |first| {
+                        first
+                            .to_uppercase()
+                            .chain(chars.flat_map(char::to_lowercase))
+                            .collect()
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        Self {
+            id: id.to_string(),
+            name,
+        }
+    }
+
+    /// The choices of `on_freeplay_instrumentals`' `e.instrumentals`: ids, or maps with `id`
+    /// and an optional `name`. Entries of other kinds are skipped with a warning.
+    pub fn list_from_script(value: &ScriptValue) -> Vec<Self> {
+        let items: &[ScriptValue] = match value {
+            ScriptValue::List(items) => items,
+            ScriptValue::Map(map) if map.is_empty() => &[],
+            other => {
+                warn!(
+                    "[menu scripts] e.instrumentals must be an array, got {}",
+                    other.type_name()
+                );
+                return Vec::new();
+            }
+        };
+        let mut out: Vec<Self> = Vec::new();
+        for item in items {
+            let choice = match item {
+                ScriptValue::String(id) => Some(Self::of_id(id.trim())),
+                ScriptValue::Map(map) => map.get("id").and_then(ScriptValue::as_str).map(|id| {
+                    let mut choice = Self::of_id(id.trim());
+                    if let Some(name) = map.get("name").and_then(ScriptValue::as_str) {
+                        choice.name = name.to_string();
+                    }
+                    choice
+                }),
+                _ => None,
+            };
+            match choice {
+                Some(choice) if !out.iter().any(|c| c.id == choice.id) => out.push(choice),
+                Some(_) => {}
+                None => warn!(
+                    "[menu scripts] skipped an instrumental that is not an id or {{id, name}}: {}",
+                    item.type_name()
+                ),
+            }
+        }
+        out
+    }
+}
+
+/// The Freeplay chart being picked, as the Freeplay hooks describe it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FreeplayPick<'a> {
+    pub(crate) song_id: &'a str,
+    pub(crate) difficulty: &'a str,
+    pub(crate) variation: &'a str,
+    pub(crate) character: &'a str,
+    /// Story level the song is listed under; empty when none.
+    pub(crate) level: &'a str,
+    pub(crate) random: bool,
+}
+
+impl FreeplayPick<'_> {
+    fn event(&self, kind: HookKind) -> ScriptEvent {
+        ScriptEvent::new(kind)
+            .with_field("state", "freeplay".to_string())
+            .with_field("song", self.song_id.to_string())
+            .with_field("difficulty", self.difficulty.to_string())
+            .with_field("variation", self.variation.to_string())
+            .with_field("character", self.character.to_string())
+            .with_field("level", self.level.to_string())
+            .with_field("random", self.random)
+    }
+}
 
 /// Script-spawned custom sprite in the Freeplay scene.
 #[derive(Debug, Clone)]
@@ -55,6 +173,9 @@ pub struct StoryVariationNametag {
 #[derive(Debug, Clone, Default)]
 pub struct StoryLevelOverride {
     pub songs: Option<Vec<String>>,
+    /// Names listed under "TRACKS" in place of the songs' names (V-Slice
+    /// `Level.getSongDisplayNames`); the playlist is unchanged.
+    pub tracks: Option<Vec<String>>,
     pub title: Option<String>,
     pub bg: Option<String>,
     pub name: Option<String>,
@@ -79,6 +200,8 @@ pub struct MenuScriptLook {
     pub freeplay_locked: HashMap<String, bool>,
     /// Freeplay sort priority keyed by lowercase song id (lower sorts first; default `0`).
     pub freeplay_order: HashMap<String, i32>,
+    /// Story Mode sort priority keyed by lowercase level id (lower sorts first; default `0`).
+    pub story_level_order: HashMap<String, i32>,
     /// Script-chosen Freeplay view (`"vslice"` or `"genesis"`).
     pub freeplay_view: Option<String>,
     /// Script-chosen Freeplay style id.
@@ -101,6 +224,8 @@ pub struct MenuScriptLook {
     pub story_level_overrides: HashMap<String, StoryLevelOverride>,
     /// Per-level selectable Story Mode variations keyed by lowercase level id.
     pub story_level_variations: HashMap<String, Vec<String>>,
+    /// A song a menu script asked to play (`load_song`), for the main menu to start.
+    requested_launch: Option<ScriptSongLaunch>,
     /// Bumped on every change so screens know to refresh.
     pub generation: u64,
 }
@@ -141,6 +266,21 @@ impl MenuScriptLook {
             .unwrap_or(0)
     }
 
+    /// Sets the Story Mode sort priority of a level (lower values appear earlier; default `0`).
+    pub fn set_story_level_order(&mut self, level_id: &str, priority: i32) {
+        self.story_level_order
+            .insert(level_id.to_ascii_lowercase(), priority);
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Returns the Story Mode sort priority of a level (`0` if unset).
+    pub fn story_level_priority(&self, level_id: &str) -> i32 {
+        self.story_level_order
+            .get(&level_id.to_ascii_lowercase())
+            .copied()
+            .unwrap_or(0)
+    }
+
     /// Returns whether a song is hidden in Freeplay by a menu script.
     pub fn is_freeplay_hidden(&self, song_id: &str) -> bool {
         self.freeplay_hidden
@@ -155,6 +295,18 @@ impl MenuScriptLook {
         self.freeplay_texts
             .get(&slot.to_ascii_lowercase())
             .map(String::as_str)
+    }
+
+    /// Text shown instead of the rating of `song_id`'s `difficulty` chart (engine id, such as
+    /// `erect` or `pico-hard`): slot `rating:<song>:<difficulty>`, else `rating:<song>`.
+    pub fn freeplay_rating_text(&self, song_id: &str, difficulty: &str) -> Option<&str> {
+        self.freeplay_text(&format!("rating:{song_id}:{difficulty}"))
+            .or_else(|| self.freeplay_text(&format!("rating:{song_id}")))
+    }
+
+    /// Takes the song a menu script asked to play, if any.
+    pub fn take_requested_launch(&mut self) -> Option<ScriptSongLaunch> {
+        self.requested_launch.take()
     }
 
     /// Sets (or clears when `path` is empty) the title screen background image and scale.
@@ -185,6 +337,17 @@ impl MenuScriptLook {
             .entry(level_id.to_ascii_lowercase())
             .or_default();
         entry.songs = (!songs.is_empty()).then_some(songs);
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Overrides the names a Story Mode level lists under "TRACKS" without changing its
+    /// playlist (an empty list clears the override).
+    pub fn set_story_level_tracks(&mut self, level_id: &str, tracks: Vec<String>) {
+        let entry = self
+            .story_level_overrides
+            .entry(level_id.to_ascii_lowercase())
+            .or_default();
+        entry.tracks = (!tracks.is_empty()).then_some(tracks);
         self.generation = self.generation.wrapping_add(1);
     }
 
@@ -322,6 +485,20 @@ impl MenuScriptLook {
     /// Applies a menu command; returns `false` for commands that are not menu commands.
     pub fn apply(&mut self, cmd: &ScriptCommand) -> bool {
         match cmd {
+            ScriptCommand::LoadSong {
+                song_id,
+                difficulty,
+                variation,
+                instrumental,
+            } => {
+                self.requested_launch = Some(ScriptSongLaunch {
+                    song_id: song_id.trim().to_string(),
+                    difficulty: difficulty.clone(),
+                    variation: variation.clone(),
+                    instrumental: instrumental.clone().unwrap_or_default(),
+                });
+                return true;
+            }
             ScriptCommand::SetStoryDiffImage {
                 level,
                 difficulty,
@@ -352,6 +529,10 @@ impl MenuScriptLook {
                 self.set_freeplay_order(song_id, *priority);
                 return true;
             }
+            ScriptCommand::SetStoryLevelOrder { level_id, priority } => {
+                self.set_story_level_order(level_id, *priority);
+                return true;
+            }
             ScriptCommand::SetFreeplayView(view) => {
                 self.freeplay_view = (!view.is_empty()).then(|| view.clone());
                 self.generation = self.generation.wrapping_add(1);
@@ -380,12 +561,17 @@ impl MenuScriptLook {
             }
             ScriptCommand::SetFreeplayText { slot, text } => {
                 let key = slot.to_ascii_lowercase();
-                if text.is_empty() {
-                    self.freeplay_texts.remove(&key);
+                // Freeplay reads these every frame: changing them must not rebuild the screen.
+                let live =
+                    key.starts_with("rating:") || key.starts_with("card:") || key == "instrumental";
+                let changed = if text.is_empty() {
+                    self.freeplay_texts.remove(&key).is_some()
                 } else {
-                    self.freeplay_texts.insert(key, text.clone());
+                    self.freeplay_texts.insert(key, text.clone()).as_ref() != Some(text)
+                };
+                if changed && !live {
+                    self.generation = self.generation.wrapping_add(1);
                 }
-                self.generation = self.generation.wrapping_add(1);
                 return true;
             }
             ScriptCommand::SpawnFreeplaySprite {
@@ -423,6 +609,10 @@ impl MenuScriptLook {
             }
             ScriptCommand::SetStoryLevelSongs { level_id, songs } => {
                 self.set_story_level_songs(level_id, songs.clone());
+                return true;
+            }
+            ScriptCommand::SetStoryLevelTracks { level_id, tracks } => {
+                self.set_story_level_tracks(level_id, tracks.clone());
                 return true;
             }
             ScriptCommand::SetStoryLevelTitle { level_id, title } => {
@@ -624,23 +814,58 @@ pub struct MenuScriptRuntime {
     has_menu_hooks: bool,
     last_state: Option<&'static str>,
     last_story: Option<(String, String, String)>,
-    last_freeplay: Option<(String, String, String, String)>,
+    /// Song, difficulty, variation, character and level of the last Freeplay selection.
+    last_freeplay: Option<(String, String, String, String, String)>,
 }
 
 impl MenuScriptRuntime {
-    /// Dispatches the cancelable `on_freeplay_confirm` hook before launching a Freeplay song.
-    /// Returns `true` if a script canceled the launch.
-    #[allow(clippy::too_many_arguments)]
+    /// Runs `on_freeplay_instrumentals` for the chart being confirmed and returns the
+    /// instrumentals to choose from: the chart's own (`""`) and its alternates `alt_ids`,
+    /// as scripts left them. With one choice there is nothing to ask.
+    pub(crate) fn dispatch_freeplay_instrumentals(
+        &mut self,
+        mods: &ModRegistry,
+        store: &mut ModStore,
+        look: &mut MenuScriptLook,
+        pick: &FreeplayPick<'_>,
+        alt_ids: &[String],
+    ) -> Vec<InstrumentalChoice> {
+        let defaults: Vec<InstrumentalChoice> = std::iter::once("")
+            .chain(alt_ids.iter().map(String::as_str))
+            .map(InstrumentalChoice::of_id)
+            .collect();
+        let Some(host) = self.host.as_mut() else {
+            return defaults;
+        };
+        if !host.has_hook_listeners(&HookKind::FreeplayInstrumentals) {
+            return defaults;
+        }
+        let ids: Vec<ScriptValue> = defaults
+            .iter()
+            .map(|c| ScriptValue::String(c.id.clone()))
+            .collect();
+        let mut ev = pick
+            .event(HookKind::FreeplayInstrumentals)
+            .with_field("instrumentals", ScriptValue::List(ids));
+        let mut ctx = host.make_context(freeplay_snapshot(look), mods, store);
+        host.dispatch(&HookKind::FreeplayInstrumentals, &mut ev, &mut ctx);
+        let ctx = host.finalize_context(ctx, store);
+        for cmd in ctx.commands {
+            let _ = look.apply(&cmd);
+        }
+        ev.get("instrumentals")
+            .map_or(defaults, InstrumentalChoice::list_from_script)
+    }
+
+    /// Dispatches the cancelable `on_freeplay_confirm` hook before launching a Freeplay song
+    /// with `instrumental`. Returns `true` if a script canceled the launch.
     pub(crate) fn dispatch_freeplay_confirm(
         &mut self,
         mods: &ModRegistry,
         store: &mut ModStore,
         look: &mut MenuScriptLook,
-        song_id: &str,
-        difficulty: &str,
-        variation: &str,
-        character: &str,
-        random: bool,
+        pick: &FreeplayPick<'_>,
+        instrumental: &str,
     ) -> bool {
         let Some(host) = self.host.as_mut() else {
             return false;
@@ -648,22 +873,10 @@ impl MenuScriptRuntime {
         if !host.has_hook_listeners(&HookKind::FreeplayConfirm) {
             return false;
         }
-        let snapshot = ScriptStateSnapshot {
-            menu_state: "freeplay".to_string(),
-            watermark_text: [
-                look.watermark_text(false).to_string(),
-                look.watermark_text(true).to_string(),
-            ],
-            ..ScriptStateSnapshot::default()
-        };
-        let mut ctx = host.make_context(snapshot, mods, store);
-        let mut ev = ScriptEvent::new(HookKind::FreeplayConfirm)
-            .with_field("state", "freeplay".to_string())
-            .with_field("song", song_id.to_string())
-            .with_field("difficulty", difficulty.to_string())
-            .with_field("variation", variation.to_string())
-            .with_field("character", character.to_string())
-            .with_field("random", random);
+        let mut ctx = host.make_context(freeplay_snapshot(look), mods, store);
+        let mut ev = pick
+            .event(HookKind::FreeplayConfirm)
+            .with_field("instrumental", instrumental.to_string());
         host.dispatch(&HookKind::FreeplayConfirm, &mut ev, &mut ctx);
         let canceled = ev.canceled;
         let ctx = host.finalize_context(ctx, store);
@@ -671,6 +884,61 @@ impl MenuScriptRuntime {
             let _ = look.apply(&cmd);
         }
         canceled
+    }
+
+    /// The menu script host, once a menu screen created it.
+    pub(crate) fn host_mut(&mut self) -> Option<&mut ScriptHost> {
+        self.host.as_mut()
+    }
+
+    /// A runtime that runs `host`'s scripts on the menus.
+    #[cfg(test)]
+    pub(crate) fn with_host(host: ScriptHost) -> Self {
+        Self {
+            host: Some(host),
+            has_menu_hooks: true,
+            ..Self::default()
+        }
+    }
+}
+
+/// Snapshot the Freeplay hooks run with.
+fn freeplay_snapshot(look: &MenuScriptLook) -> ScriptStateSnapshot {
+    ScriptStateSnapshot {
+        menu_state: "freeplay".to_string(),
+        watermark_text: [
+            look.watermark_text(false).to_string(),
+            look.watermark_text(true).to_string(),
+        ],
+        ..ScriptStateSnapshot::default()
+    }
+}
+
+/// Hands the saved scores to the menu and song script hosts (`song_beaten`, `level_beaten`)
+/// when the save changes or a host has none yet.
+pub(crate) fn sync_script_save_scores(
+    save: Option<Res<GameSave>>,
+    mut shared: Local<Option<Arc<SavedScores>>>,
+    play_host: Option<ResMut<ScriptHost>>,
+    mut runtime: ResMut<MenuScriptRuntime>,
+) {
+    let Some(save) = save else {
+        return;
+    };
+    if save.is_changed() || shared.is_none() {
+        *shared = Some(Arc::new(save.scores().clone()));
+    }
+    let Some(scores) = shared.as_ref() else {
+        return;
+    };
+    let stale = |host: &ScriptHost| host.save_scores().is_none_or(|s| !Arc::ptr_eq(s, scores));
+    if let Some(mut host) = play_host
+        && stale(&host)
+    {
+        host.set_save_scores(Arc::clone(scores));
+    }
+    if let Some(host) = runtime.host_mut().filter(|h| stale(h)) {
+        host.set_save_scores(Arc::clone(scores));
     }
 }
 
@@ -737,6 +1005,7 @@ pub(crate) fn tick_menu_scripts_system(
             menu.freeplay_diff().to_string(),
             song.map_or_else(|| "default".to_string(), |s| s.variation.clone()),
             freeplay_char.to_string(),
+            song.and_then(|s| s.level_id.clone()).unwrap_or_default(),
         )
     });
     let freeplay_entered = state == "freeplay" && entered;
@@ -790,13 +1059,14 @@ pub(crate) fn tick_menu_scripts_system(
         };
         let mut ctx = host.make_context(snapshot, &mods, store_ref);
         if freeplay_closed && host.has_hook_listeners(&HookKind::FreeplayClose) {
-            let (song, diff, variation, ch) = prev_freeplay.unwrap_or_default();
+            let (song, diff, variation, ch, level) = prev_freeplay.unwrap_or_default();
             let mut ev = ScriptEvent::new(HookKind::FreeplayClose)
                 .with_field("state", "freeplay".to_string())
                 .with_field("song", song)
                 .with_field("difficulty", diff)
                 .with_field("variation", variation)
-                .with_field("character", ch);
+                .with_field("character", ch)
+                .with_field("level", level);
             host.dispatch(&HookKind::FreeplayClose, &mut ev, &mut ctx);
         }
         if freeplay_entered && host.has_hook_listeners(&HookKind::FreeplayOpen) {
@@ -807,7 +1077,7 @@ pub(crate) fn tick_menu_scripts_system(
         }
         if freeplay_changed
             && host.has_hook_listeners(&HookKind::FreeplaySelect)
-            && let Some((song, diff, variation, ch)) = freeplay_key
+            && let Some((song, diff, variation, ch, level)) = freeplay_key
         {
             let mut ev = ScriptEvent::new(HookKind::FreeplaySelect)
                 .with_field("state", "freeplay".to_string())
@@ -815,6 +1085,7 @@ pub(crate) fn tick_menu_scripts_system(
                 .with_field("difficulty", diff)
                 .with_field("variation", variation)
                 .with_field("character", ch)
+                .with_field("level", level)
                 .with_field("random", random_selected);
             host.dispatch(&HookKind::FreeplaySelect, &mut ev, &mut ctx);
         }
@@ -844,6 +1115,15 @@ pub(crate) fn tick_menu_scripts_system(
         }
         // Gameplay commands have no target on menu screens.
     }
+    // Only the main menu starts songs; a request from another screen does not wait for it.
+    if app_scene.current != ActiveScene::MainMenu
+        && let Some(launch) = look.take_requested_launch()
+    {
+        warn!(
+            "[menu scripts] load_song(\"{}\") ignored: songs start from the main menu screens",
+            launch.song_id
+        );
+    }
 }
 
 /// Runs global mod scripts on menu screens.
@@ -855,9 +1135,12 @@ impl Plugin for MenuScriptsPlugin {
             .init_resource::<MenuScriptLook>()
             .add_systems(
                 Update,
-                tick_menu_scripts_system
-                    .after(super::main_menu::tick_main_menu_system)
-                    .after(super::results::ResultsSystems),
+                (
+                    sync_script_save_scores.before(super::main_menu::tick_main_menu_system),
+                    tick_menu_scripts_system
+                        .after(super::main_menu::tick_main_menu_system)
+                        .after(super::results::ResultsSystems),
+                ),
             );
     }
 }

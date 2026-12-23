@@ -8,12 +8,105 @@ History before this file exists only in `git log`.
 ## [Unreleased]
 
 ### Added
+
+- Scripting: a prop spawned or moved (`prop_z`) to a z beyond -1000..1000, where no camera draws it, logs a warning naming the prop; QT: Rewired's outros and flashes used V-Slice `zIndex` values such as 99999 as z and were silently invisible.
+- `char_attach_atlas(target, id, symbol, path, true)` hides what the placeholder symbol draws itself (V-Slice scripts hide it by hand; QT: Rewired's CG5 showed a second, red guide mouth).
+- Scripting: `copy_shader(from, to)` gives a target the built-in sprite shader (drop shadow,
+  adjust color, wiggle, ...) another target has now, or removes its shader when the source has
+  none, for Flixel scripts that share a shader between sprites (`a.shader = b.shader`).
+- Character dance and animation control for scripts, found missing while porting QT: Rewired:
+  `set_idle_suffix(t, suffix)` changes only the dance animations (V-Slice `idleSuffix`;
+  `char_suffix` also changes the sing ones), `set_dance_alternate(t, alternate | nil)` forces
+  `danceLeft`/`danceRight` alternation on or off (V-Slice `shouldAlternate`; reset on retry),
+  and `pause_anim(t)` / `resume_anim(t)` hold a character's or prop's animation on its frame
+  (Flixel `curAnim.pause()`; playing another animation releases it).
+- `set_story_level_order(level_id, priority)` sorts Story Mode levels (lower first), as
+  `set_freeplay_order` does for Freeplay; Freeplay's level grouping follows it. Mod levels are
+  otherwise listed by file name, which put a mod's bonus week before its main one.
+- `set_story_level_tracks(level_id, names)` changes the names Story Mode lists under "TRACKS"
+  without changing the level's playlist (V-Slice `Level.getSongDisplayNames`), so a level can
+  hide a song's name until it is beaten or label a collab.
+- Mod key bindings: `mod_pref_key(k, label, desc, default)` (or `mod_pref_register` with
+  `type: "key"`) declares a key preference with a primary and an alternate key, listed under
+  Options > Controls and rebound there like the note keys; `key_down` / `key_hit` / `key_up`
+  now also take an array of key names, so `key_hit(mod_pref(k))` checks it. V-Slice mods kept
+  such keys in `Save.modOptions` with their own Controls row (QT: Rewired's dodge key).
+- Video props: `spawn_video` / `spawn_hud_video(id, path, x, y, z)` show a video as a script
+  prop (paused on its first frame; position, scale, alpha, camera, z and tweens through the prop
+  functions), `resume_video`, `pause_video` and `seek_video(id, ms)` control it, and
+  `on_video_end` reports its end. It holds while the game is paused or in Game Over. V-Slice
+  mods play videos inside songs with `FunkinVideoSprite` (QT: Rewired's Obliterated); before,
+  only `play_video`'s full-screen cutscene existed, which stops the song.
+- Scriptable Game Over: `on_game_over_confirm(e)` runs when the player confirms a retry and
+  can pick the confirm animation (`e.anim`), the seconds before the fade out (`e.delay`) or
+  cancel it; `set_gameover_can_retry(bool)` holds the screen; `set_gameover_follow(false)`
+  stops the drift to the dying character and runs script camera moves (follow, zoom, bop,
+  shake, camera tweens) instead; `set_gameover_quote(path[, subtitles[, delay_s]])` shows an
+  `.srt`/`.lrc` with the quote and can start it after the loop. Subtitles now update during the
+  Game Over, and script props keep their `prop_vel` motion there. V-Slice mods script the
+  `GameOverSubState` this way (QT: Rewired's sawblade and collab deaths).
+- Mod enum preferences take `{id, name}` choices: the menu shows `name` and stores `id`, as
+  V-Slice's `createPrefItemEnum` maps a shown name to a value.
+- Scripting APIs for porting V-Slice mods (needed by QT: Rewired), in Rhai and Lua:
+  - Note parameters: V-Slice notes' `p: [{"n", "v"}]` are kept and reach scripts as `e.params`
+    (`on_hit`, `on_opp_hit`, `on_miss`, `on_hold_drop`, `on_note_spawn`, `on_note_incoming`),
+    in `notes()`, in `on_song_loaded`'s note list and as `add_note`'s optional fifth argument.
+    A chart note whose `p` is that list (or that has no `p`) takes its side from `d` as in
+    V-Slice (0-3 player, 4-7 opponent); notes with `"pl"` / `"op"` read as before. They were
+    dropped, so a note kind that depends on them (GO GO GO's singers) could not work.
+  - `popup(name)` with a name other than the five judgements shows the popup skin's
+    `ui.judgments.<name>` image (V-Slice mods' `dodged` popup).
+  - `char_attach_pose(t, id, x, y, angle[, scale | sx, sy])`: attachments scale about their
+    centre, as Flixel's default origin does (CG5's lip-sync is 1.06x).
+  - `play_snd(..., start_ms)` starts a sound part way through (`PlaybackSettings::start_position`
+    in the audio backend, seeking before the first sample).
+  - `set_hud_element_alpha(name, alpha[, s, ease])` / `hud_element_alpha(name)`: per-element
+    opacity of the health bar, its background, the score text and the icons, on top of the HUD
+    fade and kept across retries like `hud_element_visible`.
+  - `set_pause_music_suffix(suffix)` (V-Slice `PauseSubState.musicSuffix`) and
+    `add_pause_credit(text)` (extra lines under the artist on the pause screen).
+  - `exit_song([menu])` leaves the song for the main menu, Story Mode or Freeplay, as the pause
+    menu's Exit to Menu does.
+  - `set_text_spans(id, [[text, hex], ...])`: a script text in coloured parts (`TextSpan`s).
+  - `vibrate(s[, amplitude])`: rumbles the active controller through Bevy's gilrs backend,
+    only with the haptics preference on "All" and scaled by its intensity.
+- Alternate instrumentals (V-Slice `playData.characters.altInstrumentals` and
+  `Song.listAltInstrumentalIds`): a chart's `audio.altInstrumentals` in `chart/meta.json` maps
+  ids to instrumental stems shaped like `audio.instrumental`. Confirming a Freeplay chart that
+  has some opens V-Slice's instrumental selector (`CapsuleOptionsMenu`: left/right, accept,
+  back); the choice plays instead of the chart's own and is kept on retries and difficulty
+  changes of the same song. An id the chart lacks plays the chart's own instrumental. The
+  selector is drawn with plain shapes and text until the `instBox` art is in the assets.
+- Freeplay script hooks and APIs for it, general so any mod can build its own rules:
+  - `on_freeplay_instrumentals(e)`: before the selector opens; scripts replace
+    `e.instrumentals` (ids, or `{id, name}` maps) to add, hide or rename choices, as mods
+    override `listAltInstrumentalIds`.
+  - `on_freeplay_confirm(e)` now runs after the choice, with `e.instrumental` (V-Slice's
+    `onSongSelected` comes after it too); it and the select/close hooks also get `e.level`, the
+    story level the song is listed under.
+  - `load_song(song[, difficulty[, variation[, instrumental]]])` works on the menus: it starts
+    the song like a Freeplay pick (from `on_freeplay_confirm` after `e.cancel()`, to play
+    another chart or song instead). `nil` skips an argument. In a song it takes the new
+    instrumental argument too.
+  - `instrumental()`: the alternate instrumental playing (`""` for the chart's own).
+  - `song_beaten(song[, difficulties[, variation]])` and `level_beaten(level[, difficulties[,
+    variation]])`: V-Slice's `Save.hasBeatenSong` / `hasBeatenLevel` over the save (a positive
+    score on any of the difficulties, easy/normal/hard by default), in menus and songs.
+  - `date()`: the local date and time (`year`, `month`, `day`, `hour`, `minute`, `second`,
+    `weekday`), for dated events. Read through the C library's `localtime_r`
+    (`_localtime64_s` on Windows) that the platform already links; no new dependency.
+  - `set_freeplay_text` slots `rating:<song>[:<difficulty>]` (text in place of the capsule's
+    rating digits, the stars and the exact rating, e.g. `??`), `card:1`–`card:3` (the backing
+    card's scrolling texts) and `instrumental` (the selector's label). They update live,
+    without rebuilding the Freeplay screen.
 - Freeplay shows the song's exact rating with two decimals, small and translucent, between the
   stars and the album.
 - Fire tiers for the rating (the engine's own scale; V-Slice stops at 15): plain stars up to
-  10, a burning star per point from 11 to 20 in orange (new sheet
-  `ui/freeplay/difficulty/freeplay-fire`), and V-Slice's original blue fire replacing it star
-  by star from 21 to 30. Above 30 a `+` follows the last star.
+  10, a burning star per point from 11 to 20 in V-Slice's original blue fire, and purple fire
+  replacing it star by star from 21 to 30 (new sheet
+  `ui/freeplay/difficulty/freeplay-fire-purple`, the blue sheet and lit star hue-shifted).
+  Above 30 a `+` with the purple star's outline follows the last star, tilted like the star
+  row.
 - Pico's Freeplay card (`ui::freeplay::pico_card`, V-Slice `backcard-pico`): scrolling gun
   blueprints, the glow on the beat, its blue colour, its exits and the shooting animation when a
   song is confirmed. It used to show Boyfriend's scrolling texts. The difficulty arrows now also
@@ -506,6 +599,33 @@ History before this file exists only in `git log`.
   scenarios are `#[ignore]`d.
 
 ### Fixed
+
+- A retry fires the chart's song events again, as V-Slice's `resetSong` re-arms them; they stayed spent after the first attempt (QT: Rewired's saws never came back).
+- Rating and combo popups no longer stay frozen over the Game Over screen: V-Slice stops drawing the PlayState under it.
+- Character animations accept `asset` as well as `assetPath` for the atlas a clip comes from, as V-Slice does; QT: Rewired's Boyfriend played his whole timeline instead of dodging, getting hit or dying by the saw, and danced wrong in Blissful.
+- A character `framelabel` animation whose label is not in its atlas is no longer added (V-Slice's `addByFrameLabel` adds nothing), instead of playing a same-named symbol on its own or the whole timeline: QT: Rewired's Girlfriend lost her speaker and moved on "cheer".
+- A looping symbol instance that starts past its first frame wraps over the whole symbol, as flixel-animate does, instead of looping from that frame to the end: QT's final dance in Blissful Erect stayed on "dance right".
+- Stage `overlay` / `hardlight` / `add` props no longer light what is drawn above them: per overlay, a mask camera (`play/shaders/stage_blend_mask.rs`) renders the stage above the overlay's z and the blend post pass skips those pixels. QT: Rewired's recording studio glows covered the characters and the couch.
+- An atlas clip index past the timeline draws nothing for that frame, as flixel-animate's `Layer.getFrameAtIndex` does, instead of being dropped from the clip: a clip ended early and held its last drawn frame (QT: Rewired's saw).
+- Camera flashes and fades started by scripts keep running on the Game Over screen, as
+  Flixel cameras do under a substate: a `flash` fired at the moment of death no longer covers
+  the screen for the whole Game Over.
+- Hiding a character drawn through a render target (an Animate atlas with a shader, such as a
+  drop shadow) with `char_visible` no longer tints the whole stage with the shader's colour: its
+  offscreen camera now stops while the character is hidden.
+- Notes no longer cut a character's animation played with `play_anim(..., true)` (or a combo /
+  drop animation) before it finishes; `play_sing` waits too. V-Slice's `playSingAnimation`
+  goes through `playAnimation`, which refuses while `canPlayOtherAnims` is off.
+- Scripts: `e.kind` is the note (or event) kind, as documented, in Rhai and Lua; it always
+  returned the hook name. Events without a kind still return the hook name.
+- An infinite loop in a Lua gameplay or menu script froze the game. One hook, callback or script
+  load may now run Lua for 250 ms (loops in coroutines or around `pcall` included), then fails
+  with an error on screen (see the watchdog entry under Changed).
+- Rhai's "Variable not found" error explains, when a helper function uses a top-level variable,
+  that shared state belongs in `this`.
+- Scripting docs and `heaven_api.lua`: the judgement field of `on_hit` is `e.judgement` (there
+  was never an `e.rating`), the alias of `e.lane` is `e.dir`, `on_ghost_miss` / `on_hold_drop`
+  have no note kind, and Rhai examples keep state in `this`.
 - Without mods, Freeplay's first opening had no playable character loaded: songs the character
   cannot play were listed. Characters and style now load on every opening, and no longer on every
   frame while Freeplay is closed and a mod changed the menus.
@@ -885,6 +1005,43 @@ History before this file exists only in `git log`.
   chart and could re-emit already spawned notes because `next_note_index` was not adjusted.
 
 ### Changed
+- Cameras composite in sRGB (`CompositingSpace::Srgb`, `core/render/compositing.rs`): alpha blending, additive and multiply/screen blends now mix gamma-encoded colour as OpenFL / Flixel (and so V-Slice) do, instead of linear light, where translucent sprites, fades and glows came out brighter and more saturated. The sprite, GLSL-wrapper, rain and stage-blend post shaders read and write sRGB values accordingly. Freeplay no longer needs its linear-light alpha compensations (`linear_add_alpha`, `flixel_alpha`, removed with their tests).
+- Vanilla week songs with `erect` and `nightmare` difficulties now drain a small amount of
+  player health on opponent note hits (floored at 0.05 HP so enemy notes cannot kill) and slow
+  player health recovery (hits and holds) via `assets/gameplay/erect_health.rhai` and each
+  song's `-erect.rhai` script (`erect`: 0.015 drain / 0.80× recovery; `nightmare`: 0.025 drain /
+  0.65× recovery).
+- "Pause on Unfocus" (`autoPause`) is off by default: losing the window's focus no longer
+  pauses the song, and the pause menu's music also keeps playing unless the option is on
+  (it used to stop with the focus regardless). The volume still lowers while unfocused.
+- Rhai scripts have no array, map or string size limits any more. With any of them set, Rhai
+  re-measures the whole value after every change, so growing a collection was O(n²) (200 000
+  pushes took ~9 s instead of ~0.1 s). The operation limit still stops runaway loops; as with
+  Lua, there is no memory cap. Reasons and measurements in `docs/ARCHITECTURE.md`.
+- Runaway Lua scripts are stopped by a watchdog thread instead of an always-on instruction
+  count: a call may run Lua for `LUA_MAX_CALL_MS` (250 ms; engine functions it calls do not
+  count). Any count hook slows LuaJIT's interpreter by 30-50 % on script computation, at any
+  interval; the hook is now armed only for a call already over its time. The limit is time,
+  not instructions, so where a runaway script is cut depends on the machine. The JIT compiler
+  stays off because it would make such loops impossible to stop.
+- Docs no longer call Rhai the fast or performance-oriented language: measured, it is 7-25x
+  slower than Lua at script computation and about the same for scripts that mostly call the
+  engine (`README.md`, `docs/GOAL.md`, `docs/SCRIPTING-API*.md`, new Scripting performance
+  section in `docs/ARCHITECTURE.md`).
+- Options: each mod's preferences get their own tab, titled with the mod's title and showing
+  its version above the panel, instead of one shared Mods tab with `[mod-id]` before every
+  row; V-Slice mods add their own options page (QT: Rewired's "Rewired Options").
+- **Breaking for mods:** the shader parameter functions follow the explicit-verb naming rule:
+  `shader_val`, `shader_vec`, `shader_tex`, `cam_shader_val` and `cam_shader_vec` are now
+  `set_shader_val`, `set_shader_vec`, `set_shader_tex`, `set_cam_shader_val` and
+  `set_cam_shader_vec`. No aliases are kept; the base game's scripts are updated.
+- The four largest UI files are split into one file per part, with their code moved unchanged:
+  `ui/freeplay/vslice.rs` (5.4k lines) into `vslice/` (`capsules`, `titles`, `letters`, `rating`,
+  `difficulty`, `score`, `album`, `rank`, `screen`, `replays`), `ui/main_menu.rs` into
+  `main_menu/` (`levels`, `options`, `screen`), and `ui/results/mod.rs` and
+  `ui/char_select/mod.rs` into `results/{counters,texts,music,spawn}` and
+  `char_select/{performer,loading,stage,draw,tick}`. Items another part uses are `pub(super)`, the
+  visibility they had when they shared a file. Nothing changes in behaviour.
 - The game's code is now a library (`heaven_engine`, `src/lib.rs`) and the `heaven` executable only
   starts it. Android, planned for later, loads a shared library instead of an executable. Nothing
   changes for desktop builds.

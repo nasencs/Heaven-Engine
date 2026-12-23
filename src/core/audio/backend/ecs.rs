@@ -83,6 +83,8 @@ pub struct PlaybackSettings {
     pub speed: f32,
     pub paused: bool,
     pub muted: bool,
+    /// Where playback starts (Bevy's `start_position`); `None` starts at the beginning.
+    pub start_position: Option<Duration>,
 }
 
 impl Default for PlaybackSettings {
@@ -98,6 +100,7 @@ impl PlaybackSettings {
         speed: 1.0,
         paused: false,
         muted: false,
+        start_position: None,
     };
     pub const LOOP: PlaybackSettings = PlaybackSettings {
         mode: PlaybackMode::Loop,
@@ -489,6 +492,8 @@ pub fn play_queued_audio_system<S: Asset + Decodable>(
         };
         // Start with the final volume/speed/pause, so no sample plays with the defaults.
         let volume = settings.volume * global;
+        // Seek before the first sample: start paused, move, then play.
+        let start_at = settings.start_position.filter(|pos| !pos.is_zero());
         let player = mixer.play(
             source,
             VoiceSettings {
@@ -498,11 +503,18 @@ pub fn play_queued_audio_system<S: Asset + Decodable>(
                     volume.to_linear()
                 },
                 speed: settings.speed,
-                paused: settings.paused,
+                paused: settings.paused || start_at.is_some(),
                 bus: route.map_or_else(BusId::default, |r| r.bus),
                 fx: route.and_then(|r| r.fx.clone()),
             },
         );
+        if let Some(pos) = start_at {
+            // A position past the end leaves the sound where it was; it then plays from the start.
+            let _ = player.try_seek(pos);
+            if !settings.paused {
+                player.play();
+            }
+        }
         let sink = AudioSink {
             player,
             managed_volume: settings.muted.then_some(volume),

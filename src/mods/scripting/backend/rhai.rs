@@ -8,10 +8,7 @@ use crate::mods::{ModRegistry, ScriptScope};
 use crate::scripting::api::ScriptContext;
 use crate::scripting::events::{HookKind, ScriptEvent};
 use crate::scripting::value::{ScriptLanguage, ScriptValue};
-use crate::utils::constants::{
-    RHAI_MAX_ARRAY_SIZE, RHAI_MAX_CALL_LEVELS, RHAI_MAX_MAP_SIZE, RHAI_MAX_OPERATIONS,
-    RHAI_MAX_STRING_SIZE, SCRIPT_EXT_RHAI,
-};
+use crate::utils::constants::{RHAI_MAX_CALL_LEVELS, RHAI_MAX_OPERATIONS, SCRIPT_EXT_RHAI};
 
 use super::api::collect_api_entries;
 use super::context::{
@@ -29,9 +26,10 @@ fn build_configured_engine(resolver: Option<Arc<VfsModuleResolver>>) -> Arc<Engi
     engine.set_max_operations(RHAI_MAX_OPERATIONS);
     engine.set_max_call_levels(RHAI_MAX_CALL_LEVELS);
     engine.set_max_expr_depths(128, 64);
-    engine.set_max_array_size(RHAI_MAX_ARRAY_SIZE);
-    engine.set_max_map_size(RHAI_MAX_MAP_SIZE);
-    engine.set_max_string_size(RHAI_MAX_STRING_SIZE);
+    // No array, map or string size limits: with any of them set, Rhai measures the whole
+    // value (walking every element) after each change, so growing a collection costs O(n²)
+    // (building 200 000 elements took ~9 s instead of ~0.1 s). The operation limit still stops
+    // runaway loops; like the Lua backend, there is no memory cap.
 
     if let Some(res) = resolver {
         engine.set_module_resolver(SharedVfsModuleResolver(res));
@@ -154,8 +152,22 @@ fn compile_failure(source: &ScriptSource, file: String, err: ParseError) -> Scri
     }
 }
 
-fn runtime_failure(script_id: &str, file: &str, hook: &str, err: &EvalAltResult) -> ScriptError {
-    let (message, parsed_line, parsed_column) = split_rhai_position_suffix(&err.to_string());
+fn runtime_failure(
+    script_id: &str,
+    file: &str,
+    hook: &str,
+    err: &EvalAltResult,
+    scope: &Scope,
+) -> ScriptError {
+    let (mut message, parsed_line, parsed_column) = split_rhai_position_suffix(&err.to_string());
+    if let EvalAltResult::ErrorVariableNotFound(name, _) = err.unwrap_inner()
+        && scope.contains(name)
+    {
+        message.push_str(&format!(
+            "\nhint: only the hook itself sees the top-level variable '{name}'; keep shared state \
+             in `this.{name}` and call helpers as `this.helper()`"
+        ));
+    }
     let pos = err.position();
     ScriptError::Runtime {
         script_id: script_id.to_string(),
@@ -201,7 +213,15 @@ impl RhaiScriptInstance {
         let (returned_ctx, res) =
             with_tls_context(owned_ctx, || engine.run_ast_with_scope(rhai_scope, ast));
         *ctx = returned_ctx;
-        res.map_err(|err| runtime_failure(&self.id, &self.file_label, "top-level", &err))
+        res.map_err(|err| {
+            runtime_failure(
+                &self.id,
+                &self.file_label,
+                "top-level",
+                &err,
+                &self.rhai_scope,
+            )
+        })
     }
 
     fn resolve_hook_target(&self, hook: &HookKind) -> Option<(String, usize)> {
@@ -282,7 +302,13 @@ impl ScriptInstance for RhaiScriptInstance {
 
         match call_res {
             Ok(val) => Ok(script_value_from_rhai(&val)),
-            Err(err) => Err(runtime_failure(&self.id, &self.file_label, &fn_name, &err)),
+            Err(err) => Err(runtime_failure(
+                &self.id,
+                &self.file_label,
+                &fn_name,
+                &err,
+                &self.rhai_scope,
+            )),
         }
     }
 
@@ -329,7 +355,13 @@ impl ScriptInstance for RhaiScriptInstance {
 
         match call_res {
             Ok(val) => Ok(script_value_from_rhai(&val)),
-            Err(err) => Err(runtime_failure(&self.id, &self.file_label, fn_name, &err)),
+            Err(err) => Err(runtime_failure(
+                &self.id,
+                &self.file_label,
+                fn_name,
+                &err,
+                &self.rhai_scope,
+            )),
         }
     }
 }

@@ -3,8 +3,7 @@ use bevy::prelude::*;
 use crate::play::hud::judgement::ClearRank;
 use crate::ui::freeplay::rank_anim::{
     END_S, IMPACT_S, ORIGINAL_POS, RANK_IN_S, RankEvent, SLAM_S, covering_zoom, events_between,
-    interval_shake, linear_add_alpha, neighbour_wobble, rank_frame, rank_freeplay_color,
-    rank_in_sound,
+    interval_shake, neighbour_wobble, rank_frame, rank_freeplay_color, rank_in_sound,
 };
 use crate::ui::results::data::FistPumpFrames;
 
@@ -142,13 +141,6 @@ fn the_impact_never_uncovers_the_main_menu() {
     let shake = Vec2::new(-5.76, 1.0);
     let covered = covering_zoom(zoom, shake);
     assert!(640.0 / covered + 5.76 <= 640.001);
-}
-
-#[test]
-fn additive_alpha_keeps_its_ends_and_fades_faster() {
-    assert_close(linear_add_alpha(1.0), 1.0);
-    assert_close(linear_add_alpha(0.0), 0.0);
-    assert!(linear_add_alpha(0.5) < 0.25);
 }
 
 #[test]

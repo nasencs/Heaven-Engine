@@ -253,6 +253,14 @@ fn api_clear_shader(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Scr
     Ok(ScriptValue::Null)
 }
 
+fn api_copy_shader(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::CopyShader {
+        from: arg_str(args, 0)?.to_string(),
+        to: arg_str(args, 1)?.to_string(),
+    });
+    Ok(ScriptValue::Null)
+}
+
 fn api_set_cam_shader(
     ctx: &mut ScriptContext,
     args: &[ScriptValue],
@@ -328,13 +336,14 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["set_inverse_dots"], &[1, 2], api_inverse_dots),
         ScriptApiEntry::new(&["set_blend"], &[2], api_blend),
         ScriptApiEntry::new(&["set_shader"], &[2], api_shader),
-        ScriptApiEntry::new(&["shader_val"], &[3], api_shader_val),
-        ScriptApiEntry::new(&["shader_vec"], &[6], api_shader_vec),
-        ScriptApiEntry::new(&["shader_tex"], &[2], api_shader_tex),
+        ScriptApiEntry::new(&["set_shader_val"], &[3], api_shader_val),
+        ScriptApiEntry::new(&["set_shader_vec"], &[6], api_shader_vec),
+        ScriptApiEntry::new(&["set_shader_tex"], &[2], api_shader_tex),
         ScriptApiEntry::new(&["clear_shader"], &[1], api_clear_shader),
+        ScriptApiEntry::new(&["copy_shader"], &[2], api_copy_shader),
         ScriptApiEntry::new(&["set_cam_shader"], &[2], api_set_cam_shader),
-        ScriptApiEntry::new(&["cam_shader_val"], &[3], api_cam_shader_val),
-        ScriptApiEntry::new(&["cam_shader_vec"], &[4, 5, 6], api_cam_shader_vec),
+        ScriptApiEntry::new(&["set_cam_shader_val"], &[3], api_cam_shader_val),
+        ScriptApiEntry::new(&["set_cam_shader_vec"], &[4, 5, 6], api_cam_shader_vec),
         ScriptApiEntry::new(&["clear_cam_shader"], &[0, 1], api_clear_cam_shader),
     ]
 }

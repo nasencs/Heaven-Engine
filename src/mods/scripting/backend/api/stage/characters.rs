@@ -447,6 +447,48 @@ fn api_char_suffix(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<Scri
     Ok(ScriptValue::Null)
 }
 
+fn api_set_idle_suffix(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetCharIdleSuffix {
+        target: arg_str(args, 0)?.to_string(),
+        suffix: arg_str(args, 1)?.to_string(),
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_dance_alternate(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let alternate = match args.get(1) {
+        None | Some(ScriptValue::Null) => None,
+        Some(_) => Some(arg_bool(args, 1)?),
+    };
+    ctx.commands.push(ScriptCommand::SetCharDanceAlternate {
+        target: arg_str(args, 0)?.to_string(),
+        alternate,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_pause_anim(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetAnimPaused {
+        target: arg_str(args, 0)?.to_string(),
+        paused: true,
+    });
+    Ok(ScriptValue::Null)
+}
+
+fn api_resume_anim(ctx: &mut ScriptContext, args: &[ScriptValue]) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetAnimPaused {
+        target: arg_str(args, 0)?.to_string(),
+        paused: false,
+    });
+    Ok(ScriptValue::Null)
+}
+
 fn api_char_attach_atlas(
     ctx: &mut ScriptContext,
     args: &[ScriptValue],
@@ -456,6 +498,11 @@ fn api_char_attach_atlas(
         attach_id: arg_str(args, 1)?.to_string(),
         symbol_keyword: arg_str(args, 2)?.to_string(),
         atlas_path: arg_str(args, 3)?.to_string(),
+        hide_placeholder: if args.len() >= 5 {
+            arg_bool(args, 4)?
+        } else {
+            false
+        },
     });
     Ok(ScriptValue::Null)
 }
@@ -481,6 +528,14 @@ fn api_char_attach_pose(
         attach_id: arg_str(args, 1)?.to_string(),
         offset: [arg_f32(args, 2)?, arg_f32(args, 3)?],
         angle_deg: arg_f32(args, 4)?,
+        scale: match args.len() {
+            0..=5 => None,
+            6 => {
+                let s = arg_f32(args, 5)?;
+                Some([s, s])
+            }
+            _ => Some([arg_f32(args, 5)?, arg_f32(args, 6)?]),
+        },
     });
     Ok(ScriptValue::Null)
 }
@@ -562,9 +617,13 @@ pub(crate) fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["char_spawn"], &[5, 7], api_char_spawn),
         ScriptApiEntry::new(&["char_sing_type"], &[2], api_char_sing_type),
         ScriptApiEntry::new(&["char_suffix"], &[2], api_char_suffix),
-        ScriptApiEntry::new(&["char_attach_atlas"], &[4], api_char_attach_atlas),
+        ScriptApiEntry::new(&["set_idle_suffix"], &[2], api_set_idle_suffix),
+        ScriptApiEntry::new(&["set_dance_alternate"], &[2], api_set_dance_alternate),
+        ScriptApiEntry::new(&["pause_anim"], &[1], api_pause_anim),
+        ScriptApiEntry::new(&["resume_anim"], &[1], api_resume_anim),
+        ScriptApiEntry::new(&["char_attach_atlas"], &[4, 5], api_char_attach_atlas),
         ScriptApiEntry::new(&["char_attach_frame"], &[3], api_char_attach_frame),
-        ScriptApiEntry::new(&["char_attach_pose"], &[5], api_char_attach_pose),
+        ScriptApiEntry::new(&["char_attach_pose"], &[5, 6, 7], api_char_attach_pose),
         ScriptApiEntry::new(&["char_attach_style"], &[4], api_char_attach_style),
         ScriptApiEntry::new(&["char_attach_vis"], &[3], api_char_attach_vis),
         ScriptApiEntry::new(

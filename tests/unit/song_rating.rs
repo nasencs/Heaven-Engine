@@ -196,6 +196,7 @@ fn notes(taps: &[(f64, usize)], holds: &[(f64, usize, f64)]) -> Vec<SongNoteData
                 kind: None,
                 low_priority: false,
                 scoreable: true,
+                params: None,
             },
         )
         .collect()

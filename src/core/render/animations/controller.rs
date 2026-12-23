@@ -24,6 +24,8 @@ pub struct AnimationController {
     pub reversed: bool,
     pub time_scale: f32,
     pub should_use_conductor_sync: bool,
+    /// Holds the current frame (Flixel `curAnim.pause()`); `play` clears it.
+    pub paused: bool,
     last_song_position_ms: Option<f64>,
 }
 
@@ -38,6 +40,7 @@ impl Default for AnimationController {
             reversed: false,
             time_scale: 1.0,
             should_use_conductor_sync: false,
+            paused: false,
             last_song_position_ms: None,
         }
     }
@@ -129,6 +132,7 @@ impl AnimationController {
         self.current = Some(name.to_string());
         self.reversed = reversed;
         self.finished = false;
+        self.paused = false;
         self.elapsed_s = 0.0;
         self.frame_cursor = if reversed {
             len.saturating_sub(1)
@@ -161,6 +165,9 @@ impl AnimationController {
             elapsed_s * self.time_scale
         };
 
+        if self.paused {
+            return;
+        }
         let Some(name) = self.current.as_deref() else {
             return;
         };

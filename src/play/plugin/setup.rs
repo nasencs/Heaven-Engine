@@ -336,6 +336,7 @@ pub(crate) fn load_and_init_scripts(
                 );
                 m.insert("is_player".to_string(), ScriptValue::Bool(is_player));
                 m.insert("scoreable".to_string(), ScriptValue::Bool(n.data.scoreable));
+                m.insert("params".to_string(), n.data.params_value());
                 note_list.push(ScriptValue::Map(m));
             }
         }

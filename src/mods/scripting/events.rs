@@ -42,7 +42,13 @@ pub enum HookKind {
     CutsceneEnd,
     /// The player asked to skip a cutscene (`id`); canceling the event keeps it playing.
     CutsceneSkip,
+    /// A video prop (`spawn_video`) reached its end, or was played without being decodable
+    /// (`id`).
+    VideoEnd,
     GameOver,
+    /// The player confirmed a retry on the Game Over screen (cancelable; `anim` is the confirm
+    /// animation and `delay` the seconds to the fade out, both writable).
+    GameOverConfirm,
     SongEnd,
     SongRetry,
     /// A menu screen finished opening (`state` field: `main_menu`, `story_menu`, `freeplay`,
@@ -56,7 +62,12 @@ pub enum HookKind {
     FreeplayOpen,
     /// Freeplay selected song/difficulty changed (`song`, `difficulty`, `variation`, `character`, `random`).
     FreeplaySelect,
-    /// Freeplay confirm pressed (cancelable; `song`, `difficulty`, `variation`, `character`, `random`).
+    /// Freeplay confirm pressed, before the instrumental choice (`song`, `difficulty`,
+    /// `variation`, `character`, `level`; `instrumentals` can be replaced). V-Slice's
+    /// `Song.listAltInstrumentalIds`.
+    FreeplayInstrumentals,
+    /// A Freeplay song is about to start (cancelable; `song`, `difficulty`, `variation`,
+    /// `character`, `level`, `random`, `instrumental`).
     FreeplayConfirm,
     /// Freeplay closed (`song`, `difficulty`, `character`).
     FreeplayClose,
@@ -101,7 +112,9 @@ impl HookKind {
             Self::CutsceneStep => "on_cutscene_step",
             Self::CutsceneEnd => "on_cutscene_end",
             Self::CutsceneSkip => "on_cutscene_skip",
+            Self::VideoEnd => "on_video_end",
             Self::GameOver => "on_game_over",
+            Self::GameOverConfirm => "on_game_over_confirm",
             Self::SongEnd => "on_song_end",
             Self::SongRetry => "on_retry",
             Self::StateChangeEnd => "on_state_change_end",
@@ -109,6 +122,7 @@ impl HookKind {
             Self::StorySelectionChange => "on_story_change",
             Self::FreeplayOpen => "on_freeplay_open",
             Self::FreeplaySelect => "on_freeplay_select",
+            Self::FreeplayInstrumentals => "on_freeplay_instrumentals",
             Self::FreeplayConfirm => "on_freeplay_confirm",
             Self::FreeplayClose => "on_freeplay_close",
             Self::Custom(name) => name.as_str(),
@@ -165,6 +179,9 @@ pub const SCRIPT_EVENT_FIELD_NAMES: &[&str] = &[
     "state",
     "level",
     "difficulty",
+    "params",
+    "anim",
+    "delay",
 ];
 
 /// Returns the canonical bidirectional alias for an event field name, if one exists.
@@ -234,6 +251,14 @@ impl ScriptEvent {
         self.data
             .get(key)
             .or_else(|| event_key_alias(key).and_then(|alias| self.data.get(alias)))
+    }
+
+    /// What scripts read as `e.kind`: the note or event kind when the event carries one,
+    /// otherwise the canonical hook name.
+    pub fn kind_value(&self) -> ScriptValue {
+        self.get_aliased("kind")
+            .cloned()
+            .unwrap_or_else(|| ScriptValue::from(self.kind.canonical_name()))
     }
 
     pub fn set_aliased(&mut self, key: impl Into<String>, value: ScriptValue) {

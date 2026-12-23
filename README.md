@@ -3,8 +3,12 @@
 A Rust + Bevy reimplementation of the Friday Night Funkin' V-Slice engine, with its own mod
 format and two scripting languages:
 
-- **Rhai** (pure Rust): the performance-oriented language, for ambicious and heavy projects.
-- **Lua** (LuaJIT via `mlua`): familiar to Psych Engine modders, for small projects, avoiding hard softcoding.
+- **Rhai** (pure Rust): sandboxed and needs no C toolchain. It is the slower of the two at
+  heavy computation.
+- **Lua** (LuaJIT interpreter via `mlua`): familiar to Psych Engine modders, and the faster
+  choice for scripts that compute a lot (modchart maths, big loops).
+
+See [Scripting performance](docs/ARCHITECTURE.md#scripting-performance) for measurements.
 
 Status: playable PlayState with V-Slice charts, stages, characters, cutscenes, shaders and lyrics/subtitles.
 Still working on menus and modding improvement.

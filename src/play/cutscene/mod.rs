@@ -2,6 +2,7 @@ pub mod dialogue;
 pub mod runner;
 pub mod timeline;
 pub mod video;
+pub mod video_sprite;
 
 use bevy::prelude::*;
 
@@ -23,6 +24,7 @@ impl Plugin for CutscenePlugin {
                     )
                         .chain(),
                     video::tick_video_cutscene_system,
+                    video_sprite::tick_video_sprites_system,
                 )
                     .run_if(crate::ui::in_play_scene),
             );

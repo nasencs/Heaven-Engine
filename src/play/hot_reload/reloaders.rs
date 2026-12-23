@@ -113,7 +113,7 @@ pub(super) fn reload_chart_domain(res: &mut HotReloadRes) -> ChartReloadDelta {
     let song_id = res.state.chart.song_id.clone();
     let diff = res.state.current_difficulty.clone();
     let var = res.state.current_variation.clone();
-    let new_chart = match load_song_chart_in(&res.mods, &song_id, &diff, &var) {
+    let mut new_chart = match load_song_chart_in(&res.mods, &song_id, &diff, &var) {
         Ok(c) => c,
         Err(err) => {
             warn!("[HMR] Failed to reload chart '{song_id}': {err}");
@@ -122,6 +122,9 @@ pub(super) fn reload_chart_domain(res: &mut HotReloadRes) -> ChartReloadDelta {
         }
     };
 
+    new_chart
+        .audio
+        .use_alt_instrumental(&res.state.current_instrumental);
     let stage_changed = new_chart.stage_id != res.state.chart.stage_id;
     let chars_changed = new_chart.characters.players != res.state.chart.characters.players
         || new_chart.characters.opponents != res.state.chart.characters.opponents

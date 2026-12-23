@@ -2,10 +2,11 @@
 //! quotes, retry and exit.
 
 use crate::play::game_over::{
-    CHARACTER_WAIT_S, CONFIRM_FADE_S, DyingCharacter, GameOverAction, GameOverInput, GameOverRun,
-    GameOverSetup, MusicPart, QUOTE_FADE_IN_S, QUOTE_MUSIC_VOLUME, game_over_dirs,
-    loss_sfx_candidates, music_candidates, suffix_chain,
+    CHARACTER_WAIT_S, CONFIRM_FADE_S, ConfirmReply, DyingCharacter, GameOverAction, GameOverInput,
+    GameOverRun, GameOverSetup, MusicPart, QUOTE_FADE_IN_S, QUOTE_FADE_OUT_S, QUOTE_MUSIC_VOLUME,
+    game_over_dirs, loss_sfx_candidates, music_candidates, suffix_chain,
 };
+use crate::scripting::events::{HookKind, ScriptEvent};
 
 use GameOverAction::*;
 
@@ -33,7 +34,7 @@ fn frame(character: Option<DyingCharacter<'_>>) -> GameOverInput<'_> {
 fn run_to_loop(run: &mut GameOverRun) -> Vec<GameOverAction> {
     assert_eq!(
         run.tick(&frame(Some(character("idle", true)))),
-        [Show, PlayAnim("firstDeath"), PlayLossSfx]
+        [Show, PlayAnim("firstDeath".into()), PlayLossSfx]
     );
     assert!(
         run.tick(&frame(Some(character("firstDeath", false))))
@@ -106,7 +107,7 @@ fn a_death_plays_the_animations_and_music_then_a_retry_fades_out_and_restarts() 
                 part: MusicPart::Loop,
                 volume: 1.0
             },
-            PlayAnim("deathLoop"),
+            PlayAnim("deathLoop".into()),
         ]
     );
     assert!(
@@ -124,7 +125,7 @@ fn a_death_plays_the_animations_and_music_then_a_retry_fades_out_and_restarts() 
                 part: MusicPart::End,
                 volume: 1.0
             },
-            PlayAnim("deathConfirm"),
+            PlayAnim("deathConfirm".into()),
         ]
     );
     // A second press does nothing; nor does leaving once the retry started.
@@ -182,7 +183,7 @@ fn a_quote_lowers_the_music_until_it_ends() {
                 part: MusicPart::Loop,
                 volume: QUOTE_MUSIC_VOLUME
             },
-            PlayAnim("deathLoop"),
+            PlayAnim("deathLoop".into()),
         ]
     );
     let mut done = frame(Some(character("deathLoop", false)));
@@ -258,7 +259,7 @@ fn the_screen_waits_for_the_delay_and_for_a_replacement_character() {
     assert!(!run.is_shown());
     assert_eq!(
         run.tick(&frame(Some(character("idle", true)))),
-        [Show, PlayAnim("firstDeath"), PlayLossSfx]
+        [Show, PlayAnim("firstDeath".into()), PlayLossSfx]
     );
     assert!(run.is_shown());
 
@@ -316,9 +317,12 @@ fn the_rare_fakeout_goes_on_to_the_real_death() {
         };
         (run.tick(&frame(Some(c))), run)
     };
-    assert_eq!(fakeout(0.5).0, [Show, PlayAnim("firstDeath"), PlayLossSfx]);
+    assert_eq!(
+        fakeout(0.5).0,
+        [Show, PlayAnim("firstDeath".into()), PlayLossSfx]
+    );
     let (actions, mut run) = fakeout(0.0);
-    assert_eq!(actions, [Show, PlayAnim("fakeoutDeath")]);
+    assert_eq!(actions, [Show, PlayAnim("fakeoutDeath".into())]);
     let c = |anim, finished| DyingCharacter {
         has_fakeout: true,
         ..character(anim, finished)
@@ -327,11 +331,11 @@ fn the_rare_fakeout_goes_on_to_the_real_death() {
     // Without a script to chain it, the run plays the death itself.
     assert_eq!(
         run.tick(&frame(Some(c("fakeoutDeath", true)))),
-        [PlayAnim("firstDeath")]
+        [PlayAnim("firstDeath".into())]
     );
     assert_eq!(
         run.tick(&frame(Some(c("firstDeath", true))))[1],
-        PlayAnim("deathLoop")
+        PlayAnim("deathLoop".into())
     );
 }
 
@@ -414,4 +418,155 @@ fn a_reset_character_drops_a_death_animation_still_playing() {
 
     actor.reset_character();
     assert_eq!(actor.controller.current_name(), Some("idle"));
+}
+
+#[test]
+fn scripts_choose_the_confirm_animation_and_when_the_retry_fades() {
+    let mut run = GameOverRun::new(GameOverSetup::default());
+    assert!(
+        !run.can_confirm(),
+        "nothing to confirm before the screen shows"
+    );
+    run_to_loop(&mut run);
+    assert!(run.can_confirm());
+
+    let mut accept = frame(Some(character("deathLoop", false)));
+    accept.accept = true;
+    accept.confirm_anim = Some("deathConfirmSpanish-1");
+    accept.confirm_delay_s = Some(0.5);
+    assert_eq!(
+        run.tick(&accept),
+        [
+            StopQuote,
+            StartMusic {
+                part: MusicPart::End,
+                volume: 1.0
+            },
+            PlayAnim("deathConfirmSpanish-1".into()),
+        ]
+    );
+    assert!(!run.can_confirm(), "confirming already");
+
+    // The chosen delay wins over the retry music's length (7 s would wait 1 s).
+    let mut waiting = frame(Some(character("deathConfirmSpanish-1", false)));
+    waiting.end_music_len_s = Some(7.0);
+    let mut fade_at = None;
+    for i in 1..=120 {
+        if run.tick(&waiting).contains(&FadeOut {
+            duration_s: CONFIRM_FADE_S,
+        }) {
+            fade_at = Some(i as f64 * DT);
+            break;
+        }
+    }
+    let fade_at = fade_at.expect("fade out");
+    assert!((fade_at - 0.5).abs() < 2.0 * DT, "{fade_at}");
+}
+
+#[test]
+fn a_delayed_quote_waits_then_lowers_the_music() {
+    let mut run = GameOverRun::new(GameOverSetup {
+        has_quote: true,
+        quote_delay_s: 0.9,
+        ..GameOverSetup::default()
+    });
+    // The loop starts at full volume, without the quote.
+    assert_eq!(
+        run_to_loop(&mut run),
+        [
+            StartMusic {
+                part: MusicPart::Loop,
+                volume: 1.0
+            },
+            PlayAnim("deathLoop".into()),
+        ]
+    );
+    let looping = frame(Some(character("deathLoop", false)));
+    let mut quote_at = None;
+    for i in 1..=120 {
+        let actions = run.tick(&looping);
+        if !actions.is_empty() {
+            assert_eq!(
+                actions,
+                [
+                    PlayQuote,
+                    FadeMusic {
+                        to: QUOTE_MUSIC_VOLUME,
+                        duration_s: QUOTE_FADE_OUT_S
+                    }
+                ]
+            );
+            quote_at = Some(i as f64 * DT);
+            break;
+        }
+    }
+    let quote_at = quote_at.expect("quote");
+    assert!((quote_at - 0.9).abs() < 2.0 * DT, "{quote_at}");
+
+    // A retry before a delayed quote plays drops it.
+    let mut run = GameOverRun::new(GameOverSetup {
+        has_quote: true,
+        quote_delay_s: 0.9,
+        ..GameOverSetup::default()
+    });
+    run_to_loop(&mut run);
+    let mut accept = looping;
+    accept.accept = true;
+    run.tick(&accept);
+    for _ in 0..120 {
+        assert!(!run.tick(&looping).contains(&PlayQuote));
+    }
+}
+
+#[test]
+fn the_confirm_hook_answer_is_read_from_its_event() {
+    let ev = ScriptEvent::new(HookKind::GameOverConfirm).with_field("anim", "deathConfirm");
+    assert_eq!(
+        ConfirmReply::from_event(&ev),
+        ConfirmReply::Confirm {
+            anim: "deathConfirm".into(),
+            delay_s: None
+        }
+    );
+    let ev = ev
+        .with_field("anim", "deathConfirmEnglish-2")
+        .with_field("delay", 2.5);
+    assert_eq!(
+        ConfirmReply::from_event(&ev),
+        ConfirmReply::Confirm {
+            anim: "deathConfirmEnglish-2".into(),
+            delay_s: Some(2.5)
+        }
+    );
+    // Blank names fall back to the default; negative delays are ignored.
+    let ev = ev.with_field("anim", " ").with_field("delay", -1.0);
+    assert_eq!(
+        ConfirmReply::from_event(&ev),
+        ConfirmReply::Confirm {
+            anim: "deathConfirm".into(),
+            delay_s: None
+        }
+    );
+    let mut canceled = ev;
+    canceled.cancel();
+    assert_eq!(ConfirmReply::from_event(&canceled), ConfirmReply::Cancel);
+}
+
+#[test]
+fn camera_flashes_and_fades_keep_running_on_the_game_over_screen() {
+    use crate::play::scene::PlayState;
+    use crate::play::types::{PlayPhase, PlayStateParams};
+
+    // A script's `flash` at the moment of death (QT: Rewired's sawblade) must fade out, as a
+    // Flixel camera's flash does under the Game Over substate, not cover the screen.
+    let mut state = PlayState::new(PlayStateParams::default());
+    state.camera.flash_timer_s = 1.0;
+    state.camera.hud_flash_timer_s = 0.3;
+    state.camera.fade_timer_s = 0.5;
+    state.move_to_game_over();
+    assert_eq!(state.phase, PlayPhase::GameOver);
+    state.advance_screen_effects(0.6);
+    assert!((state.camera.flash_timer_s - 0.4).abs() < 1e-9);
+    assert_eq!(state.camera.hud_flash_timer_s, 0.0);
+    assert_eq!(state.camera.fade_timer_s, 0.0);
 }

@@ -24,6 +24,7 @@ fn push_active_strum_notes(out: &mut Vec<ScriptNoteSnapshot>, strum: &Strumline,
             holding: note.hold_hit && !note.hold_dropped && !note.hold_killed,
             rem_ms: note.hold_remaining_ms,
             alpha: note.script_alpha,
+            params: note.data.params.clone(),
         });
     }
 }
@@ -77,6 +78,7 @@ impl PlayState {
             song_id: self.chart.song_id.clone(),
             difficulty: self.current_difficulty.clone(),
             variation: self.current_variation.clone(),
+            instrumental: self.current_instrumental.clone(),
             stage_id: self.chart.stage_id.clone(),
             bf_id: self.live_role_char_id(0, &self.chart.characters.players, "bf"),
             dad_id: self.live_role_char_id(1, &self.chart.characters.opponents, "dad"),
@@ -157,6 +159,7 @@ impl PlayState {
             playlist_songs: Vec::new(),
             campaign_score: 0,
             hud_elements: self.hud_elements,
+            hud_element_alpha: self.hud_element_alpha.values(),
             popups_visible: self.popups_visible,
             player_noteskin: self.player_strumline.note_style.id.clone(),
             opponent_noteskin: self.opponent_strumline.note_style.id.clone(),

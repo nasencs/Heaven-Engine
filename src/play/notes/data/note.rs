@@ -1,3 +1,7 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use crate::scripting::ScriptValue;
 use crate::utils::constants::HIT_WINDOW_MS;
 
 use super::direction::NoteDirection;
@@ -11,6 +15,20 @@ pub struct SongNoteData {
     pub kind: Option<String>,
     pub low_priority: bool,
     pub scoreable: bool,
+    /// V-Slice note parameters (`p: [{"n": name, "v": value}]`) by name, shared between the
+    /// chart and the strumline copies. `None` when the chart gives none.
+    pub params: Option<NoteParams>,
+}
+
+/// A note's parameters by name. When a chart repeats a name the first entry wins, as in
+/// V-Slice's `getParam`.
+pub type NoteParams = Arc<BTreeMap<String, ScriptValue>>;
+
+impl SongNoteData {
+    /// What scripts read as `e.params`: the parameters by name, or an empty map.
+    pub fn params_value(&self) -> ScriptValue {
+        ScriptValue::Map(self.params.as_deref().cloned().unwrap_or_default())
+    }
 }
 
 #[derive(Debug, Clone)]

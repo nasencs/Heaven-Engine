@@ -272,6 +272,40 @@ fn players_start_with_their_settings_and_despawn_when_finished() {
 }
 
 #[test]
+fn players_can_start_part_way_through() {
+    let (mut app, _output) = headless_app();
+    let (_, wav) = wav_ramp(4_800, 2, 48_000);
+    let handle = app
+        .world_mut()
+        .resource_mut::<Assets<AudioSource>>()
+        .add(source(wav));
+    let started = |app: &mut App, start_position, paused| {
+        let id = app
+            .world_mut()
+            .spawn((
+                AudioPlayer::new(handle.clone()),
+                PlaybackSettings {
+                    start_position,
+                    paused,
+                    ..PlaybackSettings::ONCE
+                },
+            ))
+            .id();
+        app.update();
+        let sink = app.world().get::<AudioSink>(id).expect("sink inserted");
+        (sink.position(), sink.is_paused())
+    };
+    let (pos, paused) = started(&mut app, Some(std::time::Duration::from_millis(50)), false);
+    assert_eq!(pos, std::time::Duration::from_millis(50));
+    assert!(!paused, "seeking does not leave the sound paused");
+    let (pos, paused) = started(&mut app, Some(std::time::Duration::from_millis(20)), true);
+    assert_eq!(pos, std::time::Duration::from_millis(20));
+    assert!(paused);
+    let (pos, _) = started(&mut app, None, false);
+    assert_eq!(pos, std::time::Duration::ZERO);
+}
+
+#[test]
 fn mute_keeps_the_volume_to_restore() {
     let (mut app, _output) = headless_app();
     let (_, wav) = wav_ramp(480, 1, 48_000);

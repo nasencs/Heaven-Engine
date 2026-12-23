@@ -2,6 +2,7 @@ pub mod api;
 pub mod context;
 pub mod lua;
 mod lua_api;
+mod lua_budget;
 mod lua_resolver;
 pub mod rhai;
 mod rhai_api;

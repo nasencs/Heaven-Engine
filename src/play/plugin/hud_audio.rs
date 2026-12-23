@@ -11,7 +11,7 @@ use crate::audio::{PcmSfxAudio, PcmSfxCache};
 use crate::play::stage::DynamicScriptProp;
 use crate::ui::SoundTrayState;
 use crate::utils::constants::{
-    HEALTH_BAR_WIDTH, HEALTH_BAR_Y_RATIO_DOWNSCROLL, HEALTH_BAR_Y_RATIO_UPSCROLL,
+    HEALTH_BAR_WIDTH, HEALTH_BAR_Y_RATIO_DOWNSCROLL, HEALTH_BAR_Y_RATIO_UPSCROLL, MS_PER_SEC,
     SCORE_TEXT_X_OFFSET, SCORE_TEXT_Y_OFFSET, SCORE_TEXT_Z, SCREEN_HEIGHT,
 };
 use crate::utils::ecs::set_atlas_index;
@@ -87,6 +87,7 @@ pub(super) fn spawn_tagged_sound(
     volume: f32,
     looped: bool,
     pitch: f32,
+    start_ms: f64,
     route: AudioRoute,
     audio_sources: &Assets<AudioSource>,
     pcm_sfx: &mut Assets<PcmSfxAudio>,
@@ -101,6 +102,8 @@ pub(super) fn spawn_tagged_sound(
         },
         volume: Volume::Linear(clamped_vol),
         speed: pitch.max(0.05),
+        start_position: (start_ms > 0.0)
+            .then(|| std::time::Duration::from_secs_f64(start_ms / MS_PER_SEC)),
         ..default()
     };
     let comp = TaggedScriptSound {
@@ -119,6 +122,7 @@ pub(super) fn spawn_tagged_sound(
 pub(super) struct HudTextSyncCache {
     score_text: String,
     hud_alpha_bits: u32,
+    score_alpha_bits: u32,
     score_visible: bool,
     botplay_layout: bool,
     replay_label: Option<String>,
@@ -194,9 +198,16 @@ pub(super) fn sync_hud_text(
     let hud_alpha = state.hud_alpha.clamp(0.0, 1.0);
     let hud_alpha_bits = hud_alpha.to_bits();
     let score_visible = state.hud_elements.score_text;
+    let score_alpha = hud_alpha
+        * state
+            .hud_element_alpha
+            .get(crate::play::hud::elements::HudElement::ScoreText)
+            .unwrap_or(1.0);
+    let score_alpha_bits = score_alpha.to_bits();
     if cache.initialized
         && cache.score_text == state.score_text
         && cache.hud_alpha_bits == hud_alpha_bits
+        && cache.score_alpha_bits == score_alpha_bits
         && cache.score_visible == score_visible
         && cache.botplay_layout == botplay_layout
         && cache.replay_label == state.replay_label
@@ -208,6 +219,7 @@ pub(super) fn sync_hud_text(
     cache.initialized = true;
     cache.score_text.clone_from(&state.score_text);
     cache.hud_alpha_bits = hud_alpha_bits;
+    cache.score_alpha_bits = score_alpha_bits;
     cache.score_visible = score_visible;
     cache.botplay_layout = botplay_layout;
     cache.replay_label.clone_from(&state.replay_label);
@@ -236,9 +248,9 @@ pub(super) fn sync_hud_text(
     ) in &mut hud_text
     {
         **text = display_text.clone();
-        text_color.0 = text_color.0.with_alpha(hud_alpha);
+        text_color.0 = text_color.0.with_alpha(score_alpha);
         if let Some(mut shadow) = shadow_opt {
-            shadow.color = shadow.color.with_alpha(hud_alpha);
+            shadow.color = shadow.color.with_alpha(score_alpha);
         }
         if layout.justify != target_justify {
             layout.justify = target_justify;

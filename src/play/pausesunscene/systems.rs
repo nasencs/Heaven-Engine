@@ -87,7 +87,10 @@ fn resolve_pause_music_asset(mods: Option<&ModRegistry>, state: &PlayState) -> S
         .first()
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
-    let suffix = if player_id.contains("pixel") {
+    // A script's suffix (`set_pause_music_suffix`, V-Slice `PauseSubState.musicSuffix`) wins.
+    let suffix = if let Some(suffix) = state.pause_music_suffix.as_deref() {
+        suffix
+    } else if player_id.contains("pixel") {
         "-pixel"
     } else if player_id.starts_with("pico") {
         "-pico"
@@ -424,6 +427,12 @@ pub(super) fn sync_pause_subscene(
             String::new()
         };
         let top = 15.0;
+        // Script credit lines (`add_pause_credit`) go under the artist and push the rest down.
+        let credits = state.pause_credits.len() as f32;
+        let below = top + META_LINE_PX * credits;
+        let credit_specs = state.pause_credits.iter().enumerate().map(|(i, line)| {
+            MetaSpec::right(line.to_uppercase(), top + META_LINE_PX * (2.0 + i as f32))
+        });
         let meta_specs = [
             MetaSpec::right(state.chart.song_name.to_uppercase(), top),
             MetaSpec {
@@ -432,18 +441,18 @@ pub(super) fn sync_pause_subscene(
             },
             MetaSpec::right(
                 state.current_difficulty.to_uppercase(),
-                top + META_LINE_PX * 2.0,
+                below + META_LINE_PX * 2.0,
             ),
             MetaSpec {
                 deaths: true,
                 ..MetaSpec::right(
                     deaths_label(pause.mode, state.death_counter).to_uppercase(),
-                    top + META_LINE_PX * 3.0,
+                    below + META_LINE_PX * 3.0,
                 )
             },
             MetaSpec {
                 practice: true,
-                ..MetaSpec::right("PRACTICE MODE".to_string(), top + META_LINE_PX * 4.0)
+                ..MetaSpec::right("PRACTICE MODE".to_string(), below + META_LINE_PX * 4.0)
             },
             MetaSpec::right(time_label, SCREEN_HEIGHT - 15.0 - META_FONT_PX),
             MetaSpec {
@@ -468,7 +477,7 @@ pub(super) fn sync_pause_subscene(
             },
         ];
 
-        for spec in meta_specs {
+        for spec in meta_specs.into_iter().chain(credit_specs) {
             let vis = if spec.practice && !state.is_practice_mode {
                 Visibility::Hidden
             } else {
@@ -786,12 +795,17 @@ pub(super) fn animate_pause_subscene(
         &mut PauseMusicAudio,
         &mut AudioSink,
     )>,
+    preferences: Option<Res<crate::core::preferences::UserPreferences>>,
 ) {
     if !pause.active {
         return;
     }
 
     let dt = time.delta_secs();
+    // The music stops with the window's focus only under "Pause on Unfocus".
+    let auto_pause = preferences
+        .as_deref()
+        .is_some_and(|p| p.snapshot().auto_pause);
 
     // Background alpha fade-in (0.0 -> 0.6 over 0.8s quartOut).
     pause.bg_elapsed_s = (pause.bg_elapsed_s + dt).min(BG_TWEEN_DURATION_S);
@@ -905,7 +919,7 @@ pub(super) fn animate_pause_subscene(
             let _ = sink.try_seek(Duration::from_secs(seed_secs));
         }
 
-        if focus_changed {
+        if focus_changed && (auto_pause || is_focused) {
             if is_focused {
                 sink.play();
             } else {

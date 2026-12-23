@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bevy::input::InputSystems;
-use bevy::input::gamepad::{Gamepad, GamepadButton};
+use bevy::input::gamepad::{Gamepad, GamepadButton, GamepadRumbleIntensity, GamepadRumbleRequest};
 use bevy::prelude::*;
 
 use super::controls::{Action, Controls};
@@ -644,6 +644,68 @@ fn release_owned_key(state: &mut GamepadState, keys: &mut ButtonInput<KeyCode>, 
     }
 }
 
+/// A script vibration (`vibrate`) waiting to reach the active controller.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RumbleRequest {
+    pub duration_s: f32,
+    /// 0..1, before the `hapticsIntensityMultiplier` preference.
+    pub amplitude: f32,
+}
+
+/// Vibrations queued this frame, sent by [`send_script_rumble`].
+#[derive(Resource, Debug, Default)]
+pub struct PendingRumble(pub Vec<RumbleRequest>);
+
+/// Motor strength (0..1) for a script vibration, or `None` when the preferences turn it off:
+/// scripts only vibrate with `hapticsMode` "All" ("Notes Only" keeps it to the notes).
+pub fn script_rumble_strength(
+    mode: crate::core::preferences::HapticsMode,
+    multiplier: f32,
+    request: RumbleRequest,
+) -> Option<f32> {
+    if mode != crate::core::preferences::HapticsMode::All
+        || !request.duration_s.is_finite()
+        || request.duration_s <= 0.0
+    {
+        return None;
+    }
+    let strength = (request.amplitude * multiplier).clamp(0.0, 1.0);
+    (strength > 0.0).then_some(strength)
+}
+
+/// Sends queued script vibrations to the active controller.
+fn send_script_rumble(
+    prefs: Option<Res<crate::core::preferences::UserPreferences>>,
+    state: Res<GamepadState>,
+    mut pending: ResMut<PendingRumble>,
+    mut rumble: MessageWriter<GamepadRumbleRequest>,
+) {
+    if pending.0.is_empty() {
+        return;
+    }
+    let requests = std::mem::take(&mut pending.0);
+    let (Some(prefs), Some(gamepad)) = (prefs, state.active) else {
+        return;
+    };
+    let snap = prefs.snapshot();
+    for request in requests {
+        if let Some(strength) = script_rumble_strength(
+            snap.haptics_mode,
+            snap.haptics_intensity_multiplier,
+            request,
+        ) {
+            rumble.write(GamepadRumbleRequest::Add {
+                duration: std::time::Duration::from_secs_f32(request.duration_s.min(10.0)),
+                intensity: GamepadRumbleIntensity {
+                    strong_motor: strength,
+                    weak_motor: strength,
+                },
+                gamepad,
+            });
+        }
+    }
+}
+
 /// Registers controller support.
 pub struct GamepadInputPlugin;
 
@@ -651,11 +713,13 @@ impl Plugin for GamepadInputPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GamepadControls>()
             .init_resource::<GamepadState>()
+            .init_resource::<PendingRumble>()
             .add_systems(
                 PreUpdate,
                 (sync_gamepad_controls_from_prefs, inject_gamepad_actions)
                     .chain()
                     .after(InputSystems),
-            );
+            )
+            .add_systems(Update, send_script_rumble);
     }
 }

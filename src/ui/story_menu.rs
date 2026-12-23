@@ -385,11 +385,17 @@ fn effective_prop_data(
     out
 }
 
-/// Track names shown under "TRACKS", honoring script song overrides.
+/// Track names shown under "TRACKS", honoring script track-name and song overrides.
 fn tracks_text(week: Option<&StoryWeekEntry>, look: &MenuScriptLook, mods: &ModRegistry) -> String {
     let Some(w) = week else {
         return "NO TRACKS".to_string();
     };
+    if let Some(tracks) = look
+        .story_level_override(&w.id)
+        .and_then(|ov| ov.tracks.as_ref())
+    {
+        return tracks.join("\n");
+    }
     if let Some(songs) = look
         .story_level_override(&w.id)
         .and_then(|ov| ov.songs.as_ref())

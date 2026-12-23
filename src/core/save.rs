@@ -199,6 +199,43 @@ pub struct SavedScores {
     pub extra: Extra,
 }
 
+/// Difficulties V-Slice's `hasBeatenSong` / `hasBeatenLevel` check when given none.
+pub const DEFAULT_BEATEN_DIFFICULTIES: [&str; 3] = ["easy", "normal", "hard"];
+
+impl SavedScores {
+    /// V-Slice `Save.hasBeatenSong`: a positive score on any of `difficulties` (of `variation`,
+    /// see [`score_key`]).
+    pub fn has_beaten_song(&self, song_id: &str, difficulties: &[String], variation: &str) -> bool {
+        has_positive_score(&self.songs, song_id, difficulties, variation)
+    }
+
+    /// V-Slice `Save.hasBeatenLevel`: a positive story score on any of `difficulties`.
+    pub fn has_beaten_level(
+        &self,
+        level_id: &str,
+        difficulties: &[String],
+        variation: &str,
+    ) -> bool {
+        has_positive_score(&self.levels, level_id, difficulties, variation)
+    }
+}
+
+fn has_positive_score(
+    table: &ScoreTable,
+    id: &str,
+    difficulties: &[String],
+    variation: &str,
+) -> bool {
+    let Some(scores) = table.get(id) else {
+        return false;
+    };
+    difficulties.iter().any(|difficulty| {
+        scores
+            .get(&score_key(difficulty, variation))
+            .is_some_and(|record| record.score > 0)
+    })
+}
+
 /// Contents of `save.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -339,6 +376,11 @@ impl GameSave {
                 }
             }
         }
+    }
+
+    /// Every saved song and level score.
+    pub fn scores(&self) -> &SavedScores {
+        &self.data.scores
     }
 
     pub fn song_score(&self, song_id: &str, key: &str) -> Option<&ScoreRecord> {

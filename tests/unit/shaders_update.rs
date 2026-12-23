@@ -43,6 +43,7 @@ fn building_shader_syncs_sprite_alpha_generically() {
         .insert_resource(state)
         .insert_resource(ModRegistry::default())
         .init_resource::<StageShaderRuntime>()
+        .init_resource::<crate::play::shaders::stage_blend_mask::StageOverlayMasks>()
         .init_resource::<PendingShaderCommands>()
         .add_systems(Update, update_stage_shaders);
 
@@ -151,6 +152,7 @@ fn camera_rain_advances_after_loading_and_clear_all() {
         .insert_resource(state)
         .insert_resource(ModRegistry::default())
         .init_resource::<StageShaderRuntime>()
+        .init_resource::<crate::play::shaders::stage_blend_mask::StageOverlayMasks>()
         .init_resource::<PendingShaderCommands>()
         .add_systems(
             Update,
@@ -273,6 +275,7 @@ fn shader_commands_wait_for_the_warmup_and_set_glsl_uniforms_by_name() {
         .insert_resource(state)
         .insert_resource(ModRegistry::default())
         .init_resource::<StageShaderRuntime>()
+        .init_resource::<crate::play::shaders::stage_blend_mask::StageOverlayMasks>()
         .init_resource::<PendingShaderCommands>()
         .add_systems(Update, update_stage_shaders);
 
@@ -365,6 +368,7 @@ fn camera_effects_attach_during_the_loading_warmup() {
         .insert_resource(state)
         .insert_resource(ModRegistry::default())
         .init_resource::<StageShaderRuntime>()
+        .init_resource::<crate::play::shaders::stage_blend_mask::StageOverlayMasks>()
         .init_resource::<PendingShaderCommands>()
         .add_systems(
             Update,
@@ -397,4 +401,98 @@ fn camera_effects_attach_during_the_loading_warmup() {
     app.update();
     assert!(app.world().resource::<StageShaderRuntime>().attached);
     assert!(app.world().entity(cam).get::<RainCameraEffect>().is_some());
+}
+
+#[test]
+fn copy_shader_gives_a_prop_the_source_config_or_clears_it() {
+    let mut app = App::new();
+    let mut state = PlayState::new(PlayStateParams::default());
+    state.phase = PlayPhase::Playing;
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Shader>()
+        .init_asset::<FunkinSpriteMaterial>()
+        .insert_resource(state)
+        .insert_resource(ModRegistry::default())
+        .init_resource::<StageShaderRuntime>()
+        .init_resource::<crate::play::shaders::stage_blend_mask::StageOverlayMasks>()
+        .init_resource::<PendingShaderCommands>()
+        .add_systems(Update, update_stage_shaders);
+
+    let spawn_prop = |app: &mut App, name: &str| {
+        app.world_mut()
+            .spawn((
+                StagePropVisual {
+                    name: name.to_string(),
+                    base_position: [0.0, 0.0],
+                    base_scale: [1.0, 1.0],
+                    scroll_factor: [1.0, 1.0],
+                    base_flip: [false, false],
+                    base_angle_deg: 0.0,
+                    z_layer: 0.0,
+                    visible: true,
+                    coord_mode: StageCoordMode::Center,
+                    raw_size: [100.0, 100.0],
+                    velocity: [0.0, 0.0],
+                    acceleration: [0.0, 0.0],
+                    repeat: [false, false],
+                    custom_affine: None,
+                    overlay: false,
+                },
+                Sprite::default(),
+            ))
+            .id()
+    };
+    let src = spawn_prop(&mut app, "src");
+    let dst = spawn_prop(&mut app, "dst");
+    let push = |app: &mut App, cmd: ShaderScriptCommand| {
+        app.world_mut()
+            .resource_mut::<PendingShaderCommands>()
+            .0
+            .push(cmd);
+    };
+    let config_of = |app: &App, ent: Entity| {
+        let handle = app
+            .world()
+            .entity(ent)
+            .get::<ManagedSpriteShader>()
+            .map(|m| m.handle.clone())?;
+        app.world()
+            .resource::<Assets<FunkinSpriteMaterial>>()
+            .get(&handle)
+            .map(|mat| mat.config.clone())
+    };
+
+    push(
+        &mut app,
+        ShaderScriptCommand::SetAdjustColor {
+            target: "src".to_string(),
+            hue: -30.0,
+            saturation: -65.0,
+            brightness: -60.0,
+            contrast: 10.0,
+        },
+    );
+    app.update();
+    push(
+        &mut app,
+        ShaderScriptCommand::CopyShader {
+            from: "src".to_string(),
+            to: "dst".to_string(),
+        },
+    );
+    app.update();
+    let src_cfg = config_of(&app, src).expect("source has a shader");
+    assert_eq!(config_of(&app, dst), Some(src_cfg));
+
+    // Copying from a target without a shader removes the destination's.
+    push(
+        &mut app,
+        ShaderScriptCommand::CopyShader {
+            from: "none".to_string(),
+            to: "dst".to_string(),
+        },
+    );
+    app.update();
+    assert!(config_of(&app, dst).is_none());
 }

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use bevy::prelude::Resource;
 
 use crate::core::preferences::UserPreferences;
+use crate::core::save::SavedScores;
 use crate::mods::{DiscoveredScript, ModRegistry, ModStore};
 
 use super::api::{
@@ -35,6 +36,8 @@ pub struct ScriptHost {
     loaded_scripts: Vec<(String, String, blake3::Hash)>,
     cached_registry: Option<(u64, usize, Arc<ModRegistry>)>,
     preferences: UserPreferences,
+    /// Saved scores handed to every context; `None` until [`Self::set_save_scores`].
+    save_scores: Option<Arc<SavedScores>>,
     pub compile_errors: Vec<String>,
     pub runtime_errors: Vec<String>,
     pub diagnostics: Vec<ScriptDiagnostic>,
@@ -62,6 +65,7 @@ impl ScriptHost {
             loaded_scripts: Vec::new(),
             cached_registry: None,
             preferences: UserPreferences::in_memory(),
+            save_scores: None,
             compile_errors: Vec::new(),
             runtime_errors: Vec::new(),
             diagnostics: Vec::new(),
@@ -97,6 +101,15 @@ impl ScriptHost {
 
     pub fn set_preferences(&mut self, preferences: UserPreferences) {
         self.preferences = preferences;
+    }
+
+    /// The saved scores scripts read, if they were given.
+    pub fn save_scores(&self) -> Option<&Arc<SavedScores>> {
+        self.save_scores.as_ref()
+    }
+
+    pub fn set_save_scores(&mut self, scores: Arc<SavedScores>) {
+        self.save_scores = Some(scores);
     }
 
     pub fn sync_declared_mod_languages(&mut self, mods: &ModRegistry) {
@@ -571,13 +584,17 @@ impl ScriptHost {
         store: &mut ModStore,
     ) -> ScriptContext {
         let reg_arc = self.get_or_cache_registry(registry);
-        ScriptContext::with_preferences(
+        let mut ctx = ScriptContext::with_preferences(
             snapshot,
             reg_arc,
             std::mem::take(store),
             self.preferences.clone(),
             self.rng_state,
-        )
+        );
+        if let Some(scores) = &self.save_scores {
+            ctx.save_scores = Arc::clone(scores);
+        }
+        ctx
     }
 
     pub fn finalize_context(

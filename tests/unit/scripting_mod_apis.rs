@@ -92,9 +92,9 @@ fn sub_camera_calls_queue_their_commands() {
 fn camera_shader_calls_queue_their_commands() {
     let body = r#"
     set_cam_shader("game", "shaders/chromatic");
-    cam_shader_val("game", "rOffset", 1);
-    cam_shader_vec("hud", "tint", 0.5, 0.25);
-    cam_shader_vec("hud", "tint", 1, 2, 3, 4);
+    set_cam_shader_val("game", "rOffset", 1);
+    set_cam_shader_vec("hud", "tint", 0.5, 0.25);
+    set_cam_shader_vec("hud", "tint", 1, 2, 3, 4);
     clear_cam_shader("hud");
     clear_cam_shader();
 "#;
@@ -173,11 +173,13 @@ fn menu_override_calls_reach_the_menu_look() {
     let rhai = r##"
     set_freeplay_locked("tutorial", true);
     set_freeplay_order("bopeebo", -5);
+    set_story_level_order("CG5Collab", 3);
     set_title_bg("menus/title-bg", 1.2);
     add_intro_texts([["hello", "world"], ["second", "pair"]]);
     add_intro_texts([["hello", "world"]]);
     set_story_level_name("week1", " Daddy Dearest ");
     set_story_level_songs("week1", ["bopeebo", " ", "fresh"]);
+    set_story_level_tracks("week1", ["Bopeebo", "(feat. Dad)"]);
     set_story_level_title("week1", "titles/week1");
     set_story_level_bg("week1", "#F9CF51");
     set_story_level_prop("week1", 1, "props/bf");
@@ -201,6 +203,8 @@ fn menu_override_calls_reach_the_menu_look() {
         assert!(look.is_freeplay_locked("tutorial"), "{ext}");
         assert!(!look.is_freeplay_locked("bopeebo"), "{ext}");
         assert_eq!(look.freeplay_priority("bopeebo"), -5, "{ext}");
+        assert_eq!(look.story_level_priority("cg5collab"), 3, "{ext}");
+        assert_eq!(look.story_level_priority("week1"), 0, "{ext}");
         assert_eq!(
             look.title_bg,
             Some(("menus/title-bg.png".to_string(), 1.2)),
@@ -220,6 +224,12 @@ fn menu_override_calls_reach_the_menu_look() {
         assert_eq!(
             level.songs.as_deref(),
             Some(&["bopeebo".to_string(), "fresh".to_string()][..]),
+            "{ext}"
+        );
+        // Track names are display-only: the playlist above is unchanged.
+        assert_eq!(
+            level.tracks.as_deref(),
+            Some(&["Bopeebo".to_string(), "(feat. Dad)".to_string()][..]),
             "{ext}"
         );
         assert_eq!(level.title.as_deref(), Some("titles/week1.png"), "{ext}");
@@ -328,12 +338,12 @@ fn game_over_calls_queue_their_commands() {
             "{ext}"
         );
         assert!(
-            matches!(&cmds[3], ScriptCommand::SetGameOverQuote(Some(p)) if p == "sounds/line-1"),
+            matches!(&cmds[3], ScriptCommand::SetGameOverQuote { path: Some(p), subtitles: None, delay_s } if p == "sounds/line-1" && *delay_s == 0.0),
             "{ext}: {:?}",
             cmds[3]
         );
         assert!(
-            matches!(&cmds[4], ScriptCommand::SetGameOverQuote(None)),
+            matches!(&cmds[4], ScriptCommand::SetGameOverQuote { path: None, .. }),
             "{ext}"
         );
         assert!(
@@ -349,6 +359,143 @@ fn game_over_calls_queue_their_commands() {
             matches!(&cmds[7], ScriptCommand::SetGameOverBg(c) if *c == [0.0, 0.0, 0.0, 1.0]),
             "{ext}: {:?}",
             cmds[7]
+        );
+    }
+}
+
+#[test]
+fn game_over_quote_subtitles_retry_and_camera_calls_queue_their_commands() {
+    let body = r##"
+    set_gameover_quote("qtgameover/english/qt/cg5/CG5Gameover-1", "subtitles/english/gameover/qt/cg5/gameover-line-1", 0.9);
+    set_gameover_quote("sounds/line-2", "");
+    set_gameover_can_retry(false);
+    set_gameover_follow(false);
+"##;
+    for (ext, code) in both(body, &body.replace(';', "")) {
+        let cmds = run_create(ext, &code, ScriptStateSnapshot::default());
+        assert_eq!(cmds.len(), 4, "{ext}: {cmds:?}");
+        assert!(
+            matches!(
+                &cmds[0],
+                ScriptCommand::SetGameOverQuote { path: Some(p), subtitles: Some(s), delay_s }
+                    if p == "qtgameover/english/qt/cg5/CG5Gameover-1"
+                        && s == "subtitles/english/gameover/qt/cg5/gameover-line-1"
+                        && (*delay_s - 0.9).abs() < 1e-9
+            ),
+            "{ext}: {:?}",
+            cmds[0]
+        );
+        assert!(
+            matches!(
+                &cmds[1],
+                ScriptCommand::SetGameOverQuote { path: Some(p), subtitles: None, delay_s }
+                    if p == "sounds/line-2" && *delay_s == 0.0
+            ),
+            "{ext}: {:?}",
+            cmds[1]
+        );
+        assert!(
+            matches!(cmds[2], ScriptCommand::SetGameOverCanRetry(false)),
+            "{ext}"
+        );
+        assert!(
+            matches!(cmds[3], ScriptCommand::SetGameOverFollow(false)),
+            "{ext}"
+        );
+    }
+    for (ext, code) in [
+        (
+            "rhai",
+            "fn on_create() { set_gameover_quote(\"a\", \"\", -1); }",
+        ),
+        (
+            "lua",
+            "function on_create() set_gameover_quote(\"a\", \"\", -1) end",
+        ),
+    ] {
+        let errors = create_errors(ext, code);
+        assert_eq!(errors.len(), 1, "{ext}: {errors:?}");
+    }
+}
+
+#[test]
+fn dance_suffix_alternation_and_anim_pause_calls_queue_their_commands() {
+    let rhai = r#"
+    set_idle_suffix("dad", "-alt");
+    set_dance_alternate("dad", true);
+    set_dance_alternate("gf", ());
+    pause_anim("dad");
+    resume_anim("saw");
+"#;
+    let lua = rhai.replace(';', "").replace("()", "nil");
+    for (ext, code) in both(rhai, &lua) {
+        let cmds = run_create(ext, &code, ScriptStateSnapshot::default());
+        assert_eq!(cmds.len(), 5, "{ext}: {cmds:?}");
+        assert!(
+            matches!(&cmds[0], ScriptCommand::SetCharIdleSuffix { target, suffix }
+            if target == "dad" && suffix == "-alt"),
+            "{ext}"
+        );
+        assert!(
+            matches!(&cmds[1], ScriptCommand::SetCharDanceAlternate { target, alternate: Some(true) }
+            if target == "dad"),
+            "{ext}"
+        );
+        assert!(
+            matches!(&cmds[2], ScriptCommand::SetCharDanceAlternate { target, alternate: None }
+            if target == "gf"),
+            "{ext}: {:?}",
+            cmds[2]
+        );
+        assert!(
+            matches!(&cmds[3], ScriptCommand::SetAnimPaused { target, paused: true }
+            if target == "dad"),
+            "{ext}"
+        );
+        assert!(
+            matches!(&cmds[4], ScriptCommand::SetAnimPaused { target, paused: false }
+            if target == "saw"),
+            "{ext}"
+        );
+    }
+}
+
+#[test]
+fn char_attach_atlas_can_hide_the_placeholder_drawing() {
+    let body = r#"
+    char_attach_atlas("dad", "lips", "mouth placeholder", "characters/lips");
+    char_attach_atlas("dad", "lips", "mouth placeholder", "characters/lips", true);
+"#;
+    for (ext, code) in both(body, &body.replace(';', "")) {
+        let cmds = run_create(ext, &code, ScriptStateSnapshot::default());
+        let hides: Vec<bool> = cmds
+            .iter()
+            .filter_map(|c| match c {
+                ScriptCommand::AttachCharAtlas {
+                    symbol_keyword,
+                    hide_placeholder,
+                    ..
+                } if symbol_keyword == "mouth placeholder" => Some(*hide_placeholder),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(hides, vec![false, true], "{ext}: {cmds:?}");
+    }
+}
+
+#[test]
+fn copy_shader_queues_its_command() {
+    let body = r#"
+    copy_shader("dad", "sawBlade");
+"#;
+    for (ext, code) in both(body, &body.replace(';', "")) {
+        let cmds = run_create(ext, &code, ScriptStateSnapshot::default());
+        assert_eq!(cmds.len(), 1, "{ext}: {cmds:?}");
+        assert!(
+            matches!(&cmds[0], ScriptCommand::CopyShader { from, to }
+                if from == "dad" && to == "sawBlade"),
+            "{ext}: {:?}",
+            cmds[0]
         );
     }
 }

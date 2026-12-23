@@ -103,6 +103,7 @@ pub(super) fn execute_song_reload(
     song_id: String,
     diff_opt: Option<String>,
     var_opt: Option<String>,
+    instrumental_opt: Option<String>,
     state: &mut PlayState,
     playlist: &mut PlayStatePlaylist,
     selection: &mut SongSelection,
@@ -175,6 +176,12 @@ pub(super) fn execute_song_reload(
     commands.remove_resource::<super::super::hud::countdown::CountdownAssets>();
     commands.remove_resource::<super::super::hud::popups::PopupAssets>();
 
+    // An alternate instrumental belongs to its song: another song starts with its own.
+    match instrumental_opt {
+        Some(id) => selection.instrumental = id,
+        None if selection.song_id != song_id => selection.instrumental.clear(),
+        None => {}
+    }
     selection.song_id = song_id;
     if let Some(d) = diff_opt {
         selection.difficulty = d;
@@ -189,7 +196,11 @@ pub(super) fn execute_song_reload(
         &selection.difficulty,
         &selection.variation,
     ) {
-        Ok(chart) => {
+        Ok(mut chart) => {
+            // An instrumental the chart does not have plays as its own one.
+            if !chart.audio.use_alt_instrumental(&selection.instrumental) {
+                selection.instrumental.clear();
+            }
             let style = NoteStyle::load_in(&scripts.mods, &chart.skins.hud).unwrap_or_default();
             (chart, style, None)
         }
@@ -200,6 +211,7 @@ pub(super) fn execute_song_reload(
     let prev_subtitle_defaults = state.subtitle_default_config.clone();
     let mut next_state = PlayState::new(PlayStateParams {
         chart,
+        instrumental: selection.instrumental.clone(),
         note_style,
         practice_mode: state.is_practice_mode,
         bot_play_mode: state.is_bot_play_mode,

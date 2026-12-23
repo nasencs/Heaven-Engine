@@ -592,6 +592,66 @@ pub(super) fn apply_shader_script_command(
                     .remove::<(SpriteMaterial<FunkinSpriteMaterial>, ManagedSpriteShader)>();
             }
         }
+        ShaderScriptCommand::CopyShader { from, to } => {
+            // Flixel scripts share one shader between sprites (`a.shader = b.shader`); this
+            // copies the built-in config `from` has now. Custom shaders are not copied.
+            let source_cfg = collect_target_entities(
+                &from,
+                false,
+                commands,
+                images,
+                runtime,
+                managed,
+                stage_props,
+                dynamic_props,
+                actors,
+            )
+            .iter()
+            .find_map(|item| {
+                let handle = managed
+                    .get(item.entity)
+                    .ok()
+                    .map(|(_, m)| m.handle.clone())
+                    .or_else(|| pending_mats.get(&item.entity).cloned())?;
+                materials.get(&handle).map(|mat| mat.config.clone())
+            });
+            match source_cfg {
+                Some(cfg) => apply_config_to_target(
+                    &to,
+                    cfg,
+                    commands,
+                    mods,
+                    asset_server,
+                    images,
+                    materials,
+                    runtime,
+                    managed,
+                    pending_mats,
+                    stage_props,
+                    dynamic_props,
+                    actors,
+                ),
+                None => {
+                    for item in collect_target_entities(
+                        &to,
+                        false,
+                        commands,
+                        images,
+                        runtime,
+                        managed,
+                        stage_props,
+                        dynamic_props,
+                        actors,
+                    ) {
+                        pending_mats.remove(&item.entity);
+                        commands
+                            .entity(item.entity)
+                            .remove::<(SpriteMaterial<FunkinSpriteMaterial>, ManagedSpriteShader)>(
+                            );
+                    }
+                }
+            }
+        }
         ShaderScriptCommand::SetAdjustColor {
             target,
             hue,

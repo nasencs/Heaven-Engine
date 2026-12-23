@@ -183,6 +183,7 @@ fn preview_app(view_mode: FreeplayViewMode) -> App {
                 color: String::new(),
                 week_label: Default::default(),
                 charts: Vec::new(),
+                level_id: None,
             }],
             ..Default::default()
         })

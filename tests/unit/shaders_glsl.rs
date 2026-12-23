@@ -174,8 +174,15 @@ fn camera_filters_convert_to_a_fullscreen_post_process_shader() {
             .wesl
             .contains("@group(0) @binding(2) var<uniform> heaven_fx: CustomCameraPostUniform;")
     );
-    assert!(converted.wesl.contains("heaven_linear_to_srgb"));
-    assert!(converted.wesl.contains("heaven_srgb_to_linear"));
+    // The cameras composite in sRGB, so the screen texture is read and written as sRGB, only
+    // premultiplied for the OpenFL shader and back.
+    assert!(
+        converted
+            .wesl
+            .contains("vec4<f32>(srgb.rgb * srgb.a, srgb.a)")
+    );
+    assert!(!converted.wesl.contains("heaven_linear_to_srgb"));
+    assert!(!converted.wesl.contains("heaven_srgb_to_linear"));
     assert!(converted.wesl.contains("heaven_time()"));
     assert!(converted.wesl.contains("textureDimensions(screen_texture)"));
     assert!(!converted.wesl.contains("MATERIAL_BIND_GROUP"));

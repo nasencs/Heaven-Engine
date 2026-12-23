@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use crate::core::frame_limiter::{FramePacer, frame_cap_duration, wait_until};
 use crate::play::song::{chart_notes_from_json, chart_notes_from_json_all_difficulties};
+use crate::scripting::ScriptValue;
 use crate::vulkan_drivers_to_disable;
 
 // ---- frame cap -------------------------------------------------------------------------
@@ -226,4 +227,36 @@ fn selective_chart_parse_lookup_rules() {
     assert!(chart_notes_from_json(r#"{"easy": [], "hard": [}"#, "easy").is_err());
     assert!(chart_notes_from_json(r#"{"easy": []} x"#, "easy").is_err());
     assert!(chart_notes_from_json(r#"[]"#, "easy").is_err());
+}
+
+#[test]
+fn vslice_notes_keep_their_params_and_take_the_side_from_d() {
+    // V-Slice notes: `d` 0-3 is the player, 4-7 the opponent, and `p` holds the parameters.
+    let raw = r#"{"hard": [
+        {"t": 1, "d": 0, "k": "multi", "p": [{"n": "cg5Sing", "v": 1}, {"n": "qtSing", "v": 0},
+                                              {"n": "cg5Sing", "v": 9}]},
+        {"t": 2, "d": 6, "l": 40, "p": []},
+        {"t": 3, "d": 5, "p": null},
+        {"t": 4, "d": 9},
+        {"t": 5, "d": 2, "p": "op"}
+    ]}"#;
+    let notes = chart_notes_from_json(raw, "hard").unwrap().unwrap();
+    assert_eq!(notes.player_notes.len(), 1);
+    assert_eq!(notes.opponent_notes.len(), 3);
+
+    let first = &notes.player_notes[0];
+    let params = first.params.as_deref().expect("params kept");
+    // A repeated name keeps its first value, as V-Slice's `getParam` does.
+    assert_eq!(params.get("cg5Sing"), Some(&ScriptValue::Int(1)));
+    assert_eq!(params.get("qtSing"), Some(&ScriptValue::Int(0)));
+
+    let opp: Vec<(f64, usize)> = notes
+        .opponent_notes
+        .iter()
+        .map(|n| (n.time_ms, n.direction))
+        .collect();
+    assert_eq!(opp, vec![(2.0, 2), (3.0, 1), (5.0, 2)]);
+    assert!(notes.opponent_notes.iter().all(|n| n.params.is_none()));
+    // A `p` that is neither a side nor a parameter list is a chart error.
+    assert!(chart_notes_from_json(r#"{"hard": [{"t": 1, "d": 0, "p": 5}]}"#, "hard").is_err());
 }

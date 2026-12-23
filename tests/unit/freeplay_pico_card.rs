@@ -43,11 +43,3 @@ fn confirm_darkens_the_image_shot_by_shot() {
     assert_eq!(red(13.5 / 24.0), 0x69);
     assert_eq!(red(5.0), 0x80);
 }
-
-#[test]
-fn faint_light_is_weaker_in_linear_blending() {
-    assert!((flixel_alpha(1.0, 0.8, 0.2) - 1.0).abs() < 1e-4);
-    assert_eq!(flixel_alpha(0.0, 0.8, 0.2), 0.0);
-    // 30 % of white over black is sRGB 0.3, about 7 % of the light.
-    assert!((flixel_alpha(0.3, 1.0, 0.0) - 0.073).abs() < 0.002);
-}

@@ -26,6 +26,7 @@ fn note(id: usize, time_ms: f64, direction: usize, sustain_length_ms: f64) -> So
         kind: None,
         low_priority: false,
         scoreable: true,
+        params: None,
     }
 }
 
@@ -192,7 +193,7 @@ fn note_pool_grows_when_more_notes_are_visible_than_sprites() {
         .remove_resource::<PlayState>()
         .expect("PlayState inserted above");
     for i in 0..dense {
-        state.add_dynamic_note(1000.0 + i as f64, i % 4, 0.0, None);
+        state.add_dynamic_note(1000.0 + i as f64, i % 4, 0.0, None, None);
     }
     state.player_strumline.update_notes(1.0 / 60.0, 900.0, 0.0);
     let visible_heads =

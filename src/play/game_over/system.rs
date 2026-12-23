@@ -4,9 +4,9 @@
 use bevy::prelude::*;
 
 use super::{
-    DyingCharacter, FOLLOW_LERP_PER_FRAME, GameOverAction, GameOverInput, GameOverRun,
-    GameOverSetup, MusicPart, RETRY_FADE_IN_S, ZOOM_EASE_S, game_over_dirs, loss_sfx_candidates,
-    music_candidates,
+    CONFIRM_ANIM, ConfirmReply, DyingCharacter, FOLLOW_LERP_PER_FRAME, GameOverAction,
+    GameOverInput, GameOverRun, GameOverSetup, MusicPart, RETRY_FADE_IN_S, ZOOM_EASE_S,
+    game_over_dirs, loss_sfx_candidates, music_candidates,
 };
 use crate::core::audio::backend::prelude::*;
 use crate::core::audio::backend::{AudioDecoder, AudioRoute, Source};
@@ -17,6 +17,7 @@ use crate::play::plugin::PendingEcsScriptCommands;
 use crate::play::scene::PlayState;
 use crate::play::types::PlayPhase;
 use crate::scripting::ScriptCommand;
+use crate::scripting::events::{HookKind, ScriptEvent};
 use crate::utils::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
 /// World depth of the backdrop: in front of every stage layer (they sit below zero).
@@ -41,6 +42,8 @@ struct Files {
     looped: Option<String>,
     end: Option<String>,
     quote: Option<String>,
+    /// Subtitles shown with the quote: their text and the path they came from.
+    quote_subtitles: Option<(String, String)>,
 }
 
 struct MusicFade {
@@ -68,6 +71,12 @@ struct Active {
     camera_target: Option<([f64; 2], f64)>,
     /// Screen fade to black: elapsed, duration, stepped (pixel songs).
     screen_fade: Option<(f64, f64, bool)>,
+    /// A retry was asked of `on_game_over_confirm` and its answer has not come back yet.
+    awaiting_confirm: bool,
+    /// The quote's subtitles are on screen.
+    showing_quote_subtitles: bool,
+    /// Scripts were handed the camera (`set_gameover_follow(false)`).
+    camera_released: bool,
 }
 
 /// The running Game Over, if any.
@@ -127,6 +136,10 @@ fn find_files(mods: &ModRegistry, state: &mut PlayState, player_id: &str) -> Fil
             .quote
             .as_deref()
             .and_then(|q| resolve_script_audio(mods, q)),
+        quote_subtitles: cfg
+            .quote_subtitles
+            .as_deref()
+            .and_then(|path| read_subtitles(mods, path)),
     };
     for (what, found) in [("music", &files.looped), ("loss sound", &files.loss_sfx)] {
         if found.is_none() {
@@ -135,7 +148,27 @@ fn find_files(mods: &ModRegistry, state: &mut PlayState, player_id: &str) -> Fil
     }
     // A quote is for one death only.
     state.game_over_config.quote = None;
+    state.game_over_config.quote_subtitles = None;
     files
+}
+
+/// A subtitle file named by a script: `path` as given, else with `.srt` or `.lrc`.
+fn read_subtitles(mods: &ModRegistry, path: &str) -> Option<(String, String)> {
+    let path = path.trim();
+    if path.is_empty() {
+        return None;
+    }
+    let found = [
+        path.to_string(),
+        format!("{path}.srt"),
+        format!("{path}.lrc"),
+    ]
+    .into_iter()
+    .find_map(|p| mods.read_to_string_merged(&p).ok().map(|text| (text, p)));
+    if found.is_none() {
+        warn!("[GameOver] quote subtitles '{path}' not found");
+    }
+    found
 }
 
 fn spawn_music(
@@ -211,6 +244,9 @@ fn restore(
     pending: &mut PendingEcsScriptCommands,
 ) {
     despawn_parts(commands, active);
+    if std::mem::take(&mut active.showing_quote_subtitles) {
+        state.clear_subtitles();
+    }
     if let Some((entity, z)) = active.raised.take()
         && let Ok((_, mut actor)) = actors.get_mut(entity)
     {
@@ -301,6 +337,7 @@ pub fn drive_game_over(
             pre_delay_s: player.map_or(0.0, |(_, d)| d),
             has_start_music: files.start.is_some(),
             has_quote: files.quote.is_some(),
+            quote_delay_s: std::mem::take(&mut state.game_over_config.quote_delay_s),
             waits_for_character: swapped.is_some(),
             fakeout_roll: roll(time.elapsed().as_nanos(), state.death_counter),
         };
@@ -319,7 +356,11 @@ pub fn drive_game_over(
             hud_alpha: state.hud_alpha,
             camera_target: None,
             screen_fade: None,
+            awaiting_confirm: false,
+            showing_quote_subtitles: false,
+            camera_released: false,
         });
+        state.game_over_confirm_reply = None;
     }
     let Some(active) = screen.active.as_mut() else {
         return;
@@ -348,9 +389,37 @@ pub fn drive_game_over(
             a.controller.has_animation("fakeoutDeath"),
         )
     });
+    // A retry asks `on_game_over_confirm` first; its answer comes back on a later frame.
+    let pressed_accept = controls.just_pressed(&keys, Action::Accept);
+    if pressed_accept
+        && !active.awaiting_confirm
+        && state.game_over_config.can_retry
+        && active.run.can_confirm()
+    {
+        active.awaiting_confirm = true;
+        state.game_over_confirm_reply = None;
+        state.pending_hooks.push((
+            HookKind::GameOverConfirm,
+            ScriptEvent::new(HookKind::GameOverConfirm).with_field("anim", CONFIRM_ANIM),
+        ));
+    }
+    let reply = if active.awaiting_confirm {
+        state.game_over_confirm_reply.take()
+    } else {
+        None
+    };
+    if reply.is_some() {
+        active.awaiting_confirm = false;
+    }
+    let (accept, confirm_anim, confirm_delay_s) = match &reply {
+        Some(ConfirmReply::Confirm { anim, delay_s }) => (true, Some(anim.as_str()), *delay_s),
+        _ => (false, None, None),
+    };
     let input = GameOverInput {
         dt_s,
-        accept: controls.just_pressed(&keys, Action::Accept),
+        accept,
+        confirm_anim,
+        confirm_delay_s,
         back: controls.just_pressed(&keys, Action::Back),
         can_exit: state.game_over_config.can_exit,
         character: input_anim
@@ -398,7 +467,7 @@ pub fn drive_game_over(
                     && let Ok((_, mut actor)) = actors.get_mut(entity)
                 {
                     let actor = &mut *actor;
-                    let name = death_anim(&actor.controller, name, &anim_suffix);
+                    let name = death_anim(&actor.controller, &name, &anim_suffix);
                     if actor.controller.has_animation(&name) {
                         actor.bopper.can_play_other_anims = true;
                         actor
@@ -449,6 +518,10 @@ pub fn drive_game_over(
                 });
             }
             GameOverAction::PlayQuote => {
+                if let Some((text, path)) = &active.files.quote_subtitles {
+                    state.load_subtitles_from_text(text, Some(path), false);
+                    active.showing_quote_subtitles = true;
+                }
                 if let Some(path) = &active.files.quote {
                     let handle: Handle<AudioSource> = asset_server.load(path.clone());
                     active.quote = Some(
@@ -468,6 +541,9 @@ pub fn drive_game_over(
             GameOverAction::StopQuote => {
                 if let Some(quote) = active.quote.take() {
                     commands.entity(quote).despawn();
+                }
+                if std::mem::take(&mut active.showing_quote_subtitles) {
+                    state.clear_subtitles();
                 }
             }
             GameOverAction::StopMusic => {
@@ -544,8 +620,15 @@ pub fn drive_game_over(
         }
     }
 
-    // Camera: drift to the death point at half the gameplay follow rate, ease the zoom.
-    if let Some((point, zoom)) = active.camera_target {
+    // Camera: drift to the death point at half the gameplay follow rate, ease the zoom; or,
+    // once scripts took it, run their camera moves (tweens, follow, zoom, shake).
+    if !state.game_over_config.camera_follow {
+        if !std::mem::replace(&mut active.camera_released, true) {
+            // Stop following the gameplay focus, as `FlxG.camera.target = null`.
+            state.camera.follow_target = None;
+        }
+        state.advance_camera_motion(dt_s);
+    } else if let Some((point, zoom)) = active.camera_target {
         let follow = 1.0 - (1.0 - FOLLOW_LERP_PER_FRAME).powf(dt_s * 60.0);
         for (current, target) in state.camera.follow_point.iter_mut().zip(point) {
             *current += (target - *current) * follow;
@@ -571,10 +654,8 @@ pub fn drive_game_over(
         sink.set_volume(Volume::Linear(active.music_volume));
     }
 
-    // The gameplay camera tweens are stopped on this screen: run the flash here.
-    if state.camera.overlay_flash_timer_s > 0.0 {
-        state.camera.overlay_flash_timer_s = (state.camera.overlay_flash_timer_s - dt_s).max(0.0);
-    }
+    // The gameplay camera tweens are stopped on this screen; flashes and fades still run.
+    state.advance_screen_effects(dt_s);
 
     // Screen fade to black, held until the retry; pixel songs fade in ten steps.
     if let Some((elapsed_s, duration_s, pixel)) = active.screen_fade.as_mut() {

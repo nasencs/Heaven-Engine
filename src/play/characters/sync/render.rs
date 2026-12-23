@@ -455,14 +455,23 @@ fn sync_composite_parts(
     }
 }
 
-fn build_merged_composite_pieces(
+pub(crate) fn build_merged_composite_pieces(
     actor: &CharacterActor,
     anim_name: &str,
     frame_idx: usize,
     base_pieces: &[CompositePiece],
 ) -> Vec<CompositePiece> {
     let mut insertions: Vec<(usize, CompositePiece)> = Vec::new();
+    let mut hidden: Vec<std::ops::Range<usize>> = Vec::new();
     for (att_idx, att) in actor.attachments.iter().enumerate() {
+        if att.hide_placeholder
+            && let Some(anchors) = att
+                .per_clip_anchors
+                .get(anim_name)
+                .and_then(|frames| frames.get(frame_idx))
+        {
+            hidden.extend(anchors.iter().map(|a| a.first_piece_idx..a.after_piece_idx));
+        }
         if !att.visible || att.alpha <= 0.0001 || att.frames.is_empty() {
             continue;
         }
@@ -493,6 +502,7 @@ fn build_merged_composite_pieces(
                         anchor.color,
                         att.offset,
                         att.angle_deg,
+                        att.scale,
                         att.flip_x,
                         att.alpha,
                     ),
@@ -500,7 +510,7 @@ fn build_merged_composite_pieces(
             }
         }
     }
-    if insertions.is_empty() {
+    if insertions.is_empty() && hidden.is_empty() {
         return base_pieces.to_vec();
     }
     let mut merged = Vec::with_capacity(base_pieces.len() + insertions.len());
@@ -510,7 +520,9 @@ fn build_merged_composite_pieces(
                 merged.push(piece.clone());
             }
         }
-        merged.push(base_piece.clone());
+        if !hidden.iter().any(|r| r.contains(&idx)) {
+            merged.push(base_piece.clone());
+        }
     }
     for (ins_idx, piece) in insertions {
         if ins_idx >= base_pieces.len() {

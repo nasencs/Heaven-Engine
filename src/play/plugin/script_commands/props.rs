@@ -16,6 +16,10 @@ use crate::mods::ModRegistry;
 use crate::play::camera::hud::{hud_render_layer, overlay_render_layer};
 use crate::play::characters::asset_cache::load_gpu_only_texture;
 use crate::play::characters::spawn::CompositeAffine2d;
+use crate::play::cutscene::video::{
+    VIDEO_HEIGHT, VIDEO_WIDTH, blank_video_frame, resolve_video_file,
+};
+use crate::play::cutscene::video_sprite::VideoSprite;
 use crate::play::preload::PlayPreloadTracker;
 use crate::play::stage::schema::{StageCoordMode, composite_piece_z};
 use crate::play::stage::sync::StageAtlasFrameSizes;
@@ -31,6 +35,49 @@ use crate::play::stage::sync::DynamicScriptText;
 pub(crate) struct ScriptSparrowData {
     pub(crate) atlas: SparrowAtlas,
     pub(crate) indices: HashMap<String, usize>,
+}
+
+/// Spawns a script prop (`spawn_sprite`, `spawn_rect`, `spawn_video` & co.) centred on `pos`.
+fn spawn_script_prop(
+    commands: &mut Commands,
+    sprite: Sprite,
+    id: &str,
+    pos: [f32; 2],
+    z: f32,
+    hud: bool,
+    raw_size: [f32; 2],
+) -> Entity {
+    let vis = StagePropVisual {
+        name: id.to_string(),
+        base_position: pos,
+        base_scale: [1.0, 1.0],
+        scroll_factor: if hud { [0.0, 0.0] } else { [1.0, 1.0] },
+        base_flip: [false, false],
+        base_angle_deg: 0.0,
+        z_layer: z,
+        visible: true,
+        coord_mode: StageCoordMode::Center,
+        raw_size,
+        velocity: [0.0, 0.0],
+        acceleration: [0.0, 0.0],
+        repeat: [false, false],
+        custom_affine: None,
+        overlay: false,
+    };
+    let mut ec = commands.spawn((
+        sprite,
+        Transform::from_xyz(0.0, 0.0, z),
+        Visibility::Visible,
+        vis,
+        DynamicScriptProp {
+            id: id.to_string(),
+            hud,
+        },
+    ));
+    if hud {
+        ec.insert(hud_render_layer());
+    }
+    ec.id()
 }
 
 pub(super) fn build_prop_index_ci(props: &PropsQuery) -> HashMap<String, Vec<Entity>> {
@@ -154,37 +201,53 @@ pub(crate) fn handle_prop_cmd(
                 ),
             };
             sprite.color = Color::srgba(color[0], color[1], color[2], color[3]);
-            let vis = StagePropVisual {
-                name: id.clone(),
-                base_position: *pos,
-                base_scale: [1.0, 1.0],
-                scroll_factor: if *hud { [0.0, 0.0] } else { [1.0, 1.0] },
-                base_flip: [false, false],
-                base_angle_deg: 0.0,
-                z_layer: *z,
-                visible: true,
-                coord_mode: StageCoordMode::Center,
-                raw_size: *size,
-                velocity: [0.0, 0.0],
-                acceleration: [0.0, 0.0],
-                repeat: [false, false],
-                custom_affine: None,
-                overlay: false,
-            };
-            let mut ec = commands.spawn((
-                sprite,
-                Transform::from_xyz(0.0, 0.0, *z),
-                Visibility::Visible,
-                vis,
-                DynamicScriptProp {
-                    id: id.clone(),
-                    hud: *hud,
-                },
-            ));
-            if *hud {
-                ec.insert(hud_render_layer());
+            let ent = spawn_script_prop(commands, sprite, id, *pos, *z, *hud, *size);
+            pending_spawned.insert(id.clone(), ent);
+        }
+        ScriptCommand::SpawnVideo {
+            id,
+            path,
+            pos,
+            z,
+            hud,
+        } => {
+            *prop_index = None;
+            despawn_prop_by_id(commands, props, id, true, pending_spawned);
+            let file = resolve_video_file(mods, path);
+            if file.is_none() {
+                warn!("spawn_video('{id}'): video '{path}' not found");
+                crate::core::missing_assets::report_unresolved(path.clone(), "video not found");
             }
-            pending_spawned.insert(id.clone(), ec.id());
+            let texture = images.add(blank_video_frame());
+            let size = [VIDEO_WIDTH as f32, VIDEO_HEIGHT as f32];
+            let ent = spawn_script_prop(
+                commands,
+                Sprite::from_image(texture.clone()),
+                id,
+                *pos,
+                *z,
+                *hud,
+                size,
+            );
+            commands
+                .entity(ent)
+                .insert(VideoSprite::new(id.clone(), file, texture));
+            pending_spawned.insert(id.clone(), ent);
+        }
+        ScriptCommand::ControlVideo { id, control } => {
+            let control = *control;
+            let targets = props
+                .iter()
+                .filter(|(_, vis, ..)| vis.name == *id)
+                .map(|(ent, ..)| ent)
+                .chain(pending_spawned.get(id).copied());
+            for ent in targets {
+                commands.queue(move |world: &mut World| {
+                    if let Some(mut video) = world.get_mut::<VideoSprite>(ent) {
+                        video.queue(control);
+                    }
+                });
+            }
         }
         ScriptCommand::SpawnAnimatedProp {
             id,

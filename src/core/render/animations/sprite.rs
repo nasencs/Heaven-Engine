@@ -13,8 +13,11 @@ impl Plugin for AnimationsPlugin {
     fn build(&self, app: &mut App) {
         // Texture quality sync lives here so it is registered with the render helpers without a
         // separate plugin entry in `lib.rs`.
-        app.add_plugins(crate::core::render::texture_quality::TextureQualityPlugin)
-            .add_systems(Update, step_animations);
+        app.add_plugins((
+            crate::core::render::texture_quality::TextureQualityPlugin,
+            crate::core::render::compositing::SrgbCompositingPlugin,
+        ))
+        .add_systems(Update, step_animations);
     }
 }
 

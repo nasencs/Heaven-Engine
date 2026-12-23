@@ -273,3 +273,43 @@ fn an_older_save_has_seen_only_bf_and_keeps_new_characters() {
     assert!(!data.old_char);
     assert_eq!(data.freeplay_character, None);
 }
+
+#[test]
+fn beaten_songs_and_levels_follow_vslice_save_checks() {
+    use crate::core::save::{DEFAULT_BEATEN_DIFFICULTIES, SavedScores};
+
+    let defaults: Vec<String> = DEFAULT_BEATEN_DIFFICULTIES
+        .iter()
+        .map(|d| (*d).to_string())
+        .collect();
+    let mut save = GameSave::default();
+    save.record_song(
+        "blissful",
+        "hard",
+        ScoreRecord::new(1_000, &tallies(90, 0), None),
+    );
+    save.record_song(
+        "blissful",
+        "pico-normal",
+        ScoreRecord::new(500, &tallies(90, 0), None),
+    );
+    save.record_song("zero", "easy", ScoreRecord::new(0, &tallies(0, 0), None));
+    save.record_level(
+        "QTWeek",
+        "hard",
+        ScoreRecord::new(42, &tallies(90, 0), None),
+    );
+    let scores: &SavedScores = save.scores();
+
+    assert!(scores.has_beaten_song("blissful", &defaults, ""));
+    assert!(!scores.has_beaten_song("blissful", &["erect".to_string()], ""));
+    // The variation prefixes the difficulty, as in the score keys.
+    assert!(scores.has_beaten_song("blissful", &["normal".to_string()], "pico"));
+    assert!(!scores.has_beaten_song("blissful", &["hard".to_string()], "pico"));
+    // A score of 0 is not a clear (V-Slice's `score > 0`).
+    assert!(!scores.has_beaten_song("zero", &defaults, ""));
+    assert!(!scores.has_beaten_song("missing", &defaults, ""));
+    assert!(scores.has_beaten_level("QTWeek", &defaults, ""));
+    assert!(!scores.has_beaten_level("QTWeek", &["easy".to_string()], ""));
+    assert!(!scores.has_beaten_level("blissful", &defaults, ""));
+}

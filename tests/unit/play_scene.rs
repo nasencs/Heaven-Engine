@@ -305,6 +305,7 @@ fn lazer_scoring_perfect_fc_with_ln_body_and_tail_reaches_one_million() {
                 kind: None,
                 low_priority: false,
                 scoreable: true,
+                params: None,
             },
             SongNoteData {
                 id: 2,
@@ -314,6 +315,7 @@ fn lazer_scoring_perfect_fc_with_ln_body_and_tail_reaches_one_million() {
                 kind: None,
                 low_priority: false,
                 scoreable: true,
+                params: None,
             },
         ],
         ..Default::default()
@@ -383,6 +385,7 @@ fn lazer_ln_early_drop_breaks_combo_on_body_and_allows_tail_or_late_miss() {
                 kind: None,
                 low_priority: false,
                 scoreable: true,
+                params: None,
             },
             SongNoteData {
                 id: 2,
@@ -392,6 +395,7 @@ fn lazer_ln_early_drop_breaks_combo_on_body_and_allows_tail_or_late_miss() {
                 kind: None,
                 low_priority: false,
                 scoreable: true,
+                params: None,
             },
         ],
         ..Default::default()
@@ -472,6 +476,7 @@ fn botplay_input_pipe_is_infallible_across_lag_spikes_and_ignores_human_inputs()
                 kind: None,
                 low_priority: false,
                 scoreable: true,
+                params: None,
             },
             SongNoteData {
                 id: 2,
@@ -481,6 +486,7 @@ fn botplay_input_pipe_is_infallible_across_lag_spikes_and_ignores_human_inputs()
                 kind: None,
                 low_priority: false,
                 scoreable: true,
+                params: None,
             },
             SongNoteData {
                 id: 3,
@@ -490,6 +496,7 @@ fn botplay_input_pipe_is_infallible_across_lag_spikes_and_ignores_human_inputs()
                 kind: None,
                 low_priority: false,
                 scoreable: true,
+                params: None,
             },
             SongNoteData {
                 id: 4,
@@ -499,6 +506,7 @@ fn botplay_input_pipe_is_infallible_across_lag_spikes_and_ignores_human_inputs()
                 kind: None,
                 low_priority: false,
                 scoreable: true,
+                params: None,
             },
         ];
         params.chart.length_ms = 5000.0;
@@ -597,6 +605,7 @@ fn ghost_tapping_allows_simultaneous_empty_lane_and_rapid_retap_without_miss() {
             kind: None,
             low_priority: false,
             scoreable: true,
+            params: None,
         },
         SongNoteData {
             id: 2,
@@ -606,6 +615,7 @@ fn ghost_tapping_allows_simultaneous_empty_lane_and_rapid_retap_without_miss() {
             kind: None,
             low_priority: false,
             scoreable: true,
+            params: None,
         },
     ];
     let mut state = PlayState::new(params);
@@ -667,6 +677,7 @@ fn botplay_holds_normal_notes_for_95ms_and_cancels_on_overlapping_note() {
             kind: None,
             low_priority: false,
             scoreable: true,
+            params: None,
         })
         .collect();
     params.chart.length_ms = 5000.0;
@@ -717,6 +728,7 @@ fn script_judgement_tiers_drive_hits_popups_and_counts() {
         kind: None,
         low_priority: false,
         scoreable: true,
+        params: None,
     };
     let chart = SongChart {
         player_notes: vec![note(1, 1000.0), note(2, 2000.0), note(3, 3000.0)],
@@ -804,6 +816,7 @@ fn script_judgement_windows_can_pass_160_ms_and_apply_with_lazer_scoring() {
         kind: None,
         low_priority: false,
         scoreable: true,
+        params: None,
     };
     let tier = |name: &str, window_ms: f64, base: &str| ScriptJudgementTier {
         name: name.to_string(),
@@ -935,6 +948,7 @@ fn lazer_ln_tails_are_judged_by_script_windows() {
         kind: None,
         low_priority: false,
         scoreable: true,
+        params: None,
     };
     // Head at `start`, released `release_late_ms` after the tail (end = start + 500).
     let play_ln = |state: &mut PlayState, start: f64, release_late_ms: f64| {
@@ -1068,6 +1082,7 @@ fn lazer_ln_tail_does_not_send_a_sing_hit() {
             kind: None,
             low_priority: false,
             scoreable: true,
+            params: None,
         }],
         ..Default::default()
     };
@@ -1125,6 +1140,7 @@ fn lazer_results_show_its_accuracy_not_a_full_clear() {
         kind: None,
         low_priority: false,
         scoreable: true,
+        params: None,
     };
     let chart = SongChart {
         player_notes: vec![
@@ -1192,6 +1208,7 @@ fn a_restart_flies_the_notes_off_then_slides_the_new_ones_in() {
         kind: None,
         low_priority: false,
         scoreable: true,
+        params: None,
     };
     let mut chart = SongChart {
         player_notes: vec![
@@ -1281,4 +1298,159 @@ fn a_retry_after_a_death_skips_the_fly_off() {
     state.update(1.0 / 60.0, None, &mut playlist);
     assert!(state.player_strumline.vwoosh_tweens.is_empty());
     assert!(state.retry_delay_s > 0.0);
+}
+
+#[test]
+fn script_popup_with_another_name_shows_the_skin_image_of_that_name() {
+    use crate::play::hud::judgement::Judgement;
+    use crate::play::playlist::PlayStatePlaylist;
+    use crate::scripting::ScriptCommand;
+
+    let mut state = PlayState::new(PlayStateParams::default());
+    let mut playlist = PlayStatePlaylist::default();
+    for name in ["Sick", "dodged"] {
+        state.apply_state_script_command(
+            &ScriptCommand::SpawnPopup {
+                judgement: name.to_string(),
+                combo: None,
+            },
+            &mut playlist,
+        );
+    }
+    let popups: Vec<_> = state
+        .pending_popups
+        .iter()
+        .map(|p| (p.judgement, p.tier.as_deref()))
+        .collect();
+    assert_eq!(
+        popups,
+        [(Some(Judgement::Sick), None), (None, Some("dodged"))]
+    );
+}
+
+#[test]
+fn subtitles_keep_running_on_the_game_over_screen() {
+    use crate::play::playlist::PlayStatePlaylist;
+    use crate::play::types::PlayPhase;
+
+    let mut state = PlayState::new(PlayStateParams::default());
+    let mut playlist = PlayStatePlaylist::default();
+    state.generate_song();
+    state.move_to_game_over();
+    assert_eq!(state.phase, PlayPhase::GameOver);
+    let srt = "1\n00:00:00,200 --> 00:00:01,000\nYou lost!\n";
+    state.load_subtitles_from_text(srt, Some("quote.srt"), false);
+    state.update(0.1, None, &mut playlist);
+    assert!(state.subtitle_text.is_empty(), "{}", state.subtitle_text);
+    for _ in 0..3 {
+        state.update(0.1, None, &mut playlist);
+    }
+    assert_eq!(state.subtitle_text, "You lost!");
+    // Nothing else of the song moves on.
+    assert_eq!(state.phase, PlayPhase::GameOver);
+}
+
+#[test]
+fn game_over_confirm_scripts_choose_the_animation_or_cancel() {
+    use std::fs;
+
+    use crate::mods::{ModRegistry, ModStore};
+    use crate::play::game_over::ConfirmReply;
+    use crate::play::playlist::PlayStatePlaylist;
+    use crate::scripting::events::{HookKind, ScriptEvent};
+    use crate::scripting::{ScriptHost, ScriptSource};
+
+    let cases = [
+        (
+            "rhai",
+            r#"fn on_game_over_confirm(e) { e.anim = e.anim + "English-2"; e.delay = 2.5; }"#,
+            ConfirmReply::Confirm {
+                anim: "deathConfirmEnglish-2".into(),
+                delay_s: Some(2.5),
+            },
+        ),
+        (
+            "lua",
+            r#"function on_game_over_confirm(e) e.anim = e.anim .. "English-2"; e.delay = 2.5 end"#,
+            ConfirmReply::Confirm {
+                anim: "deathConfirmEnglish-2".into(),
+                delay_s: Some(2.5),
+            },
+        ),
+        (
+            "rhai",
+            "fn on_game_over_confirm(e) { e.cancel(); }",
+            ConfirmReply::Cancel,
+        ),
+        (
+            "lua",
+            "function on_game_over_confirm(e) e:cancel() end",
+            ConfirmReply::Cancel,
+        ),
+    ];
+    for (n, (ext, code, expected)) in cases.into_iter().enumerate() {
+        let dir = std::env::temp_dir().join(format!(
+            "heaven-go-confirm-{ext}-{n}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mods = ModRegistry::discover(dir.clone(), dir.join("mods-missing"));
+        let mut host = ScriptHost::with_registry(mods.clone());
+        host.load_source(
+            ext,
+            ScriptSource::inline(format!("go.{ext}"), format!("demo-{ext}"), code),
+        )
+        .unwrap();
+        let mut store = ModStore::with_root(&dir);
+        let mut state = PlayState::new(PlayStateParams::default());
+        let mut playlist = PlayStatePlaylist::default();
+        let hook = ScriptEvent::new(HookKind::GameOverConfirm).with_field("anim", "deathConfirm");
+        let _ = state.run_script_hooks(
+            vec![(HookKind::GameOverConfirm, hook)],
+            false,
+            0.0,
+            &mut playlist,
+            &mut host,
+            &mods,
+            &mut store,
+        );
+        let _ = fs::remove_dir_all(&dir);
+        assert!(
+            host.runtime_errors.is_empty(),
+            "{ext}: {:?}",
+            host.runtime_errors
+        );
+        assert_eq!(state.game_over_confirm_reply, Some(expected), "{ext} #{n}");
+    }
+}
+
+#[test]
+fn a_retry_fires_the_song_events_again() {
+    use crate::play::types::{PlayPhase, SongEventData};
+    use crate::scripting::HookKind;
+
+    let mut state = PlayState::new(PlayStateParams::default());
+    state.song_events = vec![SongEventData {
+        time_ms: 500.0,
+        kind: "sawKB".to_string(),
+        ..Default::default()
+    }];
+    state.phase = PlayPhase::Playing;
+    state.conductor.update(600.0);
+    state.process_song_events();
+    assert!(state.song_events[0].triggered);
+
+    // V-Slice re-arms the events on `resetSong`.
+    state.reset_song();
+    assert!(!state.song_events[0].triggered);
+    state.pending_hooks.clear();
+    state.conductor.update(600.0);
+    state.process_song_events();
+    assert!(
+        state
+            .pending_hooks
+            .iter()
+            .any(|(kind, _)| *kind == HookKind::SongEvent)
+    );
 }

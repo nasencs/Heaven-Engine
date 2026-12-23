@@ -27,8 +27,8 @@ use crate::utils::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
 const VIDEO_BACKDROP_Z: f32 = 85.0;
 const VIDEO_FRAME_Z: f32 = 86.0;
 const VIDEO_SKIP_TEXT_Z: f32 = 87.0;
-const VIDEO_WIDTH: u32 = 1280;
-const VIDEO_HEIGHT: u32 = 720;
+pub(crate) const VIDEO_WIDTH: u32 = 1280;
+pub(crate) const VIDEO_HEIGHT: u32 = 720;
 pub(crate) const VIDEO_FPS: f64 = 30.0;
 
 #[derive(Debug, Clone)]
@@ -201,17 +201,36 @@ pub(crate) fn decode_video_audio_ogg(ffmpeg_bin: &str, video_path: &Path) -> Opt
     }
 }
 
+/// A video file named by a script or chart: `path` as given, else with `.mp4` or `.mkv`.
+pub(crate) fn resolve_video_file(mods: &ModRegistry, path: &str) -> Option<std::path::PathBuf> {
+    mods.resolve_file(path)
+        .or_else(|| mods.resolve_file(&format!("{path}.mp4")))
+        .or_else(|| mods.resolve_file(&format!("{path}.mkv")))
+}
+
 pub(crate) fn spawn_video_frame_stream(
     ffmpeg_bin: &str,
     video_path: &Path,
 ) -> Option<(Child, Receiver<Vec<u8>>)> {
+    spawn_video_frame_stream_from(ffmpeg_bin, video_path, 0.0)
+}
+
+/// [`spawn_video_frame_stream`] starting `start_s` seconds into the video.
+pub(crate) fn spawn_video_frame_stream_from(
+    ffmpeg_bin: &str,
+    video_path: &Path,
+    start_s: f64,
+) -> Option<(Child, Receiver<Vec<u8>>)> {
     let filter = format!(
         "fps={VIDEO_FPS},scale={VIDEO_WIDTH}:{VIDEO_HEIGHT}:force_original_aspect_ratio=decrease,pad={VIDEO_WIDTH}:{VIDEO_HEIGHT}:(ow-iw)/2:(oh-ih)/2"
     );
+    let start = format!("{:.3}", start_s.max(0.0));
     let mut cmd = Command::new(ffmpeg_bin);
     cmd.args([
         "-v",
         "error",
+        "-ss",
+        &start,
         "-i",
         &video_path.to_string_lossy(),
         "-an",
@@ -364,11 +383,7 @@ pub fn tick_video_cutscene_system(
                     finish_video(&mut commands, &mut state, &mut playlist, &mut vid);
                     continue;
                 }
-                let resolved = mods
-                    .resolve_file(&path)
-                    .or_else(|| mods.resolve_file(&format!("{path}.mp4")))
-                    .or_else(|| mods.resolve_file(&format!("{path}.mkv")));
-                let Some(video_file) = resolved else {
+                let Some(video_file) = resolve_video_file(&mods, &path) else {
                     warn!("play_video('{path}'): video file not found, finishing cutscene");
                     crate::core::missing_assets::report_unresolved(path.clone(), "video not found");
                     finish_video(&mut commands, &mut state, &mut playlist, &mut vid);

@@ -4,8 +4,8 @@ use crate::scripting::value::ScriptValue;
 
 use super::context::ScriptContext;
 use super::{
-    audio_fx, camera_hud, core, cutscenes, gameplay, menus, modchart, notes, preferences, scoring,
-    shaders, stage, text_tweens,
+    audio_fx, camera_hud, core, cutscenes, gameplay, menus, modchart, notes, preferences, progress,
+    scoring, shaders, stage, text_tweens,
 };
 
 /// Language-agnostic signature for every scripting API function.
@@ -48,6 +48,7 @@ pub fn collect_api_entries() -> Vec<ScriptApiEntry> {
     entries.extend(shaders::api_entries());
     entries.extend(preferences::api_entries());
     entries.extend(menus::api_entries());
+    entries.extend(progress::api_entries());
     entries.extend(audio_fx::api_entries());
     entries.extend(cutscenes::api_entries());
     entries

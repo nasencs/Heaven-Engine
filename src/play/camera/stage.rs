@@ -251,7 +251,9 @@ impl PlayState {
         self.scroll_speed_tweens.clear();
     }
 
-    pub fn advance_tweens(&mut self, elapsed_s: f64) {
+    /// Camera movement: follow tweens or the follow lerp, the zoom tween, bop decay and
+    /// shakes. The Game Over screen runs only this once scripts took the camera.
+    pub fn advance_camera_motion(&mut self, elapsed_s: f64) {
         if let Some(mut tween) = self.camera.follow_x_tween {
             tween.elapsed_s += elapsed_s;
             self.camera.follow_point[0] = tween.value();
@@ -306,6 +308,12 @@ impl PlayState {
                 self.camera.hud_shake_offset = [rx * amp * SCREEN_WIDTH, ry * amp * SCREEN_HEIGHT];
             }
         }
+    }
+
+    /// Runs the camera flashes and fades. Flixel cameras keep running them while a substate
+    /// is open, so the Game Over screen calls this too: a flash fired at the moment of death
+    /// fades out instead of covering the screen.
+    pub fn advance_screen_effects(&mut self, elapsed_s: f64) {
         if self.camera.flash_timer_s > 0.0 {
             self.camera.flash_timer_s = (self.camera.flash_timer_s - elapsed_s).max(0.0);
         }
@@ -326,11 +334,17 @@ impl PlayState {
             self.camera.overlay_fade_timer_s =
                 (self.camera.overlay_fade_timer_s - elapsed_s).max(0.0);
         }
+    }
+
+    pub fn advance_tweens(&mut self, elapsed_s: f64) {
+        self.advance_camera_motion(elapsed_s);
+        self.advance_screen_effects(elapsed_s);
         if let Some(mut tween) = self.hud_alpha_tween {
             tween.elapsed_s += elapsed_s;
             self.hud_alpha = tween.value().clamp(0.0, 1.0) as f32;
             self.hud_alpha_tween = (!tween.finished()).then_some(tween);
         }
+        self.hud_element_alpha.update(elapsed_s);
 
         if !self.scroll_speed_tweens.is_empty() {
             let mut idx = 0;

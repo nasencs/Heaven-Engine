@@ -44,10 +44,9 @@ pub enum FunkinBlendMode {
     Add = 1,
     Multiply = 2,
     Screen = 3,
-    /// `Add` with the strength Flixel gives it. The engine blends in linear light, where a faint
-    /// additive glow comes out much brighter than on sRGB values; this scales the colour by its
-    /// alpha on sRGB values, which matches over black or [`SpriteFilter::AddBackdrop`]. Menus
-    /// only, not parsed.
+    /// `Add` with the strength Flixel gives it: the colour scaled by its alpha on sRGB values.
+    /// The cameras composite in sRGB, where that is a plain add; on a linear target it matches
+    /// over black or [`SpriteFilter::AddBackdrop`]. Menus only, not parsed.
     AddSrgb = 4,
 }
 

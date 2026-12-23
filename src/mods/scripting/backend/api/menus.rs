@@ -249,6 +249,17 @@ fn api_set_freeplay_order(
     Ok(ScriptValue::Null)
 }
 
+fn api_set_story_level_order(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    ctx.commands.push(ScriptCommand::SetStoryLevelOrder {
+        level_id: arg_str(args, 0)?.trim().to_string(),
+        priority: super::bindings::arg_i64(args, 1)? as i32,
+    });
+    Ok(ScriptValue::Null)
+}
+
 fn api_set_freeplay_view(
     ctx: &mut ScriptContext,
     args: &[ScriptValue],
@@ -385,6 +396,24 @@ fn api_add_intro_texts(
         }
     }
     ctx.commands.push(ScriptCommand::AddIntroTexts(pairs));
+    Ok(ScriptValue::Null)
+}
+
+fn api_set_story_level_tracks(
+    ctx: &mut ScriptContext,
+    args: &[ScriptValue],
+) -> Result<ScriptValue, String> {
+    let level_id = arg_str(args, 0)?.trim().to_string();
+    let items = super::bindings::arg_list(args, 1)?;
+    let mut tracks = Vec::with_capacity(items.len());
+    for item in items {
+        let name = item
+            .as_str()
+            .ok_or_else(|| "set_story_level_tracks expects a list of names".to_string())?;
+        tracks.push(name.to_string());
+    }
+    ctx.commands
+        .push(ScriptCommand::SetStoryLevelTracks { level_id, tracks });
     Ok(ScriptValue::Null)
 }
 
@@ -542,6 +571,7 @@ pub fn api_entries() -> Vec<ScriptApiEntry> {
         ),
         ScriptApiEntry::new(&["set_freeplay_locked"], &[2], api_set_freeplay_locked),
         ScriptApiEntry::new(&["set_freeplay_order"], &[2], api_set_freeplay_order),
+        ScriptApiEntry::new(&["set_story_level_order"], &[2], api_set_story_level_order),
         ScriptApiEntry::new(&["set_freeplay_view"], &[1], api_set_freeplay_view),
         ScriptApiEntry::new(&["set_freeplay_style"], &[1], api_set_freeplay_style),
         ScriptApiEntry::new(&["set_freeplay_bg"], &[1], api_set_freeplay_bg),
@@ -560,6 +590,11 @@ pub fn api_entries() -> Vec<ScriptApiEntry> {
         ScriptApiEntry::new(&["set_title_bg"], &[1, 2], api_set_title_bg),
         ScriptApiEntry::new(&["add_intro_texts"], &[1], api_add_intro_texts),
         ScriptApiEntry::new(&["set_story_level_songs"], &[2], api_set_story_level_songs),
+        ScriptApiEntry::new(
+            &["set_story_level_tracks"],
+            &[2],
+            api_set_story_level_tracks,
+        ),
         ScriptApiEntry::new(&["set_story_level_title"], &[2], api_set_story_level_title),
         ScriptApiEntry::new(&["set_story_level_bg"], &[2], api_set_story_level_bg),
         ScriptApiEntry::new(&["set_story_level_name"], &[2], api_set_story_level_name),

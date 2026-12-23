@@ -819,7 +819,8 @@ fn tick_quick_panel_system(
                 || m.freeplay_busy
                 || m.freeplay_back_requested
                 || m.sub_screen == MainMenuSubScreen::CharacterSelect
-                || m.rebinding_key.is_some())
+                || m.rebinding_key.is_some()
+                || m.rebinding_mod_key.is_some())
         })
         && !freeplay.is_some_and(|f| f.replays_open);
     if qp.update_open_key(

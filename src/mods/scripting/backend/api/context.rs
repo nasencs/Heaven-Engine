@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::core::preferences::UserPreferences;
+use crate::core::save::SavedScores;
 use crate::mods::{ModRegistry, ModStore};
 use crate::scripting::value::ScriptValue;
 use crate::utils::easing::EaseKind;
@@ -47,6 +48,8 @@ pub struct ScriptContext {
     pub registry: Arc<ModRegistry>,
     pub store: ModStore,
     pub preferences: UserPreferences,
+    /// The player's saved scores, read-only (`song_beaten`, `level_beaten`).
+    pub save_scores: Arc<SavedScores>,
     pub rng_state: u64,
 }
 
@@ -89,6 +92,7 @@ impl ScriptContext {
             registry,
             store,
             preferences,
+            save_scores: Arc::default(),
             rng_state: if rng_state == 0 {
                 0x9E37_79B9_7F4A_7C15
             } else {
@@ -114,6 +118,7 @@ impl ScriptContext {
             registry: Arc::clone(&self.registry),
             store: ModStore::default(),
             preferences: self.preferences.clone(),
+            save_scores: Arc::clone(&self.save_scores),
             rng_state: self.rng_state,
         }
     }

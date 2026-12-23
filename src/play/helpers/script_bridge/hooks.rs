@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::mods::{ModRegistry, ModStore};
 use crate::play::events::apply_notekind_to_play_state;
 use crate::play::notes::data::{NoteDirection, NoteKind, SongNoteData};
@@ -72,6 +74,12 @@ fn apply_song_loaded_mutations(state: &mut PlayState, orig: &ScriptEvent, ev: &S
                 .note_kinds
                 .get(kind.as_deref())
                 .is_some_and(|k| k.low_priority);
+            let params = match map.get("params") {
+                Some(ScriptValue::Map(params)) if !params.is_empty() => {
+                    Some(Arc::new(params.clone()))
+                }
+                _ => None,
+            };
             let data = SongNoteData {
                 id,
                 time_ms,
@@ -80,6 +88,7 @@ fn apply_song_loaded_mutations(state: &mut PlayState, orig: &ScriptEvent, ev: &S
                 kind,
                 low_priority,
                 scoreable,
+                params,
             };
             if is_player {
                 new_player.push(data);
@@ -310,6 +319,10 @@ impl PlayState {
                     self.countdown_paused = true;
                     self.pending_countdown_step = None;
                 }
+            }
+            HookKind::GameOverConfirm => {
+                self.game_over_confirm_reply =
+                    Some(crate::play::game_over::ConfirmReply::from_event(ev));
             }
             HookKind::Pause => {
                 if ev.canceled {

@@ -209,8 +209,10 @@ pub fn sync_popups(
         &mut Visibility,
     )>,
 ) {
-    // Pixel-art popups get the nearest sampler at load time (`load_popup_assets`).
-    if state.is_in_countdown && state.starting_song {
+    // Pixel-art popups get the nearest sampler at load time (`load_popup_assets`). V-Slice
+    // stops drawing the PlayState under its Game Over screen (`persistentDraw = false`), so
+    // the popups go away with it rather than freezing on top.
+    if (state.is_in_countdown && state.starting_song) || state.phase == PlayPhase::GameOver {
         for (mut vis, _, _, mut visibility) in &mut pool {
             if vis.active {
                 vis.active = false;
@@ -220,10 +222,7 @@ pub fn sync_popups(
         state.pending_popups.clear();
         return;
     }
-    if matches!(
-        state.phase,
-        PlayPhase::Paused(_) | PlayPhase::GameOver | PlayPhase::Ended
-    ) {
+    if matches!(state.phase, PlayPhase::Paused(_) | PlayPhase::Ended) {
         return;
     }
 

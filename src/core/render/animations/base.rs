@@ -24,7 +24,9 @@ pub struct AtlasSettings {
 pub struct BaseAnimationData {
     pub name: String,
     pub prefix: String,
-    #[serde(rename = "assetPath", alias = "file")]
+    /// The atlas this clip comes from in a multi-atlas character. Some mods write it as
+    /// `asset` (QT: Rewired's Boyfriend and Nene), which V-Slice plays from that atlas too.
+    #[serde(rename = "assetPath", alias = "file", alias = "asset")]
     pub asset_path: Option<String>,
     pub offsets: [f32; 2],
     pub looped: bool,

@@ -5,7 +5,7 @@ use crate::mods::{DiscoveredScript, ModRegistry, ModStore, ScriptScope};
 use crate::scripting::api::{ScriptCommand, ScriptStateSnapshot};
 use crate::scripting::diagnostics::ScriptDiagKind;
 use crate::scripting::events::{HookKind, ScriptEvent};
-use crate::scripting::{ScriptHost, ScriptSource, TweenProp, TweenTarget};
+use crate::scripting::{ScriptHost, ScriptSource, ScriptValue, TweenProp, TweenTarget};
 
 #[test]
 fn script_failures_keep_file_and_line() {
@@ -1069,4 +1069,366 @@ fn replays_can_reseed_the_script_rng_and_fingerprint_loaded_scripts() {
     let ctx = host.make_context(ScriptStateSnapshot::empty_placeholder(), &mods, &mut store);
     assert_eq!(ctx.rng_state, 42);
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// Loads one inline script and returns the host plus what is needed to dispatch hooks to it.
+fn inline_host(name: &str, ext: &str, code: &str) -> (ScriptHost, ModRegistry, ModStore) {
+    let dir = std::env::temp_dir().join(format!("heaven-{name}-{ext}-{}", std::process::id()));
+    let mods = ModRegistry::discover(dir.clone(), dir.join("mods-missing"));
+    let mut host = ScriptHost::with_registry(mods.clone());
+    host.load_source(
+        ext,
+        ScriptSource::inline(format!("{name}.{ext}"), "demo", code),
+    )
+    .unwrap();
+    (host, mods, ModStore::with_root(&dir))
+}
+
+#[test]
+fn event_kind_is_the_note_kind_in_both_languages() {
+    let rhai = r#"
+fn on_hit(e) { if e.kind == "alt" && e.judgement == "sick" { e.kind = "seen"; e.cancel(); } }
+fn on_pause(e) { if e.kind == "on_pause" { e.cancel(); } }
+"#;
+    let lua = r#"
+function on_hit(e) if e.kind == "alt" and e.judgement == "sick" then e.kind = "seen" e.cancel() end end
+function on_pause(e) if e.kind == "on_pause" then e.cancel() end end
+"#;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let (mut host, mods, mut store) = inline_host("event-kind", ext, code);
+        let mut ctx =
+            host.make_context(ScriptStateSnapshot::empty_placeholder(), &mods, &mut store);
+        let mut hit = ScriptEvent::new(HookKind::NoteHit)
+            .with_field("kind", "alt")
+            .with_field("judgement", "sick");
+        host.dispatch(&HookKind::NoteHit, &mut hit, &mut ctx);
+        assert!(hit.canceled, "{ext}: {:?}", host.runtime_errors);
+        assert_eq!(hit.get_str("kind"), Some("seen"), "{ext}");
+
+        // Events without a kind of their own still report the hook name.
+        let mut pause = ScriptEvent::new(HookKind::Pause);
+        host.dispatch(&HookKind::Pause, &mut pause, &mut ctx);
+        assert!(pause.canceled, "{ext}: {:?}", host.runtime_errors);
+    }
+}
+
+#[test]
+fn note_params_reach_hooks_in_both_languages() {
+    let rhai = r#"
+fn on_hit(e) { if e.params.cg5Sing == 1 && e.params.qtSing == () { e.cancel(); } }
+fn on_miss(e) { if e.params.len() == 0 { e.cancel(); } }
+"#;
+    let lua = r#"
+function on_hit(e) if e.params.cg5Sing == 1 and e.params.qtSing == nil then e.cancel() end end
+function on_miss(e) if next(e.params) == nil then e.cancel() end end
+"#;
+    for (ext, code) in [("rhai", rhai), ("lua", lua)] {
+        let (mut host, mods, mut store) = inline_host("note-params", ext, code);
+        let mut ctx =
+            host.make_context(ScriptStateSnapshot::empty_placeholder(), &mods, &mut store);
+        let mut params = std::collections::BTreeMap::new();
+        params.insert("cg5Sing".to_string(), ScriptValue::Int(1));
+        let mut hit =
+            ScriptEvent::new(HookKind::NoteHit).with_field("params", ScriptValue::Map(params));
+        host.dispatch(&HookKind::NoteHit, &mut hit, &mut ctx);
+        assert!(hit.canceled, "{ext}: {:?}", host.runtime_errors);
+
+        let mut miss = ScriptEvent::new(HookKind::NoteMiss)
+            .with_field("params", ScriptValue::Map(Default::default()));
+        host.dispatch(&HookKind::NoteMiss, &mut miss, &mut ctx);
+        assert!(miss.canceled, "{ext}: {:?}", host.runtime_errors);
+    }
+}
+
+#[test]
+fn runaway_lua_is_stopped_and_the_next_call_works() {
+    let loops = [
+        "while true do end",
+        "while true do pcall(function() while true do end end) end",
+        "coroutine.wrap(function() while true do end end)()",
+        "while true do coroutine.resume(coroutine.create(function() while true do end end)) end",
+    ];
+    for body in loops {
+        let code = format!(
+            "function on_beat() {body} end\n\
+             function on_step(e) local n = 0 for i = 1, 100000 do n = n + 1 end \
+             if n == 100000 then e.cancel() end end"
+        );
+        let (mut host, mods, mut store) = inline_host("runaway", "lua", &code);
+        let mut ctx =
+            host.make_context(ScriptStateSnapshot::empty_placeholder(), &mods, &mut store);
+        let mut beat = ScriptEvent::new(HookKind::BeatHit);
+        host.dispatch(&HookKind::BeatHit, &mut beat, &mut ctx);
+        assert!(
+            host.runtime_errors
+                .iter()
+                .any(|e| e.contains("infinite loop")),
+            "{body}: {:?}",
+            host.runtime_errors
+        );
+
+        let errors = host.runtime_errors.len();
+        let mut step = ScriptEvent::new(HookKind::StepHit);
+        host.dispatch(&HookKind::StepHit, &mut step, &mut ctx);
+        assert!(step.canceled, "{body}: {:?}", host.runtime_errors);
+        assert_eq!(host.runtime_errors.len(), errors, "{body}");
+    }
+}
+
+#[test]
+fn lua_runs_without_the_jit_and_idle_time_is_not_counted() {
+    // The watchdog relies on the interpreter: compiled traces never call hooks.
+    let code = "function on_beat(e) if jit == nil then e.cancel() end end\n\
+                function on_step(e) local n = 0 for i = 1, 100000 do n = n + 1 end \
+                if n == 100000 then e.cancel() end end";
+    let (mut host, mods, mut store) = inline_host("watchdog-idle", "lua", code);
+    let mut ctx = host.make_context(ScriptStateSnapshot::empty_placeholder(), &mods, &mut store);
+    let mut beat = ScriptEvent::new(HookKind::BeatHit);
+    host.dispatch(&HookKind::BeatHit, &mut beat, &mut ctx);
+    assert!(beat.canceled, "{:?}", host.runtime_errors);
+
+    // Longer than the per-call limit between calls: the next call still gets its full time.
+    std::thread::sleep(std::time::Duration::from_millis(
+        crate::utils::constants::LUA_MAX_CALL_MS
+            + 4 * crate::utils::constants::LUA_WATCHDOG_POLL_MS,
+    ));
+    let mut step = ScriptEvent::new(HookKind::StepHit);
+    host.dispatch(&HookKind::StepHit, &mut step, &mut ctx);
+    assert!(step.canceled, "{:?}", host.runtime_errors);
+    assert!(host.runtime_errors.is_empty(), "{:?}", host.runtime_errors);
+}
+
+#[test]
+fn rhai_collections_and_strings_grow_past_the_old_size_limits() {
+    // The old limits were 65 536 array items, 32 768 map entries and 1 MiB strings.
+    let code = r#"
+fn on_beat(e) {
+    let a = [];
+    for i in 0..100000 { a.push(i); }
+    let m = #{};
+    for i in 0..40000 { m["k" + i] = i; }
+    let s = "x";
+    for i in 0..21 { s += s; }
+    if a.len() == 100000 && m.len() == 40000 && s.len() == 2097152 { e.cancel(); }
+}
+"#;
+    let (mut host, mods, mut store) = inline_host("rhai-big", "rhai", code);
+    let mut ctx = host.make_context(ScriptStateSnapshot::empty_placeholder(), &mods, &mut store);
+    let mut beat = ScriptEvent::new(HookKind::BeatHit);
+    host.dispatch(&HookKind::BeatHit, &mut beat, &mut ctx);
+    assert!(beat.canceled, "{:?}", host.runtime_errors);
+}
+
+#[test]
+fn rhai_helpers_share_state_through_this() {
+    let code = r#"
+let t = 0;
+fn on_create() { this.t = 0; }
+fn bump() { this.t += 1; }
+fn on_beat(e) { this.bump(); if this.t == 2 { e.cancel(); } }
+fn broken() { t += 1; }
+fn on_step(e) { broken(); }
+"#;
+    let (mut host, mods, mut store) = inline_host("rhai-state", "rhai", code);
+    let mut ctx = host.make_context(ScriptStateSnapshot::empty_placeholder(), &mods, &mut store);
+    let mut create = ScriptEvent::new(HookKind::Create);
+    host.dispatch(&HookKind::Create, &mut create, &mut ctx);
+    for expected in [false, true] {
+        let mut beat = ScriptEvent::new(HookKind::BeatHit);
+        host.dispatch(&HookKind::BeatHit, &mut beat, &mut ctx);
+        assert_eq!(beat.canceled, expected, "{:?}", host.runtime_errors);
+    }
+
+    let mut step = ScriptEvent::new(HookKind::StepHit);
+    host.dispatch(&HookKind::StepHit, &mut step, &mut ctx);
+    assert!(
+        host.runtime_errors
+            .iter()
+            .any(|e| e.contains("Variable not found: t") && e.contains("`this.t`")),
+        "{:?}",
+        host.runtime_errors
+    );
+}
+
+#[test]
+fn vanilla_erect_and_nightmare_scripts_drain_health_and_slow_recovery() {
+    use crate::play::song::{append_song_sidecar_scripts, load_song_chart_in};
+    use crate::scripting::api::ScriptNoteSnapshot;
+
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mods = ModRegistry::discover(root.join("assets"), root.join("__no_mods__"));
+    let supported = vec!["rhai".to_string()];
+    let store_dir =
+        std::env::temp_dir().join(format!("heaven-erect-health-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&store_dir);
+    fs::create_dir_all(&store_dir).unwrap();
+    let mut store = ModStore::with_root(&store_dir);
+
+    let songs = [
+        "blammed",
+        "bopeebo",
+        "cocoa",
+        "dadbattle",
+        "darnell",
+        "eggnog",
+        "fresh",
+        "high",
+        "philly-nice",
+        "pico",
+        "roses",
+        "satin-panties",
+        "senpai",
+        "south",
+        "spookeez",
+        "thorns",
+        "ugh",
+    ];
+
+    for song in songs {
+        let expected = format!("{song}-erect.rhai");
+        for diff in ["erect", "nightmare"] {
+            let chart = load_song_chart_in(&mods, song, diff, "default")
+                .unwrap_or_else(|err| panic!("{song} {diff}: {err}"));
+            let mut discovered = Vec::new();
+            append_song_sidecar_scripts(&mods, &chart, &supported, &mut discovered);
+            assert!(
+                discovered.iter().any(|s| s.rel_path.ends_with(&expected)),
+                "{song} {diff}: expected {expected} in {:?}",
+                discovered.iter().map(|s| &s.rel_path).collect::<Vec<_>>()
+            );
+
+            let mut host = ScriptHost::with_registry(mods.clone());
+            host.load_discovered(&discovered);
+            assert!(
+                host.compile_errors.is_empty(),
+                "{song} {diff}: {:?}",
+                host.compile_errors
+            );
+        }
+
+        let hard_chart = load_song_chart_in(&mods, song, "hard", "default")
+            .unwrap_or_else(|err| panic!("{song} hard: {err}"));
+        let mut hard_scripts = Vec::new();
+        append_song_sidecar_scripts(&mods, &hard_chart, &supported, &mut hard_scripts);
+        assert!(
+            !hard_scripts.iter().any(|s| s.rel_path.ends_with(&expected)),
+            "{song} hard should not load {expected}"
+        );
+    }
+
+    for song in ["bopeebo", "eggnog"] {
+        for (diff, expected_drain, expected_mult) in
+            [("erect", 0.015, 0.80), ("nightmare", 0.025, 0.65)]
+        {
+            let chart = load_song_chart_in(&mods, song, diff, "default").unwrap();
+            let mut discovered = Vec::new();
+            append_song_sidecar_scripts(&mods, &chart, &supported, &mut discovered);
+            let mut host = ScriptHost::with_registry(mods.clone());
+            host.load_discovered(&discovered);
+
+            let make_snap = |hp: f64, dt_s: f64, holding: bool| {
+                let mut snap = ScriptStateSnapshot::empty_placeholder();
+                snap.song_id = song.to_string();
+                snap.difficulty = diff.to_string();
+                snap.variation = "erect".to_string();
+                snap.health = hp;
+                snap.dt_s = dt_s;
+                if holding {
+                    snap.active_notes.push(ScriptNoteSnapshot {
+                        id: 1,
+                        time_ms: 0.0,
+                        dir: 0,
+                        length_ms: 1000.0,
+                        kind: String::new(),
+                        is_player: true,
+                        hit: true,
+                        missed: false,
+                        holding: true,
+                        rem_ms: 500.0,
+                        alpha: 1.0,
+                        params: None,
+                    });
+                }
+                snap
+            };
+
+            // Opponent hit drains and respects 0.05 floor without healing below 0.05.
+            for (start_hp, want_hp, canceled) in [
+                (1.0, 1.0 - expected_drain, false),
+                (0.06, 0.05, false),
+                (0.03, 0.03, false),
+                (1.0, 1.0, true),
+            ] {
+                let mut ctx = host.make_context(make_snap(start_hp, 0.0, false), &mods, &mut store);
+                let mut ev = ScriptEvent::new(HookKind::OpponentNoteHit);
+                ev.canceled = canceled;
+                host.dispatch(&HookKind::OpponentNoteHit, &mut ev, &mut ctx);
+                assert!(
+                    host.runtime_errors.is_empty(),
+                    "{song} {diff}: {:?}",
+                    host.runtime_errors
+                );
+                assert!(
+                    (ctx.mutable.health - want_hp).abs() < 1e-9,
+                    "{song} {diff} opp start={start_hp} canceled={canceled}: got {}, want {want_hp}",
+                    ctx.mutable.health
+                );
+            }
+
+            // Player hit slows positive recovery and leaves negative/canceled health changes untouched.
+            for (start_hp, hd, want_hp, canceled) in [
+                (1.03, 0.03, 1.0 + 0.03 * expected_mult, false),
+                (0.98, -0.02, 0.98, false),
+                (1.03, 0.03, 1.03, true),
+            ] {
+                let mut ctx = host.make_context(make_snap(start_hp, 0.0, false), &mods, &mut store);
+                let mut ev = ScriptEvent::new(HookKind::NoteHit).with_field("health_change", hd);
+                ev.canceled = canceled;
+                host.dispatch(&HookKind::NoteHit, &mut ev, &mut ctx);
+                assert!(
+                    host.runtime_errors.is_empty(),
+                    "{song} {diff}: {:?}",
+                    host.runtime_errors
+                );
+                assert!(
+                    (ctx.mutable.health - want_hp).abs() < 1e-9,
+                    "{song} {diff} hit hd={hd} canceled={canceled}: got {}, want {want_hp}",
+                    ctx.mutable.health
+                );
+            }
+
+            // Active hold recovery is slowed while below max HP and left alone at 2.0.
+            let dt_s = 0.5;
+            let engine_hold_gain = 0.12 * dt_s;
+            let want_hold_hp = 1.0 + engine_hold_gain * expected_mult;
+            let mut ctx = host.make_context(
+                make_snap(1.0 + engine_hold_gain, dt_s, true),
+                &mods,
+                &mut store,
+            );
+            let mut upd = ScriptEvent::new(HookKind::Update);
+            host.dispatch(&HookKind::Update, &mut upd, &mut ctx);
+            assert!(
+                host.runtime_errors.is_empty(),
+                "{song} {diff}: {:?}",
+                host.runtime_errors
+            );
+            assert!(
+                (ctx.mutable.health - want_hold_hp).abs() < 1e-9,
+                "{song} {diff} hold: got {}, want {want_hold_hp}",
+                ctx.mutable.health
+            );
+
+            let mut full_ctx = host.make_context(make_snap(2.0, dt_s, true), &mods, &mut store);
+            let mut full_upd = ScriptEvent::new(HookKind::Update);
+            host.dispatch(&HookKind::Update, &mut full_upd, &mut full_ctx);
+            assert!(
+                (full_ctx.mutable.health - 2.0).abs() < 1e-9,
+                "{song} {diff} hold at full HP: got {}",
+                full_ctx.mutable.health
+            );
+        }
+    }
+
+    let _ = fs::remove_dir_all(&store_dir);
 }
