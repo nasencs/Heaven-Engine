@@ -18,6 +18,13 @@ mod utils;
 #[path = "../tests/unit/mod.rs"]
 mod unit_tests;
 
+// Tests of specific local mods, run with `cargo test-local`. The folder is not versioned, so it
+// is included by macro: rustfmt fails on a `mod` declaration whose file is missing.
+#[cfg(all(test, feature = "local-tests"))]
+mod local_tests {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/local/mod.rs"));
+}
+
 pub use crate::core::audio;
 pub use crate::core::input;
 pub use crate::core::render;

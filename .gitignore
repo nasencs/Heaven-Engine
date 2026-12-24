@@ -89,10 +89,12 @@ tools/
 /bin/
 
 # --- Test suites, fixtures, probes and verification outputs ----------------
-# Unit tests (tests/unit) are versioned: src/main.rs includes them under cfg(test).
-# Fixtures derived from the original game stay local.
+# Unit tests (tests/unit) are versioned: src/lib.rs includes them under cfg(test) and CI runs
+# them. Tests of specific local mods (tests/local) and fixtures derived from the original game
+# stay local.
 tests/*
 !tests/unit/
+tests/local/
 tests/fixtures/
 *.test.log
 verify.json

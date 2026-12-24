@@ -2,6 +2,8 @@
 [alias]
 # Clippy over every target (bin + unit tests), warnings are errors. Same as CI.
 lint = ["clippy", "--all-targets", "--locked", "--", "-D", "warnings"]
-# Full local suite: also runs tests marked #[ignore] because they need local-only data
-# (unversioned mods/, a working ffmpeg). Missing data then fails instead of skipping.
+# Every versioned test: also runs those marked #[ignore] because they are slow or need a
+# working ffmpeg. A missing ffmpeg then fails instead of skipping.
 test-all = ["test", "--locked", "--", "--include-ignored"]
+# Only the unversioned tests of specific mods in tests/local. Needs that folder and its mods/.
+test-local = ["test", "--locked", "--features", "local-tests", "--", "local_tests::"]

@@ -1006,6 +1006,7 @@ History before this file exists only in `git log`.
   chart and could re-emit already spawned notes because `next_note_index` was not adjusted.
 
 ### Changed
+- Tests are split in two: `tests/unit/` (versioned, run by CI) and `tests/local/` (tests of one specific mod from `mods/`, unversioned, run with the new `cargo test-local` alias through the `local-tests` Cargo feature). `spaghetti_lua_external_mod_executes_without_errors` moved to the second.
 - Cameras composite in sRGB (`CompositingSpace::Srgb`, `core/render/compositing.rs`): alpha blending, additive and multiply/screen blends now mix gamma-encoded colour as OpenFL / Flixel (and so V-Slice) do, instead of linear light, where translucent sprites, fades and glows came out brighter and more saturated. The sprite, GLSL-wrapper, rain and stage-blend post shaders read and write sRGB values accordingly. Freeplay no longer needs its linear-light alpha compensations (`linear_add_alpha`, `flixel_alpha`, removed with their tests).
 - Vanilla week songs with `erect` and `nightmare` difficulties now drain a small amount of
   player health on opponent note hits (floored at 0.05 HP so enemy notes cannot kill) and slow

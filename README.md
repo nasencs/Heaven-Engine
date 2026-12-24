@@ -43,7 +43,7 @@ cargo run -- --song:bopeebo --diff:hard # straight into a song (see docs/CLI-FLA
 cargo fmt --all -- --check   # formatting
 cargo lint                   # Clippy on every target, warnings are errors
 cargo test --locked          # unit tests (what CI runs)
-cargo test-all               # + tests that need local-only data (mods/, ffmpeg)
+cargo test-all               # + slow tests and those that need ffmpeg
 ```
 
 Details in [docs/TESTING.md](docs/TESTING.md).

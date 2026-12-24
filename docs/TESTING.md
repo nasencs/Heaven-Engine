@@ -2,7 +2,16 @@
 
 ## Layout
 
-All unit tests live in `tests/unit/`, one file per area (`judgement.rs`, `subtitles.rs`,
+Tests are split in two folders:
+
+| Folder | Contents | Versioned | Runs in CI |
+| :--- | :--- | :--- | :--- |
+| `tests/unit/` | Tests of the engine: what every change must keep working | yes | yes (except `#[ignore]`d ones) |
+| `tests/local/` | Tests of one specific mod from the unversioned `mods/` folder | no (`.gitignore`) | no |
+
+A test that only names a mod, but builds its own data, belongs in `tests/unit/`.
+
+The unit tests live in `tests/unit/`, one file per area (`judgement.rs`, `subtitles.rs`,
 `scripting_host.rs`, …), listed in `tests/unit/mod.rs`. They are **not** Cargo integration
 tests: `src/lib.rs` includes the folder as a child module under `cfg(test)`:
 
@@ -15,7 +24,13 @@ mod unit_tests;
 so tests can use `crate::…` and `pub(crate)` items of the game's library. `tests/unit/` must stay
 versioned; without it the test build does not compile.
 
-Local-only material that is **not** versioned: `tests/fixtures/` (data derived from the
+`tests/local/` is included the same way, as `local_tests`, only with the `local-tests` Cargo
+feature, so a clone without the folder builds, formats and tests normally. `src/lib.rs` uses
+`include!` for it because rustfmt fails on a `mod` declaration whose file is missing. For the
+same reason `cargo fmt` does not reach it: format it with
+`rustfmt --edition 2024 tests/local/*.rs`.
+
+Local-only material that is **not** versioned: `tests/local/`, `tests/fixtures/` (data derived from the
 original game), `mods/`, `userdata/`.
 
 ## Commands
@@ -26,8 +41,9 @@ original game), `mods/`, `userdata/`.
 | `cargo lint` | `clippy --all-targets --locked -- -D warnings` | CI + local |
 | `cargo test --locked` | Unit tests; `#[ignore]`d tests are reported as ignored | CI + local |
 | `cargo test-all` | Unit tests **including** `#[ignore]`d ones | local |
+| `cargo test-local` | Only `tests/local/`; fails to compile without that folder | local |
 
-`lint` and `test-all` are aliases in `.cargo/config.toml`. Filter by name as usual:
+`lint`, `test-all` and `test-local` are aliases in `.cargo/config.toml`. Filter by name as usual:
 `cargo test subtitles`, `cargo test-all scripting_host`.
 
 Run time is dominated by compilation: a one-file change rebuilds and links the test binary in
@@ -35,12 +51,16 @@ about 5 s on the maintainer machine; the tests themselves take well under a seco
 seconds with `test-all`). A cold build takes a few minutes. On the maintainer machine, cap
 parallel jobs at 4 (`CARGO_BUILD_JOBS=4`) if the system becomes unresponsive.
 
-## Tests that need local data
+## Tests that CI does not run
 
-A test that needs something CI does not have (an unversioned mod, an external tool) must:
+A test that needs a mod from `mods/` goes in `tests/local/` (add `mod <name>;` to
+`tests/local/mod.rs`). It needs no `#[ignore]`, and must fail when the mod is missing.
+
+A test of the engine that is slow, or needs an external tool CI does not have, stays in
+`tests/unit/` and must:
 
 1. be marked ``#[ignore = "needs <what>; run with `cargo test-all`"]``, and
-2. **fail** (assert/expect) when that data is missing, not `return` early.
+2. **fail** (assert/expect) when that tool is missing, not `return` early.
 
 A test that silently returns reports `ok` without checking anything, which hides missing
 coverage. Current ignored tests:

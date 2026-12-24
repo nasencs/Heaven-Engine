@@ -66,6 +66,8 @@ wat = "1"
 
 [features]
 audio = []
+# Builds the unversioned tests in tests/local (`cargo test-local`); they need local mods.
+local-tests = []
 
 [profile.dev]
 opt-level = 1
