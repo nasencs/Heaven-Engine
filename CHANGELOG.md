@@ -600,6 +600,7 @@ History before this file exists only in `git log`.
 
 ### Fixed
 
+- The Erect/Nightmare health scripts were missing from the assets revision the repository pinned, so a fresh clone had no extra drain and CI failed; the `assets` submodule now points at the one that has them.
 - A retry fires the chart's song events again, as V-Slice's `resetSong` re-arms them; they stayed spent after the first attempt (QT: Rewired's saws never came back).
 - Rating and combo popups no longer stay frozen over the Game Over screen: V-Slice stops drawing the PlayState under it.
 - Character animations accept `asset` as well as `assetPath` for the atlas a clip comes from, as V-Slice does; QT: Rewired's Boyfriend played his whole timeline instead of dodging, getting hit or dying by the saw, and danced wrong in Blissful.
